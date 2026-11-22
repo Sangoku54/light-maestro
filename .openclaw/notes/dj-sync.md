@@ -51,19 +51,62 @@ tempo de DMXDesktop. Le tempo **base** reste borné à 20..300, le tempo
 **effectif** à 10..600 : sinon ×2 sur 174 BPM serait tronqué à 300 et le rig
 ne tournerait pas au double du tempo du DJ.
 
-## Compatibilité (état vérifié)
+## Compatibilité (état vérifié — sources officielles)
 
-| Logiciel | MIDI Clock | Sync possible |
-|---|---|---|
-| Traktor | oui (instable/jittery) | oui |
-| VirtualDJ | oui | oui |
-| Mixxx | oui | oui |
-| Ableton Live / FL / Bitwig | oui | oui |
-| rekordbox | **non** (ni MIDI Clock ni OSC documenté) | **non — Lot 2 requis** |
-| Serato / Engine DJ | **non** | **non — Lot 2 requis** |
+| Logiciel | MIDI Clock | Ableton Link | Sync possible **aujourd'hui** |
+|---|---|---|---|
+| Traktor | oui (instable/jittery) | oui | **oui** (MIDI Clock) |
+| VirtualDJ | oui (clic droit → MIDI Clock Output) | oui | **oui** (MIDI Clock) |
+| Mixxx | oui | oui | **oui** (MIDI Clock) |
+| Ableton Live / FL / Bitwig | oui | oui | **oui** (MIDI Clock) |
+| **rekordbox 6/7** | **non** (feature request ouverte depuis 2014) | **oui, officiel** (FAQ rekordbox : bouton `[LINK]` dans la section globale) | **non** → il faut le client Link de LM (Lot 3) ou une passerelle Link→MIDI |
+| **Engine DJ** | non | **oui, officiel** (support.enginedj.com) | **non** → idem |
+| **Serato DJ** | **non** (seuls du matériel certifié peut en générer, à partir du BPM que Serato lui envoie) | oui (intégration annoncée par Ableton en 2016) | **non** → idem |
 
-→ Pour rekordbox et Serato, la voie prévue est la **capture audio live**
-(Lot 2 : tracking de beat sur le flux capturé) ou une intégration OSC dédiée.
+Sources :
+- rekordbox FAQ « Ableton Link » : « Turn on the [LINK] button in the global
+  section to enable Ableton Link » (le sous-écran LINK s'affiche via clic droit
+  sur le bouton `[LINK]`).
+- Engine DJ : article officiel « How to Set up and Sync Engine DJ Tempo with
+  Ableton Link ».
+- Serato : Ableton a annoncé l'intégration Link pour Serato DJ (2016) ; Serato
+  n'a **pas** de MIDI Clock (cf. DJ TechTools).
+
+⚠️ rekordbox a aussi son propre **mode LIGHTING** (rekordbox 6.5+/7, guide
+officiel) : rekordbox pilote alors le DMX lui-même (variateur, strob, couleur,
+PAN/TILT). C'est une alternative à LM, pas une source de temps pour LM.
+
+## Lot 3 — client Ableton Link (le vrai déblocage rekordbox / Engine DJ / Serato)
+
+Le stub existe déjà dans `src/stores/clockStore.ts` (`enableLink`,
+`linkAvailable`, `linkActive`, `isLinkAvailable`) mais **aucun backend** n'est
+installé → le bouton Link est désactivé. Il suffit de brancher un vrai client :
+
+- Binding natif : `@ktamas77/abletonlink` 1.2.3 (2025-07, maintenu) ou
+  `abletonlink` 0.2.0-beta.0 (2023). Tous deux sont des modules natifs
+  (node-gyp / node-addon-api).
+- LM embarque déjà des modules natifs (`midi`, `better-sqlite3`, `serialport`,
+  `ftdi-d2xx`) avec `asar: false` + une liste `asarUnpack` → il faut **ajouter
+  le module Link à `asarUnpack`** et rebuild l'ABI Electron 30.
+- Link est **plus précis que MIDI Clock** : il transporte tempo + phase dans la
+  noire + phase de session (le contretemps), pas seulement la phase.
+- Aucun binding Link **pur JS** maintained n'existe sur npm → une
+  implémentation pure JS du protocole (UDP) serait à écrire de zéro.
+
+## Contournement « ça marche aujourd'hui » (sans modifier LM)
+
+Passerelle **Link → MIDI Clock** : le logiciel DJ publie en Link, un pont
+convertit en MIDI Clock, LM consomme (chemin déjà implémenté et testé).
+Ponts nommés : **MAGDA** (magda.land), **Ableton Link MIDI Clock**
+(github.com/bootsie123), **T1** (Torso Electronics, matériel), plus
+**rkbx_link** / **rkbx_osc** (rekordbox → Link/OSC, lisent la mémoire du
+processus — non supportés, cassables à chaque MAJ).
+
+⚠️ Tap tempo (bouton `Tap` du bandeau Clock) : ça règle le BPM mais **la phase
+n'est pas verrouillée** et, surtout, **les chasers ne suivent PAS le tempo**
+(leurs durées restent celles de l'autorepreneurie — `clockDurationScale()` ne
+dépend que du MIDI clock). Seuls les **autoloops** suivent l'horloge maître.
+
 
 ## Tests
 
