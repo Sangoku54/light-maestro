@@ -19,6 +19,7 @@ import { loadFixtureDefinitions, clearFixtureDefCache, type DmxCue, type DmxFixt
 import { findIncompatibleFixtures } from '../hooks/rgb-matrix-playback';
 import { useDmxPlayback, computeDmxForCue, computeColorTrackColors, type ColorTrackRef, type DimmerTrackRef, computeDimmerTrackOverrides, computeStrobeTrackOverrides, computeChaserTrackOverrides, type ChaserTrackRef, computeSceneTrackOverrides, computeShowTrackOverrides } from '../hooks/dmx-playback';
 import { analyzeChannels } from '../engine/fixture-analyzer';
+import { applyEfxPanTiltOverrides, collectEfxPanTiltOffsets } from '../engine/efx-dmx';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { halfDegToDmxOffset, SPATIAL_BY_SECTION } from '../engine/dmx-movement';
 import { setSectionChain } from '../engine/autoscript-loops';
@@ -145,7 +146,13 @@ function audioConfirmNoAudio(name: string): boolean {
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
-  return [parseInt(h.substring(0, 2), 16), parseInt(h.substring(2, 4), 16), parseInt(h.substring(4, 6), 16)];
+  // Couleur invalide ou trop courte : retourner du blanc plutôt que NaN.
+  if (h.length < 6) return [255, 255, 255];
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [255, 255, 255];
+  return [r, g, b];
 }
 
 /* ─── Preset DMX cue baking (widget "Play Preset" snapshot) ───
@@ -180,19 +187,7 @@ function buildPresetDmxCues(
 
   // Precompute pan/tilt channel offsets per fixture (only needed for EFX tracks)
   const hasEfx = efxTracksRef.current.length > 0;
-  const fxOffsets = hasEfx
-    ? (() => {
-        const m = new Map<string, { pan: number[]; tilt: number[]; universeIdx: number }>();
-        for (const pfx of pf) {
-          const def = fDefs.get(pfx.fixtureDefId);
-          if (!def) continue;
-          const fa = analyzeChannels(pfx, def);
-          const uIdx = uniIds.indexOf(String(pfx.universeId));
-          m.set(pfx.id, { pan: fa.panOffsets, tilt: fa.tiltOffsets, universeIdx: uIdx < 0 ? 0 : uIdx });
-        }
-        return m;
-      })()
-    : null;
+  const fxOffsets = hasEfx ? collectEfxPanTiltOffsets(pf, fDefs, uniIds) : null;
 
   for (const cue of currentCues) {
     try {
@@ -222,18 +217,10 @@ function buildPresetDmxCues(
         : null;
       const computed = computeDmxForCue(cue, pf, fDefs, uni as any, tierMultipliers, overrides, ctc, sto, dto, undefined, undefined, cho);
       for (const c of computed) {
-        const channelValues: Record<number, number> = { ...c.channelValues };
         // Apply EFX track pan/tilt overrides (not handled by computeDmxForCue)
-        if (efxPt && efxPt.size > 0 && fxOffsets) {
-          for (const pfx of pf) {
-            const pt = efxPt.get(pfx.id);
-            if (!pt) continue;
-            const off = fxOffsets.get(pfx.id);
-            if (!off || off.universeIdx !== c.universe) continue;
-            for (const po of off.pan) channelValues[pfx.startAddress + po] = pt.pan;
-            for (const to of off.tilt) channelValues[pfx.startAddress + to] = pt.tilt;
-          }
-        }
+        const channelValues = efxPt && efxPt.size > 0 && fxOffsets
+          ? applyEfxPanTiltOverrides(c.channelValues, c.universe, pf, fxOffsets, efxPt)
+          : { ...c.channelValues };
         out.push({ time: cue.time, section: cue.section, universe: c.universe, channelValues, fixtureNames: [], fixtureCount: 0, effect: cue.effect, colors: cue.colors || [] });
       }
     } catch { /* skip individual cue errors */ }

@@ -19,7 +19,10 @@ interface GroupMastersState {
 export const useGroupMastersStore = create<GroupMastersState>((set) => ({
   values: {},
   setMaster: (groupId, value) =>
-    set((s) => ({
-      values: { ...s.values, [groupId]: Math.max(0, Math.min(255, Math.round(value))) },
-    })),
+    set((s) => {
+      if (!Number.isFinite(value)) return s;
+      return {
+        values: { ...s.values, [groupId]: Math.max(0, Math.min(255, Math.round(value))) },
+      };
+    }),
 }));

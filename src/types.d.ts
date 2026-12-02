@@ -10,6 +10,7 @@ export {};
 // and shared with the renderer through the preload API below.
 import type { MidiDevice, MidiMapping, MidiTarget } from '@electron/midi/manager';
 import type { MtcRate, MtcState } from '@electron/midi/mtc';
+import type { LinkState } from '@electron/link/manager';
 
 /** One external sACN source seen on a monitored universe. */
 export interface SacnNetworkSource {
@@ -467,6 +468,22 @@ interface LightMaestroAPI {
     stop: () => Promise<OscStatus>;
     /** Commande OSC mappée reçue par le serveur UDP, forwardée au renderer. */
     onCommand: (callback: (cmd: unknown) => void) => () => void;
+  };
+  // ─── Ableton Link (via le helper GPL séparé) ─────────────────────────────
+  /** État Link publié par le helper (une ligne JSON, ~50 Hz). */
+  link: {
+    /** Le helper link-helper est-il installé ? (sinon : bouton inopérant). */
+    isAvailable: () => Promise<boolean>;
+    /** Rejoint la session Link (lance le helper si besoin). */
+    enable: () => Promise<LinkState | null>;
+    /** Quitte la session Link (arrête le helper). */
+    disable: () => Promise<boolean>;
+    /** Dernier état connu (null si aucune session). */
+    getState: () => Promise<LinkState | null>;
+    /** Flux d'état Link. */
+    onState: (cb: (s: LinkState) => void) => () => void;
+    /** Perte de session. */
+    onStatus: (cb: (s: { connected: boolean }) => void) => () => void;
   };
 }
 

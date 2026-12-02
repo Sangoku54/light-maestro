@@ -1,0 +1,69 @@
+Light Maestro Link Helper
+Copyright (C) 2026 Light Maestro
+
+SPDX-License-Identifier: GPL-3.0-or-later
+
+Ce programme est libre : vous pouvez le redistribuer et/ou le modifier selon
+les termes de la Licence publique générale GNU version 3 ou ultérieure.
+
+Ce programme est distribué dans l'espoir qu'il sera utile, mais SANS AUCUNE
+GARANTIE ; sans même la garantie implicite de MERCHANTABILITY ou FITNESS POUR
+UN OBJECTIF PARTICULIER. Voir la Licence publique générale GNU pour plus de
+détails.
+
+Vous devez recevoir une copie de la Licence publique générale GNU avec ce
+programme. Si ce n'est pas le cas, voir <https://www.gnu.org/licenses/>.
+
+────────────────────────────────────────────────────────────────────────────
+SOURCE COMPLETE
+
+Ce dépôt contient la SOURCE COMPLÈTE et CORRESPONDANTE du helper :
+
+  helper/link-helper/src/link_helper.cpp      → code de ce programme
+  helper/link-helper/vendor/ableton-link-sdk/ → SDK Ableton Link officiel
+  helper/link-helper/vendor/asio-standalone/  → Asio (sous-module du SDK)
+
+Le SDK Ableton Link est distribué par Ableton AG sous GPL-2.0-or-later
+(« or later » autorise donc la redistribution sous GPL-3.0). Voir
+vendor/ableton-link-sdk/LICENSE.md.
+
+Pour compiler le helper à partir des sources :
+
+  npm run build:link-helper
+  (ou : powershell -ExecutionPolicy Bypass -File scripts/build-link-helper.ps1)
+
+Outils requis : Visual Studio Build Tools (C++), Python, node-gyp (fourni
+avec npm). Aucun runtime externe : le binaire est lié statiquement (/MT).
+
+────────────────────────────────────────────────────────────────────────────
+POURQUOI UN PROGRAMME SÉPARÉ ?
+
+Le SDK Ableton Link est sous GPL-2.0-or-later. L'intégrer dans Light Maestro
+(référence à la licence GPL-2.0) rendrait l'application copyleft. Le helper
+est donc un PROGRAMME DISTINCT : il rejoint la session Ableton Link et publie
+son état (tempo, phase, transport) sur une socket TCP locale. Light Maestro,
+qui reste propriétaire, ne communique avec lui que par ce protocole local
+documenté (lignes JSON) : aucun code n'est partagé, aucun lien n'est établi.
+
+C'est la même architecture que les applications propriétaires qui
+embarquent un utilitaire GPL sous forme de binaire séparé.
+
+────────────────────────────────────────────────────────────────────────────
+PROTOCOLE (127.0.0.1:20801, une ligne JSON par échantillon, ~50 Hz)
+
+  {"bpm":128.0,"phase":0.25,"beat":42.75,"barPhase":0.5,
+   "playing":true,"peers":1,"timestamp":1763900000000}
+
+  bpm       tempo de la session Link (BPM)
+  phase     phase dans la NOIRE (0..1)
+  beat      position absolue en temps (double)
+  barPhase  phase dans la mesure à 4 temps (0..1)
+  playing   transport de la session (start/stop sync)
+  peers     nombre d'autres participants Link sur le réseau
+  timestamp Date.now() du sample (ms epoch)
+
+OPTIONS :
+  --port N           port TCP local (défaut 20801)
+  --set-tempo BPM    force le tempo (mode « tempo master », pour les tests)
+  --set-playing 0|1  force l'état de transport
+  --verbose          trace l'état sur stdout

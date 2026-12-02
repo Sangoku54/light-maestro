@@ -375,11 +375,13 @@ function shouldStrobe(section: string, strobeInput: boolean, strobeProbability?:
 
 function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
-  return [
-    parseInt(h.substring(0, 2), 16),
-    parseInt(h.substring(2, 4), 16),
-    parseInt(h.substring(4, 6), 16),
-  ];
+  // Couleur invalide ou trop courte : retourner du blanc plutôt que NaN.
+  if (h.length < 6) return [255, 255, 255];
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [255, 255, 255];
+  return [r, g, b];
 }
 
 function colorDistance(hex1: string, hex2: string): number {
@@ -526,10 +528,13 @@ export interface TierMultipliers {
 
 function getTierIntensityMultiplier(tier: FixtureTier, overrides?: TierMultipliers): number {
   if (overrides) {
+    // Valeur manquante : on utilise la valeur par défaut du tier (pas de NaN).
+    const safe = (v: number | undefined, fallback: number): number =>
+      Number.isFinite(v) ? (v as number) / 100 : fallback;
     switch (tier) {
-      case 'primary': return overrides.primary / 100;
-      case 'secondary': return overrides.secondary / 100;
-      case 'tertiary': return overrides.tertiary / 100;
+      case 'primary': return safe(overrides.primary, 1.0);
+      case 'secondary': return safe(overrides.secondary, 0.7);
+      case 'tertiary': return safe(overrides.tertiary, 0.4);
     }
   }
   switch (tier) {
@@ -555,6 +560,8 @@ function shouldTierStrobe(tier: FixtureTier): boolean {
 }
 
 function getTierColorIndex(tier: FixtureTier, paletteIndex: number, paletteLength: number): number {
+  // Palette vide : index 0 (pas de modulo par zéro).
+  if (paletteLength <= 0) return 0;
   switch (tier) {
     case 'primary':
       return paletteIndex % paletteLength;
@@ -623,12 +630,16 @@ export function computeDmxCues(options: ComputeDmxCuesOptions): DmxCue[] {
         return order;
       })();
 
-  const analyses = patchedFixtures.map(pf => {
+  const analyses: FixtureChannelAnalysis[] = [];
+  for (const pf of patchedFixtures) {
     const def = fixtureDefs.get(pf.fixtureDefId);
     const fa = analyzeFixture(pf, def);
+    // Univers inexistante : on IGNORE la fixture (pas de repli sur l'univers 0,
+    // qui écraserait les canaux des autres fixtures de cette univers).
     fa.universeIndex = universeOrder.indexOf(pf.universeId);
-    return fa;
-  });
+    if (fa.universeIndex < 0) continue;
+    analyses.push(fa);
+  }
 
   const dmxCues: DmxCue[] = [];
 

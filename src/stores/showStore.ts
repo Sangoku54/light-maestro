@@ -926,6 +926,7 @@ export const useShowStore = create<ShowState>((set, get) => ({
          },
        };
      });
+     useAppStore.getState().markDirty();
    },
 
   // â”€â”€ Fixture Groups â”€â”€

@@ -55,6 +55,12 @@ interface ClockState {
   linkAvailable: boolean;
   /** Le backend Link a réellement delivered un état (Link actif). */
   linkActive: boolean;
+  /**
+   * Nombre de participants Link sur le réseau (0 = aucun logiciel DJ).
+   * Tant que c'est 0, Link n'a AUCUNE autorité sur le tempo : la source MIDI
+   * (si active) reste prioritaire et le tempo manuel n'est pas écrasé.
+   */
+  linkPeers: number;
   /** Multiplicateur de tempo appliqué aux sources externes. */
   tempoMultiplier: TempoMultiplier;
   // actions
@@ -123,6 +129,7 @@ export const useClockStore = create<ClockState>((set, get) => ({
   linkEnabled: false,
   linkAvailable: false,
   linkActive: false,
+  linkPeers: 0,
   tempoMultiplier: 1,
 
   setBpm: (bpm, source = 'manual') => {
@@ -131,11 +138,20 @@ export const useClockStore = create<ClockState>((set, get) => ({
     set({ baseBpm: v, bpm: clampTempo(v * mult), source });
   },
 
+  /**
+   * Activation/désactivation demandée par l'utilisateur.
+   *
+   * On ne force PLUS la source à 'link' ici : Link ne devient la source que
+   * lorsqu'un logiciel DJ est réellement détecté (voir useLinkTrigger). Activer
+   * Link sans aucun peer ne doit donc ni écraser le tempo manuel ni tuer la
+   * sync MIDI Clock.
+   */
   setLinkEnabled: (v) =>
     set({
       linkEnabled: v,
-      linkActive: false,
-      source: v ? 'link' : get().source === 'link' ? 'manual' : get().source,
+      linkActive: v ? get().linkActive : false,
+      linkPeers: v ? get().linkPeers : 0,
+      source: !v && get().source === 'link' ? 'manual' : get().source,
     }),
 
   setPlaying: (playing) => set({ isPlaying: playing }),
@@ -294,57 +310,62 @@ export function clockFromMidiClock(bpm: number, running: boolean, phase?: number
   applyExternalClock(bpm, 'midi', running, phase);
 }
 
-// ─── Ableton Link (best-effort, no native dep) ───
-// Si un backend `abletonlink` est exposé par le preload, ce module l'utilise ;
-// sinon le bouton Link est neutralisé (et n'affecte PAS le MIDI clock).
-let linkPoll: ReturnType<typeof setInterval> | null = null;
+// ─── Ableton Link (via le helper GPL séparé) ───────────────────────────────
+// Le SDK Link officiel est GPL-2.0 : il vit dans un programme SÉPARÉ
+// (helper/link-helper, GPL-3.0, code source publié) que le main pilote en
+// TCP local. Le renderer ne voit que l'état pushé (`link:state`).
+//
+// Priorité (inchangée depuis le Lot 1) : Link n'a la priorité sur le MIDI
+// clock que si un moteur Link TOURNE RÉELLEMENT (linkActive), c'est-à-dire
+// si un logiciel DJ a été détecté sur le réseau.
+/** API Link du preload (absente = aucun backend installé). */
+function linkApi(): any {
+  return typeof window !== 'undefined' ? (window as any).lightMaestro?.link ?? null : null;
+}
 
 export function isLinkAvailable(): boolean {
-  const api: any = (typeof window !== 'undefined' ? (window as any).lightMaestro?.link : null);
+  const api = linkApi();
   return !!(api && typeof api.enable === 'function');
 }
 
+/**
+ * Active / désactive la session Link.
+ *
+ * L'activation est ASYNCHRONE (le main lance le helper) : l'état réel
+ * arrive ensuite via le flux `link:state` (voir useLinkTrigger).
+ */
 export function enableLink(enable: boolean) {
-  const api: any = (typeof window !== 'undefined' ? (window as any).lightMaestro?.link : null);
+  const api = linkApi();
   const available = !!(api && typeof api.enable === 'function');
   if (!available) {
     // Pas de backend : on n'active RIEN. Le bouton devient inopérant mais
     // honnête (l'UI affiche « indisponible »), et surtout la source MIDI
     // continue de fonctionner.
-    useClockStore.setState({ linkEnabled: false, linkAvailable: false, linkActive: false });
+    useClockStore.setState({
+      linkEnabled: false,
+      linkAvailable: false,
+      linkActive: false,
+      linkPeers: 0,
+    });
     if (enable) {
       console.warn('[clock] Ableton Link indisponible (aucun backend) — la source MIDI reste active');
     }
     return;
   }
   useClockStore.setState({ linkAvailable: true });
-  if (enable && api?.enable) {
-    api.enable().catch(() => {});
-    if (linkPoll) clearInterval(linkPoll);
-    linkPoll = setInterval(async () => {
-      try {
-        const st = await api.getState();
-        if (st && Number.isFinite(st.bpm)) {
-          const base = clampBpm(st.bpm);
-          useClockStore.setState({
-            baseBpm: base,
-            bpm: clampTempo(base * useClockStore.getState().tempoMultiplier),
-            source: 'link',
-            externalRunning: st.isPlaying ?? true,
-            linkActive: true,
-          });
-          if (typeof st.beat === 'number' && typeof st.bar === 'number') {
-            // Link fournit une position ABSOLUE (beat/bar) : on peut recaler
-            // la phase exacte si elle est fournie.
-            if (typeof st.phase === 'number') alignMasterClockPhase(st.phase);
-          }
-        }
-      } catch {}
-    }, 100);
+  if (enable) {
+    Promise.resolve(api.enable()).catch((e: any) => {
+      console.warn('[clock] activation Ableton Link impossible :', e?.message || e);
+      useClockStore.setState({
+        linkEnabled: false,
+        linkAvailable: false,
+        linkActive: false,
+        linkPeers: 0,
+      });
+    });
   } else {
-    if (linkPoll) { clearInterval(linkPoll); linkPoll = null; }
-    if (api?.disable) api.disable().catch(() => {});
-    useClockStore.setState({ linkActive: false });
+    Promise.resolve(api.disable?.()).catch(() => {});
+    useClockStore.setState({ linkActive: false, linkPeers: 0 });
   }
   useClockStore.getState().setLinkEnabled(enable);
 }

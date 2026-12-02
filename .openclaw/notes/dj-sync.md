@@ -1,8 +1,19 @@
-# Synchronisation avec un logiciel DJ (Lot 1 — MIDI Clock)
+# Synchronisation avec un logiciel DJ (Lot 1 — MIDI Clock / Lot 3 — Ableton Link)
 
 Objectif : allowir à un logiciel DJ tiers (Traktor, rekordbox, VirtualDJ,
 Mixxx, Serato/Engine DJ, Ableton Live…) dePiloter le tempo **et la phase**
 du rig Light Maestro, pour que les lumières tombent sur le beat.
+
+Deux voies de synchronisation coexistent :
+
+- **Lot 1 — MIDI Clock** : le logiciel DJ envoie du MIDI Clock (24 pulses par
+  noire) à LM via un port MIDI. Rapide à mettre en place (aucun composant
+  supplémentaire), mais réservé aux logiciels qui produisent du MIDI Clock.
+- **Lot 3 — Ableton Link** : le logiciel DJ publie une **session Link**
+  (UDP multicast) ; le pont `link-helper` (programme GPL séparé) la rejoint et
+  relaie tempo + phase à LM en TCP local. C'est la voie qui débloque
+  **rekordbox**, **Engine DJ** et **Serato DJ**, qui n'envoient aucun MIDI
+  Clock.
 
 ## Ce qui est livré (Lot 1 — commit `232d6a1`)
 
@@ -59,9 +70,9 @@ ne tournerait pas au double du tempo du DJ.
 | VirtualDJ | oui (clic droit → MIDI Clock Output) | oui | **oui** (MIDI Clock) |
 | Mixxx | oui | oui | **oui** (MIDI Clock) |
 | Ableton Live / FL / Bitwig | oui | oui | **oui** (MIDI Clock) |
-| **rekordbox 6/7** | **non** (feature request ouverte depuis 2014) | **oui, officiel** (FAQ rekordbox : bouton `[LINK]` dans la section globale) | **non** → il faut le client Link de LM (Lot 3) ou une passerelle Link→MIDI |
-| **Engine DJ** | non | **oui, officiel** (support.enginedj.com) | **non** → idem |
-| **Serato DJ** | **non** (seuls du matériel certifié peut en générer, à partir du BPM que Serato lui envoie) | oui (intégration annoncée par Ableton en 2016) | **non** → idem |
+| **rekordbox 6/7** | **non** (feature request ouverte depuis 2014) | **oui, officiel** (FAQ rekordbox : bouton `[LINK]` dans la section globale) | **oui** (Ableton Link, via le pont `link-helper`) |
+| **Engine DJ** | non | **oui, officiel** (support.enginedj.com) | **oui** (idem) |
+| **Serato DJ** | **non** (seuls du matériel certifié peut en générer, à partir du BPM que Serato lui envoie) | oui (intégration annoncée par Ableton en 2016) | **oui** (idem) |
 
 Sources :
 - rekordbox FAQ « Ableton Link » : « Turn on the [LINK] button in the global
@@ -76,36 +87,149 @@ Sources :
 officiel) : rekordbox pilote alors le DMX lui-même (variateur, strob, couleur,
 PAN/TILT). C'est une alternative à LM, pas une source de temps pour LM.
 
-## Lot 3 — client Ableton Link (le vrai déblocage rekordbox / Engine DJ / Serato)
+## Lot 3 — client Ableton Link (livré : pont `link-helper`)
 
-Le stub existe déjà dans `src/stores/clockStore.ts` (`enableLink`,
-`linkAvailable`, `linkActive`, `isLinkAvailable`) mais **aucun backend** n'est
-installé → le bouton Link est désactivé. Il suffit de brancher un vrai client :
+**Architecture retenue : un programme SÉPARÉ, pas un binding npm.**
 
-- Binding natif : `@ktamas77/abletonlink` 1.2.3 (2025-07, maintenu) ou
-  `abletonlink` 0.2.0-beta.0 (2023). Tous deux sont des modules natifs
-  (node-gyp / node-addon-api).
-- LM embarque déjà des modules natifs (`midi`, `better-sqlite3`, `serialport`,
-  `ftdi-d2xx`) avec `asar: false` + une liste `asarUnpack` → il faut **ajouter
-  le module Link à `asarUnpack`** et rebuild l'ABI Electron 30.
-- Link est **plus précis que MIDI Clock** : il transporte tempo + phase dans la
-  noire + phase de session (le contretemps), pas seulement la phase.
-- Aucun binding Link **pur JS** maintained n'existe sur npm → une
-  implémentation pure JS du protocole (UDP) serait à écrire de zéro.
+Le SDK Ableton Link officiel est **GPL-2.0-or-later**. Son README précise :
+« If you would like to incorporate Link into a proprietary software
+application, please contact link-devs@ableton.com ». L'intégrer dans Light
+Maestro (application propriétaire) le rendrait copyleft.
 
-## Contournement « ça marche aujourd'hui » (sans modifier LM)
+Étude de marché (bindings npm) :
+- `@ktamas77/abletonlink` → **GPL-3.0** ;
+- `abletonlink` 0.2.0-beta.0 → MIT *sur le binding*, mais le **SDK embarqué est
+  GPL** ;
+- `aalink` → GPL-3.0 ;
+- aucun binding permissif n'existe ; le protocole filaire n'est pas documenté
+  publiquement (le PDF du SDK n'est qu'un guide de marque).
 
-Passerelle **Link → MIDI Clock** : le logiciel DJ publie en Link, un pont
-convertit en MIDI Clock, LM consomme (chemin déjà implémenté et testé).
-Ponts nommés : **MAGDA** (magda.land), **Ableton Link MIDI Clock**
-(github.com/bootsie123), **T1** (Torso Electronics, matériel), plus
-**rkbx_link** / **rkbx_osc** (rekordbox → Link/OSC, lisent la mémoire du
+→ **Aucun binding npm n'est utilisable dans du code propriétaire.** D'où le
+pont :
+
+```
+logiciel DJ ──UDP multicast──> session Ableton Link
+                                  │
+                                  ▼
+                    helper/link-helper/link-helper.exe   ← programme DISTINCT
+                    (C++17, SDK Link 4.1.1, GPL-3.0-or-later)
+                                  │
+                                  ▼  TCP 127.0.0.1:20801, lignes JSON ~50 Hz
+                    Light Maestro (propriétaire) ──IPC──> renderer
+```
+
+Aucun code partagé, aucun lien dynamique : LM reste propriétaire, le helper
+est publié **avec sa source complète** (exigence GPL), y compris le SDK
+vendorisé (`helper/link-helper/vendor/ableton-link-sdk/`, 4.1.1) et Asio
+(sous-module épinglé `8806a680`, BSL-1.0).
+
+### Protocole du pont (une ligne JSON par échantillon)
+
+```json
+{"bpm":128.0,"phase":0.25,"beat":42.75,"barPhase":0.5,
+ "playing":true,"peers":1,"timestamp":1763900000000}
+```
+
+- `phase` = phase dans la **NOIRE** (0..1) → c'est elle qui verrouille le rig ;
+- `barPhase` = phase dans la **mesure à 4 temps** (quantum 4) ;
+- `peers` = nombre d'**autres** participants Link sur le réseau ;
+- `timestamp` = `Date.now()` du sample → extrapolation côté renderer.
+
+### Autorité de Link (règle non négociable)
+
+**Sans pair sur le réseau, Link n'impose RIEN.** Seul, le helper Link impose
+son tempo par défaut (120 BPM) : prendre ce tempo comme référence écraserait
+le tempo choisi par l'utilisateur et tuerait la sync MIDI Clock. Donc :
+
+- `peers === 0` → ni le tempo, ni la source, ni la phase ne sont touchés ;
+- `peers > 0` → Link devient la source (`source = 'link'`), le tempo est
+  appliqué, la phase est recalée, et les chasers déjà en cours sont
+  re-verrouillés (`midiRelockRunningChasers`) au démarrage du transport.
+
+Le bouton Link affiche le nombre de pairs (« 2 pairs » / « aucun DJ »).
+
+### Transport : pourquoi `playing` est optimiste
+
+Le SDK Link documente : « The timeline always advances … even if transport is
+stopped ». On ne peut donc **pas** déduire le transport de la phase.
+
+Certains logiciels DJ activent la session Link mais ne publient pas l'état
+start/stop : `isPlaying()` reste alors bloqué à `false` et une pause est
+indiscernable d'un arrêt. Règle retenue dans le helper :
+
+```
+playing = everPlaying ? state.isPlaying() : (peers > 0)
+```
+
+Optimiste tant qu'aucun état « playing » n'a été vu, puis on suit l'état Link.
+
+### ⚠️ Phase de session : ce que Link ne garantit PAS
+
+L'origine de session de Link est **arbitraire** : la position du sample 0
+n'est pas alignée sur la mesure du logiciel DJ. Donc :
+
+- ✅ la **phase dans la noire** est exploitable → verrouillage des lights ;
+- ✅ le **tempo** est exploitable ;
+- ❌ l'**alignement de mesure** (`barPhase`) n'est **pas** garanti — `barPhase`
+  est publié pour information, mais n'est **pas** utilisé pour recaler les
+  mesures locales du rig (recaler la mesure sur `barPhase` décalerait les
+  autoloops de façon arbitraire).
+
+Une note antérieure affirmait que Link transportait « la phase de session (le
+contretemps) » : c'est **inexact**, l'origine de session n'est pas partagée
+avec le DJ.
+
+### Build du pont
+
+```powershell
+npm run build:link-helper          # non bloquant : avertissement si absent
+npm run build:link-helper:strict   # bloquant (pipeline de release)
+```
+
+`scripts/build-link-helper.ps1` (MSVC via `vswhere`) compile avec les macros
+imposées par le SDK :
+
+```
+LINK_PLATFORM_WINDOWS=1   INCL_EXTRA_HTON_FUNCTIONS=1   _WIN32_WINNT=0x0601
+ASIO_STANDALONE=1         ASIO_NO_TYPEID=1              ASIO_VERSION_NAMESPACE=lm_link_asio
+```
+
+- `INCL_EXTRA_HTON_FUNCTIONS=1` est **indispensable** : sans lui,
+  `winsock2.h` ne définit pas `htonll`, utilisé par
+  `NetworkByteStreamSerializable.hpp` ;
+- sortie : `resources/link-helper/link-helper.exe` (~435 Ko, lié statiquement
+  `/MT`, aucune dépendance runtime).
+
+### Validation sans logiciel DJ
+
+Le helper se lance en mode « tempo master » : une 2ᵉ instance impose le tempo
+et le transport de la session Link.
+
+```powershell
+resources\link-helper\link-helper.exe --port 20802 --set-tempo 128 --set-playing 1
+```
+
+L'instance principale voit alors `bpm=128`, `playing=true`, `peers=1` et la
+phase suit celle du « DJ » — chaîne de découverte multicast validée de bout en
+bout. (C'est ce mode qui a permis de valider le protocole sans rekordbox /
+Serato / Engine DJ installés sur le poste de dev.)
+
+## Contournement « ça marche aujourd'hui » (pont Link→MIDI, alternative)
+
+Avant le pont `link-helper`, la solution était de faire produire du MIDI Clock
+à la session Link via un pont tiers : **MAGDA** (magda.land), **Ableton Link
+MIDI Clock** (github.com/bootsie123), **T1** (Torso Electronics, matériel),
+plus **rkbx_link** / **rkbx_osc** (rekordbox → Link/OSC, lisent la mémoire du
 processus — non supportés, cassables à chaque MAJ).
+
+Avec le pont `link-helper` livré, ces solutions de contournement ne sont plus
+nécessaires : LM consomme directement la session Link.
 
 ⚠️ Tap tempo (bouton `Tap` du bandeau Clock) : ça règle le BPM mais **la phase
 n'est pas verrouillée** et, surtout, **les chasers ne suivent PAS le tempo**
 (leurs durées restent celles de l'autorepreneurie — `clockDurationScale()` ne
-dépend que du MIDI clock). Seuls les **autoloops** suivent l'horloge maître.
+dépend que de l'horloge externe). Seuls les **autoloops** suivent l'horloge
+maître.
 
 
 ## Tests
@@ -115,6 +239,15 @@ correction minimale (pas de saut de mesure), multiplicateur (dont ×2 non
 tronqué), régression du bouton Link, phase du `MidiManager` (0xF8 × 24),
 quantification des steps, bascule libre → verrouillé (pas de double moteur),
 re-verrouillage automatique d'un chaser déjà en cours, ancrage de l'autoloop.
+
+`src/__tests__/link-sync.test.ts` (16 tests) : parsing du protocole du pont
+(lignes JSON valides / rejetées), **extrapolation de phase** (l'échantillon
+arrive en retard → on avance la phase du temps écoulé ; pas de mouvement si
+le transport est arrêté ; jamais de recul), **autorité de Link** (`peers=0` →
+le tempo manuel ET la source MIDI survivent), bascule de source
+(Link > MIDI quand un pair est là), retour au manuel quand le pair disparaît,
+multiplicateur appliqué au tempo Link, régression « bouton Link sans backend
+ne casse pas la sync MIDI », re-verrouillage des chasers sur le transport Link.
 
 Commande : `npm run check` (tsc ×3 + vitest).
 

@@ -95,6 +95,11 @@ export async function startAutoLoop(key: string, recipe: LoopRecipe): Promise<vo
     acc += dt;
     const effectSpeedMul = useAppStore.getState().sceneLiveOverrides?.effectSpeedMul ?? 1.0;
     const ms = (60000 / Math.max(1, loop.speedBpm)) / effectSpeedMul;
+    // Vitesse 0 ou invalide : on ne fait pas avancer la boucle (pas de boucle infinie).
+    if (ms <= 0 || !Number.isFinite(ms)) {
+      h.raf = requestAnimationFrame(tick);
+      return;
+    }
     while (acc >= ms) {
       acc -= ms;
       h.stepIndex = nextIndex(loop, h);

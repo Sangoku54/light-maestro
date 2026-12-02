@@ -111,10 +111,12 @@ export function useAudioFileLoader() {
     const source = ctx.createBufferSource();
     source.buffer = buffer;
     source.connect(ctx.destination);
-    source.start(0, state.currentTime);
+    // Offset de lecture : doit être fini et borné (0..duration).
+    const offset = Number.isFinite(state.currentTime) ? Math.max(0, Math.min(state.currentTime, buffer.duration)) : 0;
+    source.start(0, offset);
     sourceRef.current = source;
     startTimeRef.current = ctx.currentTime;
-    startOffsetRef.current = state.currentTime;
+    startOffsetRef.current = offset;
     const updateTime = () => {
       const elapsed = ctx.currentTime - startTimeRef.current;
       const pos = startOffsetRef.current + elapsed;
@@ -163,7 +165,8 @@ export function useAudioFileLoader() {
     if (old) { old.onended = null; try { old.stop(); } catch {} }
     sourceRef.current = null;
     if (rafRef.current) { cancelAnimationFrame(rafRef.current); rafRef.current = 0; }
-    const newTime = Math.max(0, Math.min(time, buffer.duration));
+    // Temps cible : doit être fini et borné (0..duration).
+    const newTime = Number.isFinite(time) ? Math.max(0, Math.min(time, buffer.duration)) : 0;
     setState(s => ({ ...s, currentTime: newTime }));
     if (wasPlaying) {
       pausedRef.current = false;
@@ -851,7 +854,7 @@ const WaveformDisplay: React.FC<WaveformDisplayProps> = ({ waveform, beats, sect
 
   const fmt = (s: number) => `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
   const fmtSel = (s: number) => `${Math.floor(s / 60)}:${(s % 60).toFixed(1).padStart(4, '0')}`;
-  const zoomPct = Math.round((viewDuration / duration) * 100);
+  const zoomPct = duration > 0 ? Math.round((viewDuration / duration) * 100) : 0;
 
   return (
     <div className="space-y-2">

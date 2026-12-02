@@ -95,8 +95,10 @@ describe('parseOFLFixture — fineChannelAliases', () => {
     expect(panFine?.type).toBe('Pan');
     expect(panFine?.capabilities).toBeUndefined();
     expect(panFine?.defaultValue).toBe(127); // octet bas du parent 16-bit (neutre)
-    // les réfs null/vides sont ignorées → 14 canaux réels (16 - 2 null)
-    expect(mode?.channels).toHaveLength(14);
+    // Schéma OFL : null = canal DMX inutilisé, conservé pour ne pas décaler
+    // les adresses suivantes → 16 emplacements dont 2 canaux Nothing.
+    expect(mode?.channels).toHaveLength(16);
+    expect(mode?.channels.filter(c => c.name === 'Unused' && c.type === 'Nothing')).toHaveLength(2);
   });
 });
 

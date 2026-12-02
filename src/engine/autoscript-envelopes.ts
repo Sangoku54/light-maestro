@@ -166,6 +166,7 @@ const SPEED_MIN = 0.45;
 const SPEED_MAX = 1.9;
 
 function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0.5;
   return v < 0 ? 0 : v > 1 ? 1 : v;
 }
 

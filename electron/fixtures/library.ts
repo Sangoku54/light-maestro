@@ -567,7 +567,14 @@ export class FixtureLibrary {
   }
 
   private async loadDirectory(dir: string): Promise<void> {
-    const files = getAllFiles(dir, '.qxf', '.json');
+    // Les JSON OFL ont un autre schéma (pas d'id interne) et sont chargés par
+    // loadOflDirectory juste après. Le scan récursif générique ne doit pas les
+    // parser une première fois comme des defs natives : cela produisait des
+    // centaines d'erreurs normalizeId(undefined) au démarrage.
+    const files = getAllFiles(dir, '.qxf', '.json').filter((file) => {
+      const firstDir = path.relative(dir, file).split(path.sep)[0];
+      return firstDir !== 'ofl' && firstDir !== 'gdtf';
+    });
     for (const file of files) {
       try {
         const content = fs.readFileSync(file, 'utf-8');
@@ -1073,8 +1080,12 @@ export class FixtureLibrary {
       };
       const resolveRefs = (refs: unknown[]): FixtureChannel[] => {
         const out: FixtureChannel[] = [];
+        // Le schéma OFL utilise null pour un canal DMX INUTILISÉ. Il faut
+        // conserver cet emplacement (type Nothing) : le supprimer décalerait
+        // tous les canaux suivants et réduirait le nombre de canaux du mode.
+        const pushUnused = () => out.push({ name: 'Unused', type: 'Nothing', defaultValue: 0 });
         for (const chRef of refs) {
-          if (chRef === null || chRef === undefined) continue;
+          if (chRef === null || chRef === undefined) { pushUnused(); continue; }
           if (typeof chRef === 'string') {
             const ch = resolveRef(chRef);
             if (ch) out.push(ch);
@@ -1086,7 +1097,7 @@ export class FixtureLibrary {
             if (ins === 'matrixChannels') {
               const repeatFor = String((chRef as any).repeatFor || 'eachPixelABC');
               const channelOrder = String((chRef as any).channelOrder || 'perPixel');
-              const tplList: string[] = Array.isArray((chRef as any).templateChannels) ? (chRef as any).templateChannels : [];
+              const tplList: Array<string | null> = Array.isArray((chRef as any).templateChannels) ? (chRef as any).templateChannels : [];
               // Ordre des pixels/groupe selon repeatFor
               let order: string[] = [];
               if (repeatFor === 'eachPixelGroup') {
@@ -1102,6 +1113,7 @@ export class FixtureLibrary {
               if (channelOrder === 'perChannel') {
                 for (const tplName of tplList) {
                   for (const val of order) {
+                    if (tplName === null) { pushUnused(); continue; }
                     const ch = resolveRef(tplName.replace(/\$pixelKey/g, val));
                     if (ch) out.push(ch);
                   }
@@ -1109,6 +1121,7 @@ export class FixtureLibrary {
               } else {
                 for (const val of order) {
                   for (const tplName of tplList) {
+                    if (tplName === null) { pushUnused(); continue; }
                     const ch = resolveRef(tplName.replace(/\$pixelKey/g, val));
                     if (ch) out.push(ch);
                   }

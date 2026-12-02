@@ -16,7 +16,7 @@ import { computeDmxCues, loadFixtureDefinitions, type CueInput, type DmxCue } fr
 import { displayTypeForChannel } from '../engine/fixture-analyzer';
 import { computeDmxForCue } from '../hooks/dmx-playback';
 import { analyzeAudioBuffer, type TrackAnalysis } from '../hooks/audio-analysis';
-import { sendChannelsToHardware, sendToUniverse } from '../utils/dmx-helpers';
+import { sendChannelsToHardware, sendToUniverse, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { startAutoLoop, stopAutoLoop, isAutoLoopActive, stopAllAutoLoops } from '../engine/auto-loop-player';
 import { startBankLoop, stopBankLoop } from '../engine/bank-loop-player';
@@ -26,6 +26,7 @@ import { buildThemedBanks, BANK_THEMES } from '../engine/autoloop-themes';
 import type { BankManager } from '../engine/autoloop-banks';
 import { preloadAudioUrl, decodeAudioUrl, normalizeAudioUrl } from '../utils/audio-cache';
 import { generateEfxPanTilt } from '../hooks/fixture-tracks';
+import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/show-playback';
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { timecodeToMs, msToTimecode, isValidTimecode } from '../engine/mtc-markers';
@@ -36,6 +37,7 @@ import {
   stopAllAudioPlayback,
   genCuesLocal,
   vcPlaybackSubscribe,
+  VC_SHOW_SOURCE_ID,
 } from '../engine/vc-playback-runtime';
 import { Stage3D } from './Stage3D';
 import {
@@ -210,6 +212,12 @@ const VirtualConsolePanel: React.FC = () => {
     audioCtx: AudioContext | null;
     audioSources: AudioBufferSourceNode[];
     startedAudios: Set<string>;
+    /** URLs audio résolues par item (base64 direct OU blob audioRef). */
+    itemAudioUrls: Map<string, string>;
+    /** Mémoire de tenue des chasers (itemId → derniers canaux bruts). */
+    chaserHeld: ChaserHoldMap;
+    /** Canaux de la frame précédente (pour remettre à zéro les disparus). */
+    lastChannels: Record<number, number>;
   } | null>(null);
 
   const pageWidgets = widgets.filter((w) => w.pageIndex === activePage && !w.frameId);
@@ -239,7 +247,7 @@ const VirtualConsolePanel: React.FC = () => {
   useEffect(() => {
     let cleanup: (() => void) | null = null;
 
-    const startShowPlayback = (showData: any) => {
+    const startShowPlayback = async (showData: any) => {
       // Cleanup any previous playback
       if (showPlaybackRef.current) {
         cancelAnimationFrame(showPlaybackRef.current.rafId);
@@ -257,7 +265,8 @@ const VirtualConsolePanel: React.FC = () => {
     // toutes les AudioBuffers du show en RAM (N × 80 Mo) → OOM du renderer.
     const getAudioBuffer = async (b64: string): Promise<AudioBuffer> => {
       const buffer = await decodeAudioUrl(b64);
-      return buffer!;
+      if (!buffer) throw new Error('Audio decode failed');
+      return buffer;
     };
 
     // Preload fixture definitions for EFX tracks (non-blocking, outside RAF)
@@ -283,7 +292,7 @@ const VirtualConsolePanel: React.FC = () => {
         }
       }
     };
-    void preloadDefs();
+    await preloadDefs();
 
     // URLs audio résolues par item (base64 direct OU blob audioRef relu du
     // userData). Résolu UNE fois au démarrage du show (le tick RAF reste
@@ -303,7 +312,11 @@ const VirtualConsolePanel: React.FC = () => {
         }
       }
     };
-    void preloadAudio();
+    await preloadAudio();
+
+    // Attendre que les preloads soient terminés AVANT de démarrer le RAF tick
+    // pour éviter les race conditions (fixtureDefs vide, itemAudioUrls vide).
+    // (déjà fait via les await ci-dessus, mais garde la clarté)
 
     const stopPlayback = () => {
       if (showPlaybackRef.current) {
@@ -313,7 +326,7 @@ const VirtualConsolePanel: React.FC = () => {
       }
       showPlaybackRef.current = null;
       delete (window as any).__lm_perfPlayActive;
-      vcZeroAllUniverses();
+      vcZeroAllUniverses(VC_SHOW_SOURCE_ID);
       // Notify widgets so their active state resets (natural end or stop)
       try { window.dispatchEvent(new Event('lm-perf-play-stopped')); } catch {}
     };
@@ -341,152 +354,85 @@ const VirtualConsolePanel: React.FC = () => {
       }
 
       const currentState = useShowStore.getState();
-      const scenes = currentState.scenes;
-      const chasers = currentState.chasers;
-      const effects = currentState.effects;
-      const patchedFixtures = currentState.patchedFixtures;
-      const pi = Math.PI;
 
-      for (const track of showData.tracks) {
-        if (track.muted) continue;
-        for (const item of track.items) {
-          const itemStart = item.startTime;
-          const itemEnd = item.startTime + item.duration;
-          if (currentMs < itemStart || currentMs > itemEnd) {
-            if (track.type === 'audio') pb.startedAudios.delete(item.id);
-            continue;
+      // ── Moteur de show PARTAGÉ (src/engine/show-playback.ts) ───────────
+      // Une seule frame DMX par tick, tous les items actifs empilés (max
+      // par canal). L'ancienne version écrivait CHAQUE item séparément :
+      // `dmxBridge.write` REMPLACE la contribution de la source → seule la
+      // dernière scène restait, et un item EFX (pan/tilt seul) effaçait le
+      // dimmer des scènes → « le widget ne joue que l'audio ».
+      const frame = computeShowFrame(
+        showData.tracks,
+        {
+          scenes: currentState.scenes,
+          chasers: currentState.chasers,
+          effects: currentState.effects,
+          patchedFixtures: currentState.patchedFixtures,
+          fixtureDefs,
+        },
+        currentMs,
+        pb.chaserHeld,
+      );
+
+      // ── Audio ──────────────────────────────────────────────────────────
+      // L'audio peut être en base64 direct OU référencé (audioRef → userData).
+      // La résolution PARESSEUSE a été faite au preload (itemAudioUrls) :
+      // le blob n'est chargé qu'au moment où l'item est joué.
+      for (const item of frame.endedAudioItems) pb.startedAudios.delete(item.id);
+      for (const item of frame.audioItems) {
+        if (pb.startedAudios.has(item.id)) continue;
+        const itemAudioUrl = pb.itemAudioUrls.get(item.id);
+        if (!itemAudioUrl) continue;
+        pb.startedAudios.add(item.id);
+        const itemStart = item.startTime;
+        getAudioBuffer(itemAudioUrl).then((buffer) => {
+          if (!showPlaybackRef.current) return;
+          // Lazy-init the AudioContext: it was never created before, so
+          // show audio never played while the lights (scene/chaser/efx
+          // branches) did — "lights on, no audio".
+          if (!audioCtx) {
+            try {
+              audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+              showPlaybackRef.current.audioCtx = audioCtx;
+            } catch { return; }
           }
-
-          const elapsed = currentMs - itemStart;
-          const fadeInEnd = item.fadeIn || 0;
-          const fadeOutStart = item.duration - (item.fadeOut || 0);
-          let intensity = 1;
-          if (elapsed < fadeInEnd && fadeInEnd > 0) intensity = elapsed / fadeInEnd;
-          else if (elapsed > fadeOutStart && item.fadeOut > 0) intensity = 1 - (elapsed - fadeOutStart) / item.fadeOut;
-
-          // Audio
-          // L'audio peut être en base64 direct OU référencé (audioRef → userData).
-          // La résolution PARESSEUSE a été faite au preload (itemAudioUrls) :
-          // le blob n'est chargé qu'au moment où l'item est joué.
-          const itemAudioUrl = itemAudioUrls.get(item.id);
-          if (track.type === 'audio' && itemAudioUrl && !pb.startedAudios.has(item.id)) {
-            pb.startedAudios.add(item.id);
-            getAudioBuffer(itemAudioUrl).then((buffer) => {
-              if (!showPlaybackRef.current) return;
-              // Lazy-init the AudioContext: it was never created before, so
-              // show audio never played while the lights (scene/chaser/efx
-              // branches) did — "lights on, no audio".
-              if (!audioCtx) {
-                try {
-                  audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-                  showPlaybackRef.current.audioCtx = audioCtx;
-                } catch { return; }
-              }
-              const ctx = audioCtx;
-              if (!ctx || ctx.state === 'closed') return;
-              if (ctx.state === 'suspended') void ctx.resume();
-              // Recompute the offset at playback time: the async decode
-              // above took real time, so the offset captured at tick time
-              // would start the audio late relative to the show clock
-              // (the lights). Align on the show clock instead.
-              const startRef = showPlaybackRef.current;
-              const audioOffsetSec = Math.max(0, (performance.now() - startRef.startTime - itemStart)) / 1000;
-              const source = ctx.createBufferSource();
-              source.buffer = buffer;
-              source.connect(ctx.destination);
-              source.start(0, audioOffsetSec);
-              pb.audioSources.push(source);
-              source.onended = () => {
-                pb.audioSources = pb.audioSources.filter(s => s !== source);
-              };
-            }).catch(() => {});
-          }
-
-          // Scene
-          if (track.type === 'scene' && item.resourceId) {
-            const scene = scenes.find((s: any) => s.id === item.resourceId);
-            if (scene?.channels) {
-              const faded: Record<number, number> = {};
-              for (const [addr, val] of Object.entries(scene.channels)) faded[Number(addr)] = Math.round(Number(val) * intensity);
-              sendChannelsToHardware(faded, currentState.patchedFixtures, currentState.universes, 'vc').catch(() => {})
-            }
-          }
-
-          // Chaser
-          if (track.type === 'chaser' && item.resourceId) {
-            const chaser = chasers.find((c: any) => c.id === item.resourceId);
-            if (chaser?.steps?.length) {
-              const cycleDur = chaser.steps.reduce((sum: number, s: any) => sum + s.fadeIn + s.hold + s.fadeOut, 0);
-              if (cycleDur > 0) {
-                const cyclePos = elapsed % cycleDur;
-                let acc = 0;
-                for (const step of chaser.steps) {
-                  const stepDur = step.fadeIn + step.hold + step.fadeOut;
-                  if (cyclePos >= acc && cyclePos < acc + stepDur) {
-                    const stepElapsed = cyclePos - acc;
-                    let stepIntensity = 1;
-                    if (stepElapsed < step.fadeIn && step.fadeIn > 0) stepIntensity = stepElapsed / step.fadeIn;
-                    else if (stepElapsed > step.fadeIn + step.hold && step.fadeOut > 0)
-                      stepIntensity = 1 - (stepElapsed - step.fadeIn - step.hold) / step.fadeOut;
-                    const sc = scenes.find((s: any) => s.id === step.sceneId);
-                    if (sc?.channels) {
-                      const faded: Record<number, number> = {};
-                      for (const [addr, val] of Object.entries(sc.channels)) faded[Number(addr)] = Math.round(Number(val) * intensity * stepIntensity);
-                      sendChannelsToHardware(faded, currentState.patchedFixtures, currentState.universes, 'vc').catch(() => {})
-                    }
-                    break;
-                  }
-                  acc += stepDur;
-                }
-              }
-            }
-          }
-
-          // EFX
-          if (track.type === 'efx' && item.resourceId) {
-            const efx = effects.find((e: any) => e.id === item.resourceId);
-            if (!efx) continue;
-            const ids = efx.fixtureIds || [];
-            const tSec = currentMs / 1000;
-            const efxSpread = (efx as any).spread ?? 0;
-            for (let efxi = 0; efxi < ids.length; efxi++) {
-              const fid = ids[efxi];
-              const pf = patchedFixtures.find((p: any) => p.id === fid);
-              if (!pf) continue;
-              const def = fixtureDefs.get(pf.fixtureDefId);
-              if (!def) continue;
-              const mode = def.modes?.[pf.modeIndex];
-              if (!mode) continue;
-
-              const panCh = mode.channels?.find((c: any) => c.type?.toLowerCase?.() === 'pan');
-              const tiltCh = mode.channels?.find((c: any) => c.type?.toLowerCase?.() === 'tilt');
-              const panFineCh = mode.channels?.find((c: any) => c.type?.toLowerCase?.() === 'pan fine');
-              const tiltFineCh = mode.channels?.find((c: any) => c.type?.toLowerCase?.() === 'tilt fine');
-              if (!panCh && !tiltCh) continue;
-
-              // Math EXACTE du moteur (fixture-tracks.ts) : identique au preview.
-              // L'ancienne copie locale tronquait les patterns (seuls 5 sur 10
-              // bougeaient), sous-dosait amplitude/offsets et lisait la
-              // rotation en unités /255 au lieu de degrés.
-              const tBase = (tSec * (efx.speed || 0.5) * 2) / (Math.PI * 2);
-              const tCycles = ids.length > 1 && efxSpread > 0 ? tBase + (efxi * efxSpread) / ids.length : tBase;
-              const { pan: dmxPan, tilt: dmxTilt } = generateEfxPanTilt(
-                efx.pattern, tCycles, efx.width ?? 0.5, efx.height ?? 0.5,
-                efx.rotation ?? 0, efx.xOffset ?? 0, efx.yOffset ?? 0,
-              );
-
-              const ch: Record<number, number> = {};
-              if (panCh && pf.startAddress != null) ch[pf.startAddress + (panCh.offset ?? 0)] = dmxPan;
-              if (tiltCh && pf.startAddress != null) ch[pf.startAddress + (tiltCh.offset ?? 0)] = dmxTilt;
-              if (panFineCh && pf.startAddress != null) ch[pf.startAddress + panFineCh.offset - 1] = Math.round((dmxPan / 256) * 255) || 0;
-              if (tiltFineCh && pf.startAddress != null) ch[pf.startAddress + tiltFineCh.offset - 1] = Math.round((dmxTilt / 256) * 255) || 0;
-              if (Object.keys(ch).length > 0) {
-                sendChannelsToHardware(ch, currentState.patchedFixtures, currentState.universes, 'vc').catch(() => {})
-              }
-            }
-          }
-        }
+          const ctx = audioCtx;
+          if (!ctx || ctx.state === 'closed') return;
+          if (ctx.state === 'suspended') void ctx.resume();
+          // Recompute the offset at playback time: the async decode
+          // above took real time, so the offset captured at tick time
+          // would start the audio late relative to the show clock
+          // (the lights). Align on the show clock instead.
+          const startRef = showPlaybackRef.current;
+          const audioOffsetSec = Math.max(0, (performance.now() - startRef.startTime - itemStart)) / 1000;
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.start(0, audioOffsetSec);
+          pb.audioSources.push(source);
+          source.onended = () => {
+            pb.audioSources = pb.audioSources.filter(s => s !== source);
+          };
+        }).catch(() => {});
       }
+
+      // ── DMX : UNE écriture par frame (source dédiée à la lecture VC) ──
+      // Source 'vc-show' (et non 'vc') : les faders/scènes de l'opérateur
+      // ('vc') restent indépendants et gardent la main.
+      // Les canaux DISPARUS de la frame sont mis à zéro puis relâchés :
+      // sans ça, la fixture du step précédent d'un chaser reste allumée
+      // (le moteur n'écrit que les canaux présents dans le buffer).
+      const { payload, released } = diffShowFrame(pb.lastChannels, frame.merged);
+      if (Object.keys(payload).length > 0) {
+        sendChannelsToHardware(payload, currentState.patchedFixtures, currentState.universes, VC_SHOW_SOURCE_ID).catch(() => {});
+      }
+      if (released.length > 0) {
+        releaseSourceChannelsByFixture(
+          VC_SHOW_SOURCE_ID, released,
+          currentState.patchedFixtures, currentState.universes,
+        );
+      }
+      pb.lastChannels = frame.merged;
 
       pb.rafId = requestAnimationFrame(tick);
     };
@@ -499,6 +445,9 @@ const VirtualConsolePanel: React.FC = () => {
       audioCtx: null,
       audioSources,
       startedAudios,
+      itemAudioUrls,
+      chaserHeld: new Map(),
+      lastChannels: {},
     };
     showPlaybackRef.current.rafId = requestAnimationFrame(tick);
     };
@@ -512,7 +461,7 @@ const VirtualConsolePanel: React.FC = () => {
       }
       showPlaybackRef.current = null;
       delete (window as any).__lm_perfPlayActive;
-      vcZeroAllUniverses();
+      vcZeroAllUniverses(VC_SHOW_SOURCE_ID);
     };
 
     // Listen for show-play requests from widget activate()
@@ -1256,6 +1205,15 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                     onChange={(e) => {
                       const sp = songPresets.find((s) => s.id === e.target.value);
                       setConfig({ ...config, songId: e.target.value, songName: sp?.name });
+                      // Preload audio immediately so playback starts instantly on click
+                      if (sp) {
+                        void (async () => {
+                          try {
+                            const url = await resolveAudioUrl(sp as any);
+                            if (url) preloadAudioUrl(url);
+                          } catch {}
+                        })();
+                      }
                     }}
                     className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300"
                   >
@@ -1319,6 +1277,16 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                           presetId = store.addSongPreset(full);
                         }
                         setConfig({ ...config, songId: presetId, songName: name });
+                          // Preload audio for imported preset
+                          void (async () => {
+                            try {
+                              const sp = store.songPresets.find((s) => s.id === presetId);
+                              if (sp) {
+                                const url = await resolveAudioUrl(sp as any);
+                                if (url) preloadAudioUrl(url);
+                              }
+                            } catch {}
+                          })();
                       } catch { /* user cancelled */ }
                     }}
                     className="px-3 py-1.5 bg-purple-600/30 text-purple-200 rounded text-[10px] font-medium hover:bg-purple-600/50 border border-purple-500/30 transition-colors"

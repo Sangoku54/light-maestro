@@ -12,10 +12,12 @@ import { loadFixturePositionsMeters } from '../utils/fixture-height';
 import { useRgbMatrixStore } from '../stores/rgbmatrixStore';
 import { syncMatrixEnabled, restoreMatrixEnabled } from '../hooks/rgb-matrix-playback';
 import { loadFixtureDefinitions, type DmxFixtureDefinition } from '../hooks/dmx-cues';
-import { generateEfxPanTilt } from '../hooks/fixture-tracks';
-import { crossfadeSceneChannels, holdMissingChannels } from '../hooks/dmx-playback';
-import { sendChannelsToHardware } from '../utils/dmx-helpers';
+import { computeShowFrame, diffShowFrame } from '../engine/show-playback';
+import { sendChannelsToHardware, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
+import { dmxBridge } from '../utils/dmx-bridge';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
+import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
+import { buildShowFilePayload } from '../utils/show-file';
 import { resolveAudioUrl } from '../utils/project-audio';
 import { audioCacheKey } from '../utils/audio-cache-key';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
@@ -96,6 +98,8 @@ export const ShowManager: React.FC = () => {
   // Dernières valeurs brutes envoyées par item chaser (anti-saccade : un canal
   // absent d'une scène garde sa valeur au lieu de plonger à 0).
   const chaserHeldRef = useRef<Map<string, Record<number, number>>>(new Map());
+  // Canaux de la frame précédente (les canaux disparus sont remis à zéro).
+  const lastFrameChannelsRef = useRef<Record<number, number>>({});
 
   const timelineRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
@@ -184,6 +188,7 @@ export const ShowManager: React.FC = () => {
     const resp = await fetch(b64);
     const arrayBuffer = await resp.arrayBuffer();
     const buffer = await ctx.decodeAudioData(arrayBuffer);
+    if (!buffer) throw new Error('Audio decode failed');
     cache.set(hashKey, buffer);
     // Plafond mémoire : un AudioBuffer float32 ≈ 80 Mo pour une chanson de
     // 4 min. Sans purge, le designer de show accumule tous les audios → OOM
@@ -244,212 +249,64 @@ export const ShowManager: React.FC = () => {
       setPlayheadTime(currentMs);
       const currentState = useShowStore.getState();
 
-      // Aggregate all active DMX values for this frame (HTP merge) — single write
-      // évite que chaque scène n'écrase la précédente dans le même source (bug show multi-scènes)
-      const merged: Record<number, number> = {};
-      // Items chaser actifs cette frame (purge de la mémoire de tenue en fin de tick).
-      const activeChaserIds = new Set<string>();
-      // Items matrix actifs : les matrices sont rendues par le moteur global rgb-matrix.
-      const activeMatrixIds = new Set<string>();
-      const merge = (vals: Record<number, number>) => {
-        for (const [addrStr, v] of Object.entries(vals)) {
-          const a = Number(addrStr);
-          const prev = merged[a];
-          if (prev === undefined || v > prev) merged[a] = v;
-        }
-      };
+      // ── Moteur de show PARTAGÉ (src/engine/show-playback.ts) ───────────
+      // Source de vérité unique, partagée avec le widget « Play Show » :
+      // une frame DMX par tick, tous les items actifs empilés (max/canal).
+      const frame = computeShowFrame(
+        selectedShow.tracks,
+        {
+          scenes: currentState.scenes,
+          chasers: currentState.chasers,
+          effects: currentState.effects,
+          patchedFixtures: currentState.patchedFixtures,
+          fixtureDefs: fixtureDefCacheRef.current,
+        },
+        currentMs,
+        chaserHeldRef.current,
+      );
 
-      for (const track of selectedShow.tracks) {
-        if (track.muted) continue;
-        for (const item of track.items) {
-          const itemStart = item.startTime;
-          const itemEnd = item.startTime + item.duration;
-
-          if (currentMs < itemStart || currentMs > itemEnd) {
-            if (track.type === 'audio') startedAudios.delete(item.id);
-            continue;
-          }
-
-          const elapsed = currentMs - itemStart;
-          const fadeInEnd = item.fadeIn;
-          const fadeOutStart = item.duration - item.fadeOut;
-
-          let intensity = 1;
-          if (elapsed < fadeInEnd && fadeInEnd > 0) intensity = elapsed / fadeInEnd;
-          else if (elapsed > fadeOutStart && item.fadeOut > 0) intensity = 1 - (elapsed - fadeOutStart) / item.fadeOut;
-
-          // ── Audio Track Item ──
-          // L'audio peut être en base64 direct OU référencé (audioRef → userData).
-          // La résolution PARESSEUSE a été faite au preload (itemAudioUrls) :
-          // le blob n'est chargé qu'au moment où l'item est joué.
-          const itemAudioUrl = itemAudioUrls.get(item.id);
-          if (track.type === 'audio' && itemAudioUrl && !startedAudios.has(item.id)) {
-            startedAudios.add(item.id);
-            const audioOffsetSec = Math.max(0, elapsed) / 1000;
-            getAudioBuffer(itemAudioUrl).then((buffer) => {
-              if (playheadTimeRef.current < itemStart || playheadTimeRef.current > itemEnd) return; // already past
-              const ctx = audioCtxRef.current;
-              if (!ctx || ctx.state === 'closed') return;
-              if (ctx.state === 'suspended') ctx.resume();
-              const source = ctx.createBufferSource();
-              source.buffer = buffer;
-              source.connect(ctx.destination);
-              source.start(0, audioOffsetSec);
-              audioSourcesRef.current.push(source);
-              source.onended = () => {
-                audioSourcesRef.current = audioSourcesRef.current.filter(s => s !== source);
-              };
-            }).catch(() => {});
-          }
-
-          // ── Scene Item ──
-          if (track.type === 'scene') {
-            const scene = scenes.find((s) => s.id === item.resourceId);
-            if (scene) {
-              const faded: Record<number, number> = {};
-              for (const [addr, val] of Object.entries(scene.channels)) faded[Number(addr)] = Math.round(val * intensity);
-              merge(faded);
-            }
-          }
-
-          // ── Chaser Item (crossfade dipless entre steps) ──
-          // Sans recouvrement, chaque frontière step→step faisait : ancien step à 0
-          // pile quand le nouveau part de 0 (creux au noir + snap pan/tilt).
-          // Ici la transition occupe T = min(fadeOut_prev, fadeIn_suivant) : le
-          // step sortant glisse vers le suivant (interpolation des canaux, donc
-          // les faisceaux glissent au lieu de sauter). Si un fondu vaut 0, on
-          // garde le comportement historique (coupe franche voulue).
-          if (track.type === 'chaser') {
-            const chaser = chasers.find((c) => c.id === item.resourceId);
-            if (chaser && chaser.steps.length > 0) {
-              const durs = chaser.steps.map((s) => s.fadeIn + s.hold + s.fadeOut);
-              const totalCycle = durs.reduce((a, b) => a + b, 0);
-              if (totalCycle <= 0) continue;
-              const cyclePos = elapsed % totalCycle;
-              let accumulated = 0;
-              let stepIdx = 0;
-              for (let si2 = 0; si2 < durs.length; si2++) {
-                if (cyclePos < accumulated + durs[si2]) { stepIdx = si2; break; }
-                accumulated += durs[si2];
-                stepIdx = si2;
-              }
-              const n = chaser.steps.length;
-              const step = chaser.steps[stepIdx];
-              const stepDur = durs[stepIdx];
-              const stepElapsed = cyclePos - accumulated;
-              const prev = chaser.steps[(stepIdx - 1 + n) % n];
-              const next = chaser.steps[(stepIdx + 1) % n];
-              const tIn = Math.min(step.fadeIn || 0, prev.fadeOut || 0);
-              const tOut = Math.min(step.fadeOut || 0, next.fadeIn || 0);
-              const sc = scenes.find((s) => s.id === step.sceneId);
-              const scPrev = scenes.find((s) => s.id === prev.sceneId);
-              const scNext = scenes.find((s) => s.id === next.sceneId);
-              const held = chaserHeldRef.current.get(item.id);
-              activeChaserIds.add(item.id);
-              // Snapshot brut (pré-intensité) pour la tenue : les fondus de
-              // l'item s'appliquent à l'envoi, pas au stockage.
-              const rememberRaw = (raw: Record<number, number>) => {
-                chaserHeldRef.current.set(item.id, { ...raw });
-              };
-              if (sc?.channels && tIn > 0 && stepElapsed < tIn && scPrev?.channels) {
-                const rawPrev = holdMissingChannels(scPrev.channels, held);
-                const rawCur = holdMissingChannels(sc.channels, held);
-                rememberRaw(rawCur);
-                merge(crossfadeSceneChannels(rawPrev, rawCur, stepElapsed / tIn, intensity, held));
-              } else if (sc?.channels && tOut > 0 && stepElapsed > stepDur - tOut && scNext?.channels) {
-                const rawCur = holdMissingChannels(sc.channels, held);
-                const rawNext = holdMissingChannels(scNext.channels, held);
-                rememberRaw(rawCur);
-                merge(crossfadeSceneChannels(rawCur, rawNext, (stepElapsed - (stepDur - tOut)) / tOut, intensity, held));
-              } else {
-                let si = 1;
-                if (stepElapsed < step.fadeIn && step.fadeIn > 0) si = stepElapsed / step.fadeIn;
-                else if (stepElapsed > stepDur - step.fadeOut && step.fadeOut > 0) si = 1 - (stepElapsed - (stepDur - step.fadeOut)) / step.fadeOut;
-                if (sc) {
-                  const raw = holdMissingChannels(
-                    Object.fromEntries(Object.entries(sc.channels).map(([addr, val]) => [Number(addr), val * si])),
-                    held,
-                  );
-                  rememberRaw(raw);
-                  const faded: Record<number, number> = {};
-                  for (const [addr, val] of Object.entries(raw)) faded[Number(addr)] = Math.round(val * intensity);
-                  merge(faded);
-                }
-              }
-            }
-          }
-
-          // ── Matrix Item ──
-          // La matrice est rendue par le moteur global (rgb-matrix) : il suffit
-          // de l'activer pendant la plage de l'item (mêmes prérogatives que les
-          // autres tracks : mute respecté, restauration à la sortie de plage).
-          if (track.type === 'matrix') {
-            activeMatrixIds.add(item.resourceId);
-          }
-
-          // ── EFX Item ──
-          if (track.type === 'efx') {
-            const currentEffects = currentState.effects;
-            const effect = currentEffects.find((e) => e.id === item.resourceId);
-            if (effect && effect.fixtureIds.length > 0) {
-              const allPatched = currentState.patchedFixtures;
-              const targetFixtures = allPatched.filter((f) => effect.fixtureIds.includes(f.id));
-              const efxSpread = (effect as any).spread ?? 0;
-              for (let efi = 0; efi < targetFixtures.length; efi++) {
-                const pf = targetFixtures[efi];
-                // Math EXACTE du moteur (fixture-tracks.ts) : identique au preview.
-                // L'ancienne copie locale tronquait les patterns (Square+ figés
-                // au centre) et sous-dosait amplitude/offsets.
-                const tBase = (elapsed / 1000 * (effect.speed || 0.5) * 2) / (Math.PI * 2);
-                const tCycles = targetFixtures.length > 1 && efxSpread > 0 ? tBase + (efi * efxSpread) / targetFixtures.length : tBase;
-                const { pan: dmxPan, tilt: dmxTilt } = generateEfxPanTilt(
-                  effect.pattern, tCycles, effect.width || 1, effect.height || 1,
-                  effect.rotation || 0, effect.xOffset || 0, effect.yOffset || 0,
-                );
-
-                // Find pan/tilt channels for this fixture
-                const def = fixtureDefCacheRef.current.get(pf.fixtureDefId);
-                if (!def) continue;
-                const mode = def.modes[pf.modeIndex];
-                if (!mode) continue;
-                let panOff = -1, tiltOff = -1, panFineOff = -1, tiltFineOff = -1, dimmerOff = -1;
-                for (let ci = 0; ci < mode.channels.length; ci++) {
-                  const ch = mode.channels[ci];
-                  if (ch.type === 'Pan') {
-                    if (ch.name?.toLowerCase().includes('fine')) panFineOff = ci;
-                    else panOff = ci;
-                  }
-                  if (ch.type === 'Tilt') {
-                    if (ch.name?.toLowerCase().includes('fine')) tiltFineOff = ci;
-                    else tiltOff = ci;
-                  }
-                  if (ch.type === 'Intensity') dimmerOff = ci;
-                }
-                if (panOff >= 0 || tiltOff >= 0) {
-                  const vals: Record<number, number> = {};
-                  if (dimmerOff >= 0) vals[pf.startAddress + dimmerOff] = Math.round(255 * intensity);
-                  if (panOff >= 0) vals[pf.startAddress + panOff] = dmxPan;
-                  if (tiltOff >= 0) vals[pf.startAddress + tiltOff] = dmxTilt;
-                  if (panFineOff >= 0) vals[pf.startAddress + panFineOff] = dmxPan;
-                  if (tiltFineOff >= 0) vals[pf.startAddress + tiltFineOff] = dmxTilt;
-                  merge(vals);
-                }
-              }
-            }
-          }
-        }
+      // ── Audio Track Item ───────────────────────────────────────────────
+      // L'audio peut être en base64 direct OU référencé (audioRef → userData).
+      for (const item of frame.endedAudioItems) startedAudios.delete(item.id);
+      for (const item of frame.audioItems) {
+        if (startedAudios.has(item.id)) continue;
+        const itemAudioUrl = itemAudioUrls.get(item.id);
+        if (!itemAudioUrl) continue;
+        startedAudios.add(item.id);
+        const itemStart = item.startTime;
+        const audioOffsetSec = Math.max(0, currentMs - itemStart) / 1000;
+        getAudioBuffer(itemAudioUrl).then((buffer) => {
+          if (playheadTimeRef.current < itemStart || playheadTimeRef.current > itemStart + item.duration) return; // already past
+          const ctx = audioCtxRef.current;
+          if (!ctx || ctx.state === 'closed') return;
+          if (ctx.state === 'suspended') ctx.resume();
+          const source = ctx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(ctx.destination);
+          source.start(0, audioOffsetSec);
+          audioSourcesRef.current.push(source);
+          source.onended = () => {
+            audioSourcesRef.current = audioSourcesRef.current.filter(s => s !== source);
+          };
+        }).catch(() => {});
       }
-      // Purge la mémoire de tenue des items chaser sortis de plage (un retour
-      // ultérieur repartira des valeurs présentes, sans plonger à 0).
-      for (const id of chaserHeldRef.current.keys()) {
-        if (!activeChaserIds.has(id)) chaserHeldRef.current.delete(id);
-      }
+
       // Sync edge-triggered des matrices : activation en plage, restauration hors plage.
-      syncMatrixEnabled([...activeMatrixIds], matrixForcedRef.current);
+      syncMatrixEnabled([...frame.activeMatrixIds], matrixForcedRef.current);
       // Single HTP-merged write for the whole frame — toutes les scènes superposées jouent ensemble
-      if (Object.keys(merged).length > 0) {
-        sendChannelsToHardware(merged, currentState.patchedFixtures, currentState.universes, 'show-manager').catch(() => {});
+      // Les canaux DISPARUS de la frame sont mis à zéro puis relâchés (la
+      // fixture du step précédent d'un chaser resterait sinon allumée).
+      const { payload, released } = diffShowFrame(lastFrameChannelsRef.current, frame.merged);
+      if (Object.keys(payload).length > 0) {
+        sendChannelsToHardware(payload, currentState.patchedFixtures, currentState.universes, 'show-manager').catch(() => {});
       }
+      if (released.length > 0) {
+        releaseSourceChannelsByFixture(
+          'show-manager', released,
+          currentState.patchedFixtures, currentState.universes,
+        );
+      }
+      lastFrameChannelsRef.current = frame.merged;
 
       if (currentMs >= selectedShow.duration) {
         if (loop) { playStartRef.current = performance.now(); playheadTimeRef.current = 0; setPlayheadTime(0); startedAudios.clear(); }
@@ -1116,28 +973,24 @@ export const ShowManager: React.FC = () => {
                 // everything from this payload — a tracks-only save leaves the
                 // widget empty because chasers/scenes can't be resolved.
                 const customFixtures = await collectCustomFixtureDefs(useShowStore.getState().patchedFixtures);
-                const p = {
-                  id: selectedShow.id,
-                  name: selectedShow.name,
-                  duration: selectedShow.duration,
-                  tracks: selectedShow.tracks,
-                  audioFileBase64: selectedShow.audioFileBase64,
-                  audioFileName: selectedShow.audioFileName,
-                  musicians: (selectedShow as any).musicians,
-                  stageScene: (selectedShow as any).stageScene,
-                  scenes: useShowStore.getState().scenes,
-                  sceneFolders: useShowStore.getState().sceneFolders,
-                  chasers: useShowStore.getState().chasers,
-                  cueLists: useShowStore.getState().cueLists,
-                  effects: useShowStore.getState().effects,
-                  patchedFixtures: useShowStore.getState().patchedFixtures,
-                  universes: useShowStore.getState().universes,
-                  fixtureGroups: useShowStore.getState().fixtureGroups,
-                  fixturePositions: useShowStore.getState().fixturePositions,
-                  fixtureHeightUnit: 'm',
+                const st = useShowStore.getState();
+                // L'audio est RÉSOLU ici : le `.lmshow` est un fichier autonome,
+                // il doit embarquer le son, pas seulement la clé `audioRef`
+                // (qui ne vaut que sur la machine qui a le blob dans son
+                // userData → « l'audio d'un show n'est pas sauvegardé »).
+                const p = await buildShowFilePayload({
+                  show: selectedShow,
+                  scenes: st.scenes,
+                  sceneFolders: st.sceneFolders,
+                  chasers: st.chasers,
+                  cueLists: st.cueLists,
+                  effects: st.effects,
+                  patchedFixtures: st.patchedFixtures,
+                  universes: st.universes,
+                  fixtureGroups: st.fixtureGroups,
+                  fixturePositions: st.fixturePositions,
                   customFixtures,
-                  format: 'lightmaestro/show',
-                };
+                });
                 // Save via system file dialog
                 const saved = await window.lightMaestro.dialog.saveFile(
                   [{ name: t('dialogs.filterShow'), extensions: ['lmshow'] }],
@@ -1179,8 +1032,13 @@ export const ShowManager: React.FC = () => {
               if (Array.isArray(show.chasers) && show.chasers.length > 0) state.setChasers(show.chasers);
               if (Array.isArray(show.cueLists)) state.setCueLists(show.cueLists);
               if (Array.isArray(show.effects)) state.setEffects(show.effects.map((e: any) => ({ ...e, fixtureIds: e.fixtureIds || e.fixtures || [] })));
-              if (Array.isArray(show.patchedFixtures)) state.setPatchedFixtures(show.patchedFixtures);
-              if (Array.isArray(show.universes)) state.setShowUniverses(show.universes);
+              // Univers : le show apporte son CONTENU, pas le routage de sortie
+              // (port USB-DMX / Art-Net / sACN) de la machine qui le rejoue.
+              // Remplacer les univers ferait resynchroniser le moteur DMX sur
+              // un port inexistant → plus aucune lumière.
+              if (Array.isArray(show.universes)) state.setShowUniverses(mergeShowUniverses(state.universes, show.universes));
+              // Patch : fusion (le show n'ampute jamais le rig live).
+              if (Array.isArray(show.patchedFixtures)) state.setPatchedFixtures(mergeShowPatches(state.patchedFixtures, show.patchedFixtures));
               if (Array.isArray(show.fixtureGroups) || Array.isArray(show.groups)) state.setFixtureGroups(show.fixtureGroups || show.groups);
               if (show.fixturePositions) state.setFixturePositions(loadFixturePositionsMeters<FixturePos>(show) ?? {});
               setSelectedShowId(show.id);

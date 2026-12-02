@@ -46,7 +46,9 @@ export function applyWidgetSliderEffect(
       }
       return;
     }
-    if (config.sliderFunction === 'channel' && config.channelAddress) {
+    if (config.sliderFunction === 'channel') {
+      // Adresse DMX manquante : on ignore (éviter d'écrire { NaN: value }).
+      if (!config.channelAddress) return;
       // Merge per source+universe so two sliders on the same universe don't
       // drop each other (write-replace would keep only the last one).
       // NB : univers = index moteur (0 = première univers du projet).
@@ -297,7 +299,9 @@ export const usePerformStore = create<PerformState>()(
 
   vcUpdateWidget: (id, updates) => {
     set((s) => ({
-      vcWidgets: s.vcWidgets.map((w) => (w.id === id ? { ...w, ...updates } : w)),
+      vcWidgets: s.vcWidgets.map((w) =>
+        w.id === id ? { ...w, config: { ...w.config, ...updates } } : w
+      ),
     }));
     useAppStore.getState().markDirty();
   },

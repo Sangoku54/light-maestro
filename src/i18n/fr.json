@@ -1295,9 +1295,14 @@
     "storeTitle": "Store Programmer ({{count}} ch)"
   },
   "masterClock": {
-    "abletonLink": "Ableton Link — synchronisation avec un logiciel DJ",
-    "linkUnavailable": "Ableton Link n'est pas disponible dans cette version (aucun moteur Link installé). La source MIDI Clock, elle, fonctionne : dans l'onglet Performance → Périphériques MIDI, connectez la sortie MIDI de votre logiciel DJ, puis activez son horloge MIDI (MIDI Clock).",
+    "abletonLink": "Ableton Link — synchronisation avec un logiciel DJ (rekordbox, Engine DJ, Serato…)",
+    "linkUnavailable": "Ableton Link indisponible : le pont « link-helper » est absent de cette installation (il est distribué séparément, sous licence GPL, avec son code source). La source MIDI Clock, elle, fonctionne : dans l'onglet Performance → Périphériques MIDI, connectez la sortie MIDI de votre logiciel DJ, puis activez son horloge MIDI (MIDI Clock).",
     "linkUnavailableShort": "Ableton Link indisponible",
+    "linkPeers_one": "{{count}} pair",
+    "linkPeers_other": "{{count}} pairs",
+    "linkWaiting": "aucun DJ",
+    "linkPeersHint": "Participants Ableton Link détectés sur le réseau (logiciels DJ).",
+    "linkWaitingHint": "Aucun logiciel DJ détecté sur le réseau — activez Ableton Link dans rekordbox / Engine DJ / Serato, puis relancez la détection.",
     "tempoMultiplier": "Multiplicateur de tempo (½ / ×1 / ×2)",
     "halfTempo": "Tempo moitié",
     "normalTempo": "Tempo normal",

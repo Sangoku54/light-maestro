@@ -42,11 +42,14 @@ function getDmxApi(): any {
 }
 
 function pushBufferToConsumers(universe: number, buffer: Record<number, number>) {
-  // Update cache immediately for Stage3D's render loop to pick up
-  _channelCache.set(universe, buffer);
+  // Clone the buffer before caching: getBuffer() can return a shared reference
+  // (fast path of output-arbiter). Storing it directly would let subsequent
+  // writes mutate the cached buffer without going through write().
+  const cloned = { ...buffer };
+  _channelCache.set(universe, cloned);
   // Also notify listeners (for immediate push if needed)
   for (const fn of listeners) {
-    try { fn(universe, buffer); } catch (_) { /* ignore */ }
+    try { fn(universe, cloned); } catch (_) { /* ignore */ }
   }
 }
 

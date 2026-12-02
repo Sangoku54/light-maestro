@@ -20,6 +20,7 @@ import {
   type RemoteLanInterface,
 } from './remote/interfaces';
 import { OscServer } from './osc/server';
+import { LinkManager } from './link/manager';
 import { DMXEngine } from './dmx/engine';
 import { FixtureLibrary } from './fixtures/library';
 import { checkForFixtureUpdates, getUpdateStatus as getFixtureUpdateStatus } from './fixtures/updater';
@@ -178,6 +179,60 @@ void midiManager.loadMapping();
 const audioAnalyzer = new AudioAnalyzer();
 const remoteServer = new RemoteServer();
 const oscServer = new OscServer();
+
+/**
+ * Localise le helper Ableton Link (programme séparé, GPL-3.0-or-later).
+ *
+ * Le SDK Link officiel est GPL-2.0 : l'intégrer dans Light Maestro
+ * rendrait l'application copyleft. On le délègue donc à un binaire autonome
+ * publié avec son code source (helper/link-helper), que LM pilote en TCP
+ * local. LM reste propriétaire.
+ *
+ * Emplacements testés :
+ *  - dev      : <projet>\resources\link-helper\link-helper.exe
+ *  - packagé  : <app>\resources\app\resources\link-helper\link-helper.exe
+ *  - override : variable d'environnement LM_LINK_HELPER
+ */
+function resolveLinkHelperPath(): string | null {
+  const exe = process.platform === 'win32' ? 'link-helper.exe' : 'link-helper';
+  const candidates: string[] = [];
+  if (process.env.LM_LINK_HELPER) candidates.push(process.env.LM_LINK_HELPER);
+  try {
+    candidates.push(path.join(app.getAppPath(), 'resources', 'link-helper', exe));
+  } catch {
+    /* app.getAppPath() indisponible avant ready : ignoré */
+  }
+  candidates.push(path.join(process.resourcesPath, 'app', 'resources', 'link-helper', exe));
+  candidates.push(path.join(process.resourcesPath, 'link-helper', exe));
+  for (const c of candidates) {
+    try {
+      if (c && fs.existsSync(c)) return c;
+    } catch {
+      /* chemin invalide */
+    }
+  }
+  return null;
+}
+
+const linkManager = new LinkManager({ resolveHelper: resolveLinkHelperPath });
+
+// L'état Link est poussé vers le renderer à chaque échantillon (~50 Hz) : le
+// renderer recale sa phase sur celle du DJ (correction continue, sans dérive).
+linkManager.on('state', (st) => {
+  try {
+    mainWindow?.webContents.send('link:state', st);
+  } catch {
+    /* fenêtre fermée */
+  }
+});
+linkManager.on('disconnected', () => {
+  try {
+    mainWindow?.webContents.send('link:status', { connected: false });
+  } catch {
+    /* fenêtre fermée */
+  }
+});
+
 const licenseStore = new LicenseStore();
 
 /**
@@ -717,6 +772,21 @@ ipcMain.handle('osc:stop', () => {
   return oscServer.getStatus();
 });
 ipcMain.handle('osc:getStatus', () => oscServer.getStatus());
+
+// ████████ IPC Handlers: Ableton Link █████████████████████████████████████
+// Le rendu ne parle JAMAIS au SDK Link (GPL) : il parle au helper GPL via le
+// main, qui relaie l'état. `link:isAvailable` indique si le helper est
+// installé (sinon le bouton Link reste neutralisé, comme avant).
+ipcMain.handle('link:isAvailable', () => linkManager.isAvailable());
+ipcMain.handle('link:enable', async () => {
+  await linkManager.enable();
+  return linkManager.getState();
+});
+ipcMain.handle('link:disable', () => {
+  linkManager.disable();
+  return true;
+});
+ipcMain.handle('link:getState', () => linkManager.getState());
 
 // ─── IPC Handlers: DMX ───────────────────────────────────────
 ipcMain.handle('dmx:start', async () => {
@@ -1644,6 +1714,7 @@ app.on('window-all-closed', async () => {
   try { dmxEngine.blackout(); } catch {}
   await dmxEngine.stop();
   midiManager.disconnect();
+  linkManager.dispose();
   audioAnalyzer.stopCapture();
   remoteServer.stop();
   oscServer.stop();

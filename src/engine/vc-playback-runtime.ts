@@ -29,9 +29,46 @@
 import { useShowStore, findBestSongPreset, type SongPreset } from '../stores/showStore';
 import { usePerformStore, type ConsoleWidget } from '../stores/performStore';
 import { dmxBridge } from '../utils/dmx-bridge';
+import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
+
+/**
+ * Sources DMX dédiées aux LECTURES de la console virtuelle.
+ *
+ * Pourquoi des sources séparées de `'vc'` (qui porte les contrôles opérateur :
+ * scènes, faders, canaux DMX) ?
+ *   - `dmxBridge.write(sourceId, …)` REMPLACE la contribution de la source
+ *     sur l'univers. Partager `'vc'` entre les faders et la lecture du show
+ *     faisait qu'un frame de show effaçait les faders (et inversement) ;
+ *   - l'extinction de la lecture (`vcZeroAllUniverses`) ne doit PAS sortir
+ *     les faders de l'opérateur.
+ *
+ * Deux sources distinctes pour deux flux distincts :
+ *   - `'vc-playback'` : audioAutoScript (cues DMX pilotées par l'audio) ;
+ *   - `'vc-show'`      : widget « Play Show » (lecture d'un `.lmshow`).
+ *   Un show et un audioAutoScript peuvent tourner en même temps : avec une
+ *   source unique, le premier frame écrit REMPLAÇAIT l'autre (write =
+ *   remplacement de la contribution de la source).
+ *
+ * Priorités 78/77 : sous les contrôles opérateur `'vc'` (80) — l'opérateur
+ * garde la main — mais au-dessus du contenu (HTP 35..45).
+ */
+export const VC_PLAYBACK_SOURCE_ID = 'vc-playback';
+export const VC_SHOW_SOURCE_ID = 'vc-show';
+try { dmxBridge.registerSource(VC_PLAYBACK_SOURCE_ID, 'ltp', 78); } catch { /* arbitre indisponible */ }
+try { dmxBridge.registerSource(VC_SHOW_SOURCE_ID, 'ltp', 77); } catch { /* arbitre indisponible */ }
 import { decodeAudioUrl, normalizeAudioUrl } from '../utils/audio-cache';
 import { loadFixtureDefinitions, type CueInput } from '../hooks/dmx-cues';
-import { computeDmxForCue } from '../hooks/dmx-playback';
+import {
+  computeDmxForCue,
+  computeColorTrackColors,
+  computeStrobeTrackOverrides,
+  computeDimmerTrackOverrides,
+  computeChaserTrackOverrides,
+  computeShowTrackOverrides,
+  computeSceneTrackOverrides,
+} from '../hooks/dmx-playback';
+import { computeEfxOverrides, computeFixtureTrackOverrides } from '../hooks/fixture-tracks';
+import { applyEfxPanTiltOverrides, collectEfxPanTiltOffsets } from './efx-dmx';
 import { analyzeAudioBuffer, type TrackAnalysis } from '../hooks/audio-analysis';
 import { startAutoLoop, stopAutoLoop } from './auto-loop-player';
 import { startBankLoop, stopBankLoop } from './bank-loop-player';
@@ -75,22 +112,38 @@ export function registerAudioPlayback(widgetId: string, stop: () => void): () =>
 // ═══════════════════════════════════════════════════════════
 
 /**
- * Envoie un zéro transitoire sur chaque univers patché (flush matériel puis
- * relâche de la source après 2 s pour que le moteur reprenne la main).
- * Remplace le zéro permanent qui laissait le show noir après un arrêt banal.
+ * Envoie un zéro sur chaque univers du projet (flush matériel) puis RELÂCHE
+ * la source de lecture.
+ *
+ * Séquence : zeros (le matériel reçoit le noir) → release (les autres
+ * moteurs — quickshow, preset, show manager — reprennent la main).
+ *
+ * ⚠️ L'ordre compte : `dmxBridge.write` flush les zéros au matériel ;
+ * `release` seul n'écrit rien (buffer vide → le matériel garderait la
+ * dernière valeur → les lumières resteraient allumées).
+ *
+ * ⚠️ Ne PAS laisser les zeros en place : la source de lecture est en LTP, elle
+ * garderait la main sur les 512 canaux et bloquerait TOUS les autres
+ * moteurs après le show. ⚠️ Ne PAS toucher à la source `'vc'` : elle porte
+ * les faders/scènes de l'opérateur — elle n'est donc PAS relâchée (un
+ * release effacerait l'état des faders jusqu'au prochain mouvement).
+ *
+ * @param sourceId source à remettre à zéro et relâcher (défaut : couche
+ *                 opérateur `'vc'`, qui n'est PAS relâchée).
  */
-export function vcZeroAllUniverses(): void {
+export function vcZeroAllUniverses(sourceId: string = 'vc'): void {
   try {
     const s = useShowStore.getState();
-    const uniIds = s.universes.map((u: any) => String(u.id));
     const z: Record<number, number> = {};
     for (let i = 1; i <= 512; i++) z[i] = 0;
-    const seen = new Set<number>();
-    for (const pf of s.patchedFixtures) {
-      const uniNum = uniIds.indexOf(pf.universeId) >= 0 ? uniIds.indexOf(pf.universeId) : 0;
-      if (seen.has(uniNum)) continue;
-      seen.add(uniNum);
-      try { dmxBridge.writeTransient('vc', uniNum, z); } catch { /* best effort */ }
+    // Tous les univers du projet (pas seulement ceux qui portent des
+    // fixtures) : un show peut utiliser un univers sans fixture patchée.
+    const count = Math.max(s.universes.length, 1);
+    for (let uniNum = 0; uniNum < count; uniNum++) {
+      try { dmxBridge.write(sourceId, uniNum, z); } catch { /* best effort */ }
+    }
+    if (sourceId !== 'vc') {
+      try { dmxBridge.release(sourceId); } catch { /* best effort */ }
     }
   } catch { /* best effort */ }
 }
@@ -340,7 +393,7 @@ function startAudioAutoScript(widgetId: string, config: any, cues: any[]): void 
     state.autoRaf = 0;
     stopAudio();
     state.autoAudio = null;
-    vcZeroAllUniverses();
+    vcZeroAllUniverses(VC_PLAYBACK_SOURCE_ID);
     vcPlaybackSetActive(widgetId, false);
   });
 
@@ -364,14 +417,14 @@ function startAudioAutoScript(widgetId: string, config: any, cues: any[]): void 
     const elapsed = (performance.now() - startTime) / 1000;
     if (!firstFrameDone) {
       firstFrameDone = true;
-      vcZeroAllUniverses();
+      vcZeroAllUniverses(VC_PLAYBACK_SOURCE_ID);
     }
     for (const cue of cues) {
       const key = `${cue.time.toFixed(2)}-${cue.universe}`;
       if (firedCues.has(key)) continue;
       if (elapsed >= cue.time && Object.keys(cue.channelValues).length > 0) {
         firedCues.add(key);
-        try { dmxBridge.write('vc', cue.universe, cue.channelValues); } catch { /* noop */ }
+        try { dmxBridge.write(VC_PLAYBACK_SOURCE_ID, cue.universe, cue.channelValues); } catch { /* noop */ }
       }
     }
     const playing = audioSrc !== null ||
@@ -396,7 +449,7 @@ function startAudioAutoScript(widgetId: string, config: any, cues: any[]): void 
       audioSrc.onended = () => {
         try { cancelAnimationFrame(state.autoRaf); } catch { /* noop */ }
         state.autoRaf = 0;
-        vcZeroAllUniverses();
+        vcZeroAllUniverses(VC_PLAYBACK_SOURCE_ID);
         state.autoAudio = null;
         if (state.unregisterAudio) { state.unregisterAudio(); state.unregisterAudio = null; }
         vcPlaybackSetActive(widgetId, false);
@@ -460,20 +513,75 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
     const defs = await loadFixtureDefinitions(
       fitState.patchedFixtures.map((f: any) => f.fixtureDefId),
     );
+
+    // Récupérer les tracks du preset (config contient le preset)
+    const preset = config as any;
+    const colorTracks = preset.colorTracks ?? [];
+    const strobeTracks = preset.strobeTracks ?? [];
+    const dimmerTracks = preset.dimmerTracks ?? [];
+    const chaserTracks = preset.chaserTracks ?? [];
+    const sceneTracks = preset.sceneTracks ?? [];
+    const showTracks = preset.showTracks ?? [];
+    const efxTracks = preset.efxTracks ?? [];
+    const fixtureTracks = preset.fixtureTracks ?? [];
+    const fxOffsets = efxTracks.length > 0
+      ? collectEfxPanTiltOffsets(
+        fitState.patchedFixtures,
+        defs,
+        fitState.universes.map((u: any) => String(u.id)),
+      )
+      : null;
+
     const cueInputs = genCuesLocal(analysis);
     const cues: any[] = [];
     for (const ci of cueInputs) {
+      // Compute all track overrides for this cue (same as QuickShow)
+      const fto = computeFixtureTrackOverrides(fixtureTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const ctc = computeColorTrackColors(colorTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const sto = computeStrobeTrackOverrides(strobeTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const dto = computeDimmerTrackOverrides(dimmerTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const cho = computeChaserTrackOverrides(chaserTracks, fitState.chasers, fitState.scenes, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const showCtl = computeShowTrackOverrides(showTracks, fitState.shows, fitState.scenes, fitState.chasers, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const sceneCtl = computeSceneTrackOverrides(sceneTracks, fitState.scenes, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      // Merge show + scene into cho (same priority logic as QuickShow)
+      for (const [fid, cmap] of showCtl.entries()) {
+        const existing = cho.get(fid);
+        if (!existing) { cho.set(fid, cmap); continue; }
+        const out: Record<number, number> = { ...existing };
+        for (const [a, v] of Object.entries(cmap)) out[Number(a)] = v;
+        cho.set(fid, out);
+      }
+      for (const [fid, cmap] of sceneCtl.entries()) {
+        const existing = cho.get(fid);
+        if (!existing) { cho.set(fid, cmap); continue; }
+        const out: Record<number, number> = { ...existing };
+        for (const [a, v] of Object.entries(cmap)) out[Number(a)] = v;
+        cho.set(fid, out);
+      }
+      const efxPt = efxTracks.length > 0
+        ? computeEfxOverrides(efxTracks, ci.time, fitState.effects, fitState.patchedFixtures, fitState.fixtureGroups)
+        : null;
+
       for (const r of computeDmxForCue(
         ci as any,
         fitState.patchedFixtures,
         defs,
         fitState.universes,
+        undefined, // tierMultipliers
+        fto,
+        ctc, sto, dto, undefined, undefined, cho,
+        undefined, // strobeLimit
       )) {
+        // Les pistes EFX priment sur le mouvement générique de la cue, sur
+        // tous les moteurs pan/tilt (même mapping que le snapshot QuickShow).
+        const channelValues = efxPt && efxPt.size > 0 && fxOffsets
+          ? applyEfxPanTiltOverrides(r.channelValues, r.universe, fitState.patchedFixtures, fxOffsets, efxPt)
+          : r.channelValues;
         cues.push({
           time: ci.time,
           section: ci.section,
           universe: r.universe,
-          channelValues: r.channelValues,
+          channelValues,
           fixtureNames: [],
           fixtureCount: fitState.patchedFixtures.length,
           effect: ci.effect,
@@ -504,11 +612,14 @@ async function activateLoadShow(widgetId: string, config: any): Promise<void> {
     stopAllAudioPlayback();
 
     let p = config.showData;
-    if (!p) {
+    // `config.showData` est STRIPPÉ à la sauvegarde du projet (gros binaire) :
+    // le widget ne garde que showId/showName. On retombe alors sur le store.
+    if (!p || !Array.isArray(p.tracks)) {
       const storeShows = useShowStore.getState().shows;
-      p = storeShows.find((s: any) =>
-        s.name === config.showName || s.id === config.showId,
+      const fromStore = storeShows.find((s: any) =>
+        s.id === config.showId || s.name === config.showName,
       ) as any;
+      if (fromStore && Array.isArray(fromStore.tracks)) p = fromStore;
     }
     if (!p) {
       const r = await window.lightMaestro?.dialog?.openFile?.([{
@@ -532,34 +643,47 @@ async function activateLoadShow(widgetId: string, config: any): Promise<void> {
       })));
     }
     if (p.fixtureGroups || p.groups) s.setFixtureGroups(p.fixtureGroups || p.groups);
-    if (p.universes) s.setShowUniverses(p.universes);
-    if (p.patchedFixtures) {
-      s.setPatchedFixtures(p.patchedFixtures);
-    } else if (p.fixtures && Array.isArray(p.fixtures)) {
-      s.setPatchedFixtures(p.fixtures.map((f: any) => ({
-        id: f.id,
-        fixtureDefId: f.definitionId || f.fixtureDefId,
-        manufacturer: f.manufacturer || '',
-        model: f.model || '',
-        fixtureType: f.fixtureType || '',
-        modeIndex: f.modeIndex ?? 0,
-        modeName: f.modeName || '',
-        universeId: typeof f.universe === 'number'
-          ? `universe-${f.universe + 1}`
-          : (f.universeId || 'universe-1'),
-        startAddress: f.startAddress ?? 1,
-        channelCount: f.channelCount ?? 1,
-        name: f.name || '',
-        tier: f.tier || 'primary',
-      })));
-    }
+    // Les univers portent le ROUTAGE DE SORTIE (port USB-DMX / Art-Net / sACN)
+    // : le show ne doit PAS les remplacer, sinon le moteur DMX resynchronise
+    // sur un port inexistant et la sortie physique MEURT (l'audio, lui, continue
+    // de jouer → « le widget ne joue que l'audio »).
+    // Fusion : la config live gagne, les univers inconnus sont ajoutés.
+    if (p.universes) s.setShowUniverses(mergeShowUniverses(s.universes, p.universes));
+    // Même logique pour le patch : les fixtures du show s'ajoutent aux fixtures
+    // live (même id → version du show). Un show sans patch ne vide jamais le rig.
+    const showFixtures = p.patchedFixtures
+      || (p.fixtures && Array.isArray(p.fixtures)
+        ? p.fixtures.map((f: any) => ({
+          id: f.id,
+          fixtureDefId: f.definitionId || f.fixtureDefId,
+          manufacturer: f.manufacturer || '',
+          model: f.model || '',
+          fixtureType: f.fixtureType || '',
+          modeIndex: f.modeIndex ?? 0,
+          modeName: f.modeName || '',
+          universeId: typeof f.universe === 'number'
+            ? `universe-${f.universe + 1}`
+            : (f.universeId || 'universe-1'),
+          startAddress: f.startAddress ?? 1,
+          channelCount: f.channelCount ?? 1,
+          name: f.name || '',
+          tier: f.tier || 'primary',
+        }))
+        : undefined);
+    s.setPatchedFixtures(mergeShowPatches(s.patchedFixtures, showFixtures));
     const { loadFixturePositionsMeters } = await import('../utils/fixture-height');
     if (p.fixturePositions) {
       s.setFixturePositions(loadFixturePositionsMeters(p) ?? {});
     }
     if (p.songPresets) s.setSongPresets(p.songPresets);
     if (p.quickShow) (window as any).__lm_setQuickShow?.(p.quickShow);
-    if (p.audioFileBase64 && p.audioFileName) {
+    // Audio au niveau du show (champ historique) : on ne le joue que si le
+    // show n'a AUCUNE piste audio — sinon il se superpose au son des items
+    // (double lecture) et masque le diagnostic « le widget ne joue que
+    // l'audio ».
+    const hasAudioTrack = (p.tracks || []).some((t: any) =>
+      t.type === 'audio' && (t.items || []).length > 0);
+    if (!hasAudioTrack && p.audioFileBase64 && p.audioFileName) {
       try {
         const resp = await fetch(p.audioFileBase64);
         const blob = await resp.blob();
@@ -578,6 +702,30 @@ async function activateLoadShow(widgetId: string, config: any): Promise<void> {
         audioFileName: p.audioFileName,
       };
       s.setShows([...s.shows.filter((sh: any) => sh.id !== showData.id), showData]);
+      // Diagnostic : un item dont la ressource (scène/chaser/EFX) est
+      // absente ne produit AUCUNE lumière. Sans ce log, le symptôme est
+      // « le widget ne joue que l'audio » sans piste.
+      try {
+        const st = useShowStore.getState();
+        const sceneIds = new Set(st.scenes.map((x: any) => x.id));
+        const chaserIds = new Set(st.chasers.map((x: any) => x.id));
+        const effectIds = new Set(st.effects.map((x: any) => x.id));
+        let items = 0;
+        let missing = 0;
+        for (const t of showData.tracks || []) {
+          for (const it of t.items || []) {
+            items++;
+            if (t.type === 'scene' && !sceneIds.has(it.resourceId)) missing++;
+            else if (t.type === 'chaser' && !chaserIds.has(it.resourceId)) missing++;
+            else if (t.type === 'efx' && !effectIds.has(it.resourceId)) missing++;
+          }
+        }
+        console.warn(
+          `[VC loadShow] « ${showData.name} » — ${showData.tracks.length} piste(s), ${items} item(s), ` +
+          `${missing} ressource(s) introuvable(s), ${st.patchedFixtures.length} fixture(s) patchée(s), ` +
+          `univers: ${st.universes.map((u: any) => `${u.id}=${u.serialPort || u.type}`).join(', ') || 'aucun'}`,
+        );
+      } catch { /* diagnostic best-effort */ }
       (window as any).__lm_perfPlayActive = true;
       (window as any).__lm_perfPlayShow = showData;
       window.dispatchEvent(new Event('lm-perf-play-show'));
@@ -717,7 +865,7 @@ export function vcPlaybackDeactivate(widgetId: string): void {
       try { state.unregisterAudio(); } catch { /* noop */ }
       state.unregisterAudio = null;
     }
-    vcZeroAllUniverses();
+    vcZeroAllUniverses(VC_PLAYBACK_SOURCE_ID);
     vcPlaybackSetActive(widgetId, false);
     return;
   }

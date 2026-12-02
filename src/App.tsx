@@ -2,8 +2,6 @@ import React, { useState, useCallback, useEffect } from 'react';
 import { useTranslation } from 'react-i18next';
 import i18next from 'i18next';
 
-// Traduction hors composant (saveProject) : instance i18next directe.
-const t0 = (k: string, o?: Record<string, unknown>) => i18next.t(k, o);
 import { useAppStore, AppMode } from './stores/appStore';
 import { useShowStore, type FixturePos } from './stores/showStore';
 import { loadFixturePositionsMeters } from './utils/fixture-height';
@@ -24,13 +22,32 @@ import { useAudioFileLoader } from './hooks/useAudioFileLoader';
 import { useRgbMatrixPlayback } from './hooks/rgb-matrix-playback';
 import { useGroupMasters } from './hooks/use-group-masters';
 import { useMidiTriggers } from './hooks/midi-trigger';
+import { useLinkTrigger } from './hooks/link-trigger';
 import { useLoopLocale } from './hooks/use-loop-locale';
 import { useMidiFeedback } from './hooks/use-midi-feedback';
 import { useRemoteTriggers } from './hooks/remote-trigger';
 import { useMtcTriggers } from './hooks/mtc-trigger';
 import { useOscTriggers } from './hooks/osc-trigger';
-import { getLatencyMs } from './utils/latency-meter';
+
+// Test helpers exposed globally
+import { computeShowFrame } from './engine/show-playback';
 import { dmxBridge } from './utils/dmx-bridge';
+import {
+  vcPlaybackActivate,
+  vcPlaybackDeactivate,
+  vcPlaybackPress,
+  vcPlaybackReset,
+  vcPlaybackIsActive,
+  vcPlaybackActiveIds,
+  vcPlaybackSubscribe,
+  vcPlaybackSetActive,
+  vcPlaybackGetSongPreset,
+  vcPlaybackSubscribeSong,
+  vcPlaybackSongEnded,
+  vcZeroAllUniverses,
+} from './engine/vc-playback-runtime';
+
+import { getLatencyMs } from './utils/latency-meter';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from './utils/custom-fixtures';
 import { externalizeProjectAudio, writeAudioBlobs, resolveProjectAudio, resolveWidgetAudio, audioKeyOf, type ExtractedBlob } from './utils/project-audio';
 import { stripUncloneable } from './utils/ipc-safe';
@@ -39,6 +56,9 @@ import { clearAllSceneAims } from './utils/sceneAim';
 import { clearAllManualTargets } from './utils/manualTarget';
 import { version as appVersion } from '../package.json';
 import './styles/global.css';
+
+// Traduction hors composant (saveProject) : instance i18next directe.
+const t0 = (k: string, o?: Record<string, unknown>) => i18next.t(k, o);
 
 class ErrorBoundary extends React.Component<
   { children: React.ReactNode },
@@ -298,6 +318,41 @@ const App: React.FC = () => {
     useLicenseStore.getState().refresh();
   }, []);
 
+  // Global store accessors for CDP testing
+  useEffect(() => {
+    console.log('[TEST] Exposing stores and functions on window');
+    (window as any).__lm_testStores = {
+      show: useShowStore.getState(),
+      perform: usePerformStore.getState(),
+      app: useAppStore.getState(),
+    };
+    // Expose store getState for fresh state
+    (window as any).getPerformStoreState = () => usePerformStore.getState();
+    (window as any).getShowStoreState = () => useShowStore.getState();
+    // Expose computeShowFrame for testing
+    (window as any).computeShowFrame = computeShowFrame;
+    // Expose dmxBridge for testing
+    (window as any).dmxBridge = dmxBridge;
+    // Expose VC playback functions for testing
+    (window as any).vcPlaybackActivate = vcPlaybackActivate;
+    (window as any).vcPlaybackDeactivate = vcPlaybackDeactivate;
+    (window as any).vcPlaybackPress = vcPlaybackPress;
+    (window as any).vcPlaybackReset = vcPlaybackReset;
+    (window as any).vcPlaybackIsActive = vcPlaybackIsActive;
+    (window as any).vcPlaybackActiveIds = vcPlaybackActiveIds;
+    (window as any).vcPlaybackSubscribe = vcPlaybackSubscribe;
+    (window as any).vcPlaybackSetActive = vcPlaybackSetActive;
+    (window as any).vcPlaybackGetSongPreset = vcPlaybackGetSongPreset;
+    (window as any).vcPlaybackSubscribeSong = vcPlaybackSubscribeSong;
+    (window as any).vcPlaybackSongEnded = vcPlaybackSongEnded;
+    (window as any).vcZeroAllUniverses = vcZeroAllUniverses;
+    // Expose VC widget management
+    const performStore = usePerformStore.getState();
+    (window as any).vcAddWidget = performStore.vcAddWidget;
+    (window as any).vcDeleteWidget = performStore.vcDeleteWidget;
+    console.log('[TEST] Done exposing');
+  }, []);
+
   // Lifted to App level — audio survives ALL tab AND mode switches
   const audioFile = useAudioFileLoader();
 
@@ -310,6 +365,8 @@ const App: React.FC = () => {
 
   // MIDI triggers — global (scènes/chasers/cuelists/autoscript/widgets)
   useMidiTriggers();
+  // Ableton Link — tempo + phase du logiciel DJ (helper GPL séparé)
+  useLinkTrigger();
   // Libellés moteur des boucles : suivent la langue UI.
   useLoopLocale();
 

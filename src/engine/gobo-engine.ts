@@ -56,6 +56,7 @@ export function classifyGoboCap(cap: DmxFixtureCapability): GoboClass {
 }
 
 function clamp01(v: number): number {
+  if (!Number.isFinite(v)) return 0.5;
   return Math.max(0, Math.min(1, v));
 }
 

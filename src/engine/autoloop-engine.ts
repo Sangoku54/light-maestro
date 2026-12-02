@@ -37,6 +37,7 @@ export type EngineState = 'idle' | 'script' | 'override_loop';
 
 /** Borne `x` dans l'intervalle [0, 1] (utilisé pour le facteur d'interpolation). */
 function clamp01(x: number): number {
+  if (!Number.isFinite(x)) return 0;
   return Math.max(0, Math.min(1, x));
 }
 

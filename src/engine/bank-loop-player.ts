@@ -103,6 +103,11 @@ export async function startBankLoop(key: string, bankIndex: number, slotIndex: n
     const bpm = masterBpm > 0 ? masterBpm : 120;
     const elapsed = now - h.startTime;
     const beatMs = 60000 / Math.max(1, bpm);
+    // Vitesse 0 ou invalide : on ne fait pas avancer la boucle (pas de boucle infinie).
+    if (beatMs <= 0 || !Number.isFinite(beatMs)) {
+      h.raf = requestAnimationFrame(tick);
+      return;
+    }
     const totalBeats = elapsed / beatMs;
     const bar = Math.floor(totalBeats / BEATS_PER_BAR);
     const beat = totalBeats - bar * BEATS_PER_BAR;

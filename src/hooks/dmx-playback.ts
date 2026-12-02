@@ -800,7 +800,10 @@ export function useDmxPlayback(options: {
       // Univers inexistant (projet rechargé, univers supprimé) → la fixture est
       // IGNORÉE. L'ancien repli sur l'univers 0 la faisait piloter par erreur
       // les adresses d'autres fixtures (fixture parasite).
+      // Univers inexistante : on IGNORE la fixture (pas de repli sur l'univers 0,
+      // qui écraserait les canaux des autres fixtures de cette univers).
       fa.universeIndex=pf.universeId?uniIds.indexOf(String(pf.universeId)):0;
+      if (fa.universeIndex < 0) continue;
       analyses.push(fa);
     }
     const byUniverse=new Map<number,ChannelAnalysis[]>();
@@ -2561,6 +2564,7 @@ export function computeDmxForCue(
     const fa = analyzeChannels(pf, def);
     // Univers inexistant → fixture ignorée (pas de parasite sur l'univers 0).
     fa.universeIndex = pf.universeId ? uniIds.indexOf(String(pf.universeId)) : 0;
+    if (fa.universeIndex < 0) continue;
     analyses.push(fa);
   }
   const byUniverse = new Map<number, ChannelAnalysis[]>();

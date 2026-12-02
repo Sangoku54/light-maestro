@@ -180,6 +180,7 @@ function absAddr(pf: PatchedFixture, offset: number): number {
 }
 
 function put(frame: Record<number, number>, addr: number, value: number): void {
+  if (!Number.isFinite(value)) return;
   frame[addr] = Math.max(0, Math.min(255, Math.round(value)));
 }
 
@@ -236,6 +237,21 @@ function buildColorChase(
   variant?: string,
   direction: AutoLoop['direction'] = 'forward',
 ): AutoLoop {
+  // Palette vide : pas de steps (éviter le modulo par zéro).
+  if (colors.length === 0) {
+    return {
+      id: variant ? `auto-cc-${tier}-${variant}` : `auto-cc-${tier}`,
+      name: variant ? `${loopWord('chase', 'Chase')} · ${variant} · ${tier}` : `${loopWord('colorChase', 'Color chase')} · ${tier}`,
+      tier,
+      kind: 'color-chase',
+      fixtureIds: fixtures.map((f) => f.pf.id),
+      steps: [],
+      speedBpm,
+      direction,
+      palette: variant,
+      chaseSteps: 0,
+    };
+  }
   const steps: AutoLoopStep[] = colors.map((_, stepIdx) => {
     const frame: Record<number, number> = {};
     for (let i = 0; i < fixtures.length; i++) {
@@ -376,6 +392,19 @@ function buildColorWheelLoop(
   direction: AutoLoop['direction'] = 'forward',
 ): AutoLoop {
   const capCount = Math.min(...fixtures.map((f) => f.analysis.wheelCaps.length));
+  // Roue vide : pas de steps (éviter le modulo par zéro).
+  if (capCount === 0) {
+    return {
+      id: `auto-cw-${tier}`,
+      name: `${loopWord('colorWheel', 'Color wheel')} · ${tier}`,
+      tier,
+      kind: 'color-wheel',
+      fixtureIds: fixtures.map((f) => f.pf.id),
+      steps: [],
+      speedBpm,
+      direction,
+    };
+  }
   const steps: AutoLoopStep[] = [];
   for (let step = 0; step < capCount; step++) {
     const frame: Record<number, number> = {};
@@ -460,6 +489,19 @@ function buildEffectLoop(
     return active.length > 0 ? active : all;
   };
   const capCount = Math.min(...fixtures.map((f) => capsFor(f).length));
+  // Caps vides : pas de steps (éviter le modulo par zéro).
+  if (capCount === 0) {
+    return {
+      id: `auto-fx-${tier}`,
+      name: `${loopWord('effect', 'Effect')} · ${tier}`,
+      tier,
+      kind: 'effect',
+      fixtureIds: fixtures.map((f) => f.pf.id),
+      steps: [],
+      speedBpm,
+      direction,
+    };
+  }
   const steps: AutoLoopStep[] = [];
   for (let step = 0; step < capCount; step++) {
     const frame: Record<number, number> = {};

@@ -20,7 +20,13 @@ export interface RgbSegment {
 
 export function hexToRgb(hex: string): [number, number, number] {
   const h = hex.replace('#', '');
-  return [parseInt(h.substring(0,2),16), parseInt(h.substring(2,4),16), parseInt(h.substring(4,6),16)];
+  // Couleur invalide ou trop courte : retourner du blanc plutôt que NaN.
+  if (h.length < 6) return [255, 255, 255];
+  const r = parseInt(h.substring(0, 2), 16);
+  const g = parseInt(h.substring(2, 4), 16);
+  const b = parseInt(h.substring(4, 6), 16);
+  if (!Number.isFinite(r) || !Number.isFinite(g) || !Number.isFinite(b)) return [255, 255, 255];
+  return [r, g, b];
 }
 
 /** Hue shift: rotate color on HSL wheel. Preserves brightness. */
@@ -64,7 +70,9 @@ export function classifyColor(r: number, g: number, b: number): string {
 }
 
 export function matchCapToCategory(capName: string, category: string): number {
-  if(!capName)return 0; const n=capName.trim();
+  if(!capName)return 0;
+  const n=capName.trim();
+  if (!n) return 0;
   const kw: Record<string,string[]>={red:['Red','Rouge','Dark Red','Light Red','Deep Red','Red (1)','Red (2)'],blue:['Blue','Bleu','Cyan','Dark Blue','Light Blue','Sky Blue','Blue (1)','Blue (2)'],green:['Green','Vert','Lime','Dark Green','Light Green','Green (1)','Green (2)'],yellow:['Yellow','Jaune','Amber','Ambre','Gold','Yellow (1)','Yellow (2)'],white:['White','Blanc','Open','Warm White','Cold White','Neutral White','Bright','White (1)','White (2)'],magenta:['Magenta','Pink','Rose','Fuchsia','Magenta (1)','Magenta (2)','Pink (1)','Pink (2)'],cyan:['Cyan','Turquoise','Teal','Aqua','Cyan (1)','Cyan (2)'],orange:['Orange','Orange (1)','Orange (2)'],purple:['Purple','Violet','Pourpre','UV','Lavender','Mauve','Indigo','Purple (1)','Purple (2)','UV (1)'],pink:['Pink','Rose','Salmon','Pink (1)','Pink (2)'],amber:['Amber','Ambre','Gold','Amber (1)','Amber (2)']};
   const k=kw[category]||[category]; const low=n.toLowerCase();
   for(const kk of k){const kl=kk.toLowerCase();if(low===kl)return 10;if(low.startsWith(kl+' '))return 9;if(low.startsWith(kl+'('))return 9;if(low.includes(kl))return 5;}
@@ -103,9 +111,11 @@ export function tierIntensityMultiplier(
     // Le Tier Mix utilisateur exprime directement le niveau final : 70% = 0.70.
     // L'ancien code sur-multipliait par la base structurelle (0.7 × 0.7 = 0.49
     // pour le secondaire) — faisceaux invisibles malgré un Tier Mix à 70%.
-    if (tier === 'primary' || tier === 'other') return tierMults.primary / 100;
-    if (tier === 'secondary') return tierMults.secondary / 100;
-    return tierMults.tertiary / 100;
+    const safe = (v: number | undefined, fallback: number): number =>
+      Number.isFinite(v) ? (v as number) / 100 : fallback;
+    if (tier === 'primary' || tier === 'other') return safe(tierMults.primary, 1.0);
+    if (tier === 'secondary') return safe(tierMults.secondary, 0.7);
+    return safe(tierMults.tertiary, 0.4);
   }
   return tier === 'primary' || tier === 'other' ? 1.0 : tier === 'secondary' ? 0.7 : 0.4;
 }

@@ -455,6 +455,8 @@ export const useAppStore = create<AppState>()(
         set((state) => ({ dmx: { ...state.dmx, panTiltMaxSpeed: Math.max(20, Math.min(720, value)) } })),
 
       setChannelValue: (universe, channel, value) => {
+        // Adresse DMX hors plage : on ignore (éviter d'écrire hors du buffer).
+        if (channel < 1 || channel > 512) return;
         const { dmx } = get();
         const raw = dmx.channelData || {};
         const prev = (raw as any)[universe];

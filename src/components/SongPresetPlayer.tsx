@@ -47,14 +47,14 @@ function zeroDmx() {
     const uniIds = s.universes.map((u: any) => String(u.id));
     const z: Record<number, number> = {};
     for (let i = 1; i <= 512; i++) z[i] = 0;
-    // Release the source first so the engine's last frame falls back to the
-    // remaining sources, then push zeros so the hardware is flushed to black
-    // when no other source is active.
-    dmxBridge.release('song-preset');
+    // Push zeros FIRST (the hardware receives the blackout), THEN release the
+    // source (other engines regain control). Releasing first would let another
+    // source win the channels before the zeros are written.
     for (const pf of s.patchedFixtures) {
       const uniNum = uniIds.indexOf(pf.universeId) >= 0 ? uniIds.indexOf(pf.universeId) : 0;
       try { dmxBridge.write('song-preset', uniNum, z); } catch {}
     }
+    dmxBridge.release('song-preset');
   } catch {}
 }
 
@@ -191,7 +191,8 @@ export const SongPresetPlayer: React.FC<{
   useEffect(() => {
     let rafId = 0;
     let hasAudio = false;
-    let startWall = performance.now();
+    let audioReady = false; // true quand l'audio est chargé et prêt à démarrer
+    let startWall = 0; // sera initialisé au démarrage réel de l'audio
     let audioCtx: AudioContext | null = null;
     let audioSrc: AudioBufferSourceNode | null = null;
     let audioStartTime = 0; // ctx.currentTime when audio started
@@ -267,18 +268,34 @@ export const SongPresetPlayer: React.FC<{
           audioSrc.buffer = buffer;
           audioSrc.connect(audioCtx.destination);
           audioSrc.onended = stop;
+
           // Démarre l'audio depuis le DÉBUT (offset 0) et réaligne l'horloge
           // du show sur ce départ : le temps passé à décoder le base64 ne doit
           // pas être retranché au début de la chanson (sinon ~1s est tronquée).
           audioStartTime = audioCtx.currentTime;
           audioSrc.start(0, 0);
-          startWall = performance.now(); // reset le clock virtuel au départ réel de l'audio
+          // IMPORTANT : on initialise l'horloge virtuelle ICI, au démarrage réel
+          // de l'audio, PAS au montage du composant. Ainsi le show lumière
+          // ne commence à avancer qu'au moment où l'audio sort vraiment.
+          startWall = performance.now();
           hasAudio = true;
+          audioReady = true;
         }
       } catch { /* keep virtual clock running */ }
-      })();
+      // Si pas d'audio du tout, on démarre l'horloge virtuelle maintenant
+      if (!hasAudio) {
+        startWall = performance.now();
+        audioReady = true;
+      }
+    })();
 
     const raf = () => {
+      // N'avance l'horloge QUE si l'audio est prêt (chargé + démarré, OU pas d'audio du tout)
+      // Cela évite le décalage de plusieurs secondes pendant le chargement base64.
+      if (!audioReady) {
+        rafId = requestAnimationFrame(raf);
+        return;
+      }
       if (hasAudio && audioCtx) {
         currentTimeRef.current = audioCtx.currentTime - audioStartTime;
       } else {

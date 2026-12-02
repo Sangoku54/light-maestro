@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useClockStore, enableLink, isLinkAvailable } from '../stores/clockStore';
+import { useClockStore, enableLink } from '../stores/clockStore';
 import { Gauge, Link2, Link2Off, Timer } from 'lucide-react';
 
 /**
@@ -10,9 +10,11 @@ import { Gauge, Link2, Link2Off, Timer } from 'lucide-react';
  *  - la source affichée est l'état RÉEL de l'horloge maître (`source`) ;
  *  - le tempo affiché est le tempo EFFECTIF (base × multiplicateur) ; le tempo
  *    reçu n'est affiché qu'en complément quand un multiplicateur est actif ;
- *  - le bouton Link est INOPÉRANT (désactivé + explicite) quand aucun moteur
- *    Link n'existe : ce n'est pas un bouton qui pretend synchroniser avec un
- *    logiciel DJ alors qu'il ne synchronise rien.
+ *  - le bouton Link est INOPÉRANT (désactivé + explicite) quand le pont
+ *    Ableton Link n'est pas installé : ce n'est pas un bouton qui pretend
+ *    synchroniser avec un logiciel DJ alors qu'il ne synchronise rien.
+ *    Le pont est un programme SÉPARÉ (helper GPL) : le SDK Link étant GPL-2.0,
+ *    il ne doit jamais être embarqué dans Light Maestro.
  */
 export const MasterClockBar: React.FC = () => {
   const { t } = useTranslation();
@@ -23,6 +25,7 @@ export const MasterClockBar: React.FC = () => {
   const externalRunning = useClockStore((s) => s.externalRunning);
   const linkEnabled = useClockStore((s) => s.linkEnabled);
   const linkAvailable = useClockStore((s) => s.linkAvailable);
+  const linkPeers = useClockStore((s) => s.linkPeers);
   const tempoMultiplier = useClockStore((s) => s.tempoMultiplier);
   const setBpm = useClockStore((s) => s.setBpm);
   const tap = useClockStore((s) => s.tap);
@@ -32,9 +35,25 @@ export const MasterClockBar: React.FC = () => {
   const external = source === 'midi' || source === 'link';
   const ledRef = useRef<HTMLSpanElement>(null);
 
-  // Détection du backend Link au montage (l'état initial du store est false).
+  // Détection du backend Link au montage : la présence de l'API preload ne
+  // suffit plus — il faut que le HELPER (programme GPL séparé) soit installé.
   useEffect(() => {
-    useClockStore.setState({ linkAvailable: isLinkAvailable() });
+    let alive = true;
+    const api = (window as any)?.lightMaestro?.link;
+    if (!api?.isAvailable) {
+      useClockStore.setState({ linkAvailable: false });
+      return;
+    }
+    Promise.resolve(api.isAvailable())
+      .then((ok: boolean) => {
+        if (alive) useClockStore.setState({ linkAvailable: !!ok });
+      })
+      .catch(() => {
+        if (alive) useClockStore.setState({ linkAvailable: false });
+      });
+    return () => {
+      alive = false;
+    };
   }, []);
 
   // LED de temps : mise à jour IMPÉRATIVE (pas de re-render à 60 fps).
@@ -145,7 +164,9 @@ export const MasterClockBar: React.FC = () => {
         {isPlaying ? '▶ Play' : '⏸ Pause'}
       </button>
       <button
-        onClick={() => enableLink(!linkEnabled)}
+        onClick={() => {
+          enableLink(!linkEnabled);
+        }}
         disabled={!linkAvailable}
         title={linkAvailable ? t('masterClock.abletonLink') : t('masterClock.linkUnavailable')}
         className={`ml-auto flex items-center gap-1 px-2 py-1 rounded text-xs font-medium border ${
@@ -156,6 +177,18 @@ export const MasterClockBar: React.FC = () => {
       >
         {linkEnabled ? <Link2 size={12} /> : <Link2Off size={12} />}
         Link
+        {linkEnabled && (
+          <span
+            className={`text-[10px] ${linkPeers > 0 ? 'text-cyan-300/80' : 'text-amber-400/90'}`}
+            title={
+              linkPeers > 0
+                ? t('masterClock.linkPeersHint')
+                : t('masterClock.linkWaitingHint')
+            }
+          >
+            {linkPeers > 0 ? t('masterClock.linkPeers', { count: linkPeers }) : t('masterClock.linkWaiting')}
+          </span>
+        )}
       </button>
     </div>
   );

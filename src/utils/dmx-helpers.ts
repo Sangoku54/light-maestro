@@ -33,7 +33,10 @@ export function dispatchChannelsByFixture(
 
   for (const pf of patchedFixtures) {
     const uniIdx = uniIds.indexOf(pf.universeId);
-    const uniNum = uniIdx >= 0 ? uniIdx : 0;
+    // Univers inexistante : on IGNORE la fixture (pas de repli sur l'univers 0,
+    // qui écraserait les canaux des autres fixtures de cette univers).
+    if (uniIdx < 0) continue;
+    const uniNum = uniIdx;
     const base = pf.startAddress;
     const endAddr = base + pf.channelCount;
 
@@ -142,6 +145,32 @@ export async function sendChannelsToHardware(
       if (transientMs !== undefined) dmxBridge.writeTransient(sourceId, 0, channelValues, transientMs);
       else dmxBridge.write(sourceId, 0, channelValues);
     } catch {}
+  }
+}
+
+/**
+ * Relâche (retire de la source) une liste de canaux, en les dispatchant par
+ * fixture comme `sendChannelsToHardware` le fait pour les écritures.
+ *
+ * Utilisé après une frame de show : les canaux qui ont disparu de la frame
+ * ont reçu un zéro (pour que le matériel s'éteigne) mais ne doivent PLUS
+ * être possédés par la source (en LTP, un canal possédé à 0 bloque les
+ * sources de contenu HTP sur ce canal).
+ */
+export function releaseSourceChannelsByFixture(
+  sourceId: string,
+  channels: number[],
+  patchedFixtures: PatchedFixture[],
+  universes: UniverseInfo[],
+): void {
+  if (!channels || channels.length === 0) return;
+  const asValues: Record<number, number> = {};
+  for (const c of channels) asValues[c] = 0;
+  const dispatched = dispatchChannelsByFixture(asValues, patchedFixtures, universes);
+  for (const [uniNum, vals] of dispatched.entries()) {
+    try {
+      dmxBridge.releaseChannels(sourceId, uniNum, Object.keys(vals).map(Number));
+    } catch { /* best effort */ }
   }
 }
 

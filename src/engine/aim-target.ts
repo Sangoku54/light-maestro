@@ -78,6 +78,7 @@ function resolveTiltSpan(o: PanTiltOpts): number {
 }
 
 export function clampDMX(v: number): number {
+  if (!Number.isFinite(v)) return 0;
   return Math.max(0, Math.min(255, Math.round(v)));
 }
 

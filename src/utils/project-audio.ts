@@ -54,7 +54,13 @@ function splitAudioField(field: string): { b64: string } {
 export async function audioKeyOf(field: string): Promise<string> {
   const { b64 } = splitAudioField(field);
   // base64 → octets (le contenu est ASCII, atob suffit et est rapide)
-  const bin = atob(b64);
+  let bin: string;
+  try {
+    bin = atob(b64);
+  } catch {
+    // base64 invalide : on ne throw pas, on retourne une clé de fallback
+    return BLOB_PREFIX + 'invalid';
+  }
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
   const digest = await crypto.subtle.digest('SHA-256', bytes);

@@ -232,6 +232,32 @@ contextBridge.exposeInMainWorld('lightMaestro', {
     },
   },
 
+  // Ableton Link — passe par le helper GPL séparé (le SDK Link est GPL-2.0 :
+  // il ne doit JAMAIS être embarqué dans Light Maestro, qui reste
+  // propriétaire). Le main relaie l'état Link au renderer.
+  link: {
+    /** Le helper link-helper est-il installé ? */
+    isAvailable: () => ipcRenderer.invoke('link:isAvailable'),
+    /** Rejoint la session Link (lance le helper si besoin). */
+    enable: () => ipcRenderer.invoke('link:enable'),
+    /** Quitte la session Link (arrête le helper). */
+    disable: () => ipcRenderer.invoke('link:disable'),
+    /** Dernier état connu (null si aucune session). */
+    getState: () => ipcRenderer.invoke('link:getState'),
+    /** Flux d'état (≈50 Hz) : { bpm, phase, beat, barPhase, playing, peers, timestamp }. */
+    onState: (callback: (state: any) => void) => {
+      const handler = (_: any, data: any) => callback(data);
+      ipcRenderer.on('link:state', handler);
+      return () => { ipcRenderer.removeListener('link:state', handler); };
+    },
+    /** Notification de perte de la session Link. */
+    onStatus: (callback: (status: { connected: boolean }) => void) => {
+      const handler = (_: any, data: any) => callback(data);
+      ipcRenderer.on('link:status', handler);
+      return () => { ipcRenderer.removeListener('link:status', handler); };
+    },
+  },
+
   // Licence (connexion compte — état exposé, logique côté main)
   license: {
     getState: () => ipcRenderer.invoke('license:getState'),

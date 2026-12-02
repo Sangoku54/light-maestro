@@ -235,6 +235,7 @@ export interface AutoloopTimeline {
  * avant d'arrondir évite qu'un 255.6 ne devienne 256.
  */
 export function clampDmx(v: number): number {
+  if (!Number.isFinite(v)) return 0;
   return Math.round(Math.max(0, Math.min(255, v)));
 }
 

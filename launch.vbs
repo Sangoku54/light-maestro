@@ -25,6 +25,11 @@ End If
 WshShell.Run "cmd /c npx tsc -p tsconfig.electron.json", 0, True
 WshShell.Run "cmd /c npx vite build", 0, True
 
+' Pont Ableton Link (helper GPL séparé) — compile si le binaire est absent
+' ou plus ancien que les sources. Sans Visual Studio Build Tools, ce n'est
+' qu'un avertissement : l'app tourne, le bouton Link reste desactive.
+WshShell.Run "cmd /c node scripts\build-link-helper.cjs", 0, True
+
 If fso.FileExists("electron\dmx\usb-output.js") Then
     fso.CopyFile "electron\dmx\usb-output.js", "dist\electron\dmx\usb-output.js", True
 End If

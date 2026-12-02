@@ -163,6 +163,10 @@ export class OutputArbiter {
    * Compute the final combined buffer for a universe.
    * Deterministic: LTP sources (highest priority first) take their channels,
    * HTP sources contribute their per-channel maximum everywhere else.
+   *
+   * NOTE : le fast path retourne une COPIE du buffer (jamais une référence
+   * partagée) — sinon une écriture ultérieure sur ce buffer modifierait
+   * directement l'état de l'arbitre sans passer par write().
    */
   getBuffer(universe: number): Record<number, number> {
     const uni = this._values.get(universe);
@@ -171,7 +175,7 @@ export class OutputArbiter {
     // Fast path: single source — skip sort + Set + Map allocations
     if (uni.size === 1) {
       const [, vals] = uni.entries().next().value;
-      return vals;
+      return { ...vals };
     }
 
     const sorted: Array<{ id: string; spec: RegisteredSource; vals: Record<number, number> }> = [];

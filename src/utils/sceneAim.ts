@@ -123,6 +123,22 @@ export function aimOriginMeters(
 }
 
 /**
+ * Infère le mountMode effectif à partir de la position (même logique que
+ * `headingRadForPos`). Doit être utilisé PARTOUT pour que le renderer 3D
+ * et le calcul DMX (computeAimDMX) utilisent le MÊME mountTilt.
+ */
+function inferMountMode(pos: PosePos, mountMode: string): string {
+  let mode = mountMode;
+  if (mode !== 'top' && mode !== 'rear') {
+    if (pos.y > 0.75) mode = 'rear';
+    else if (pos.y < 0.25) mode = 'ground';
+    else if (pos.x < 0.25 || pos.x > 0.75) mode = 'ground';
+    // sinon reste hanging
+  }
+  return mode;
+}
+
+/**
  * Calcule les valeurs DMX pan/tilt pour qu'une fixture positionnée sur la scène
  * vise une cible 3D donnée.
  *
@@ -136,8 +152,9 @@ export function aimOriginMeters(
  */
 export function computeAimDMX(target: AimTarget, ctx: AimFixtureContext): AimResult | null {
   const { pos, stageDims } = ctx;
-  const mountMode = pos.mountMode ?? 'top';
-  const headingRad = headingRadForPos(pos, mountMode, stageDims, ctx.hasPanTilt ?? true);
+  const mountModeRaw = pos.mountMode ?? 'top';
+  const mountMode = inferMountMode(pos, mountModeRaw);
+  const headingRad = headingRadForPos(pos, mountModeRaw, stageDims, ctx.hasPanTilt ?? true);
   const mountTilt = mountTiltForMode(mountMode);
   const staticTilt = ((pos.tilt ?? 0) * Math.PI) / 180;
   const zeroPanRad = ((pos.zeroPan ?? 0) * Math.PI) / 180;

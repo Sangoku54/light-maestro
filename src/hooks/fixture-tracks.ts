@@ -148,24 +148,31 @@ export function computeFixtureTrackOverrides(
           const er = parseInt(activeColor.endColor.slice(1,3),16);
           const eg = parseInt(activeColor.endColor.slice(3,5),16);
           const eb = parseInt(activeColor.endColor.slice(5,7),16);
-          const rr = Math.round(sr + (er - sr) * t);
-          const rg = Math.round(sg + (eg - sg) * t);
-          const rb = Math.round(sb + (eb - sb) * t);
-          const clampedRr = Math.max(0, Math.min(255, rr));
-          const clampedRg = Math.max(0, Math.min(255, rg));
-          const clampedRb = Math.max(0, Math.min(255, rb));
-          const interp = '#' + [clampedRr, clampedRg, clampedRb].map(v => v.toString(16).padStart(2,'0')).join('');
-          forcedColors.set(fid, interp);
+          // Couleur invalide : on ne fait pas d'interpolation, on garde la couleur de départ.
+          const validGradient = Number.isFinite(sr) && Number.isFinite(sg) && Number.isFinite(sb) &&
+            Number.isFinite(er) && Number.isFinite(eg) && Number.isFinite(eb);
+          if (!validGradient) {
+            forcedColors.set(fid, activeColor.color);
+          } else {
+            const rr = Math.round(sr + (er - sr) * t);
+            const rg = Math.round(sg + (eg - sg) * t);
+            const rb = Math.round(sb + (eb - sb) * t);
+            const clampedRr = Math.max(0, Math.min(255, rr));
+            const clampedRg = Math.max(0, Math.min(255, rg));
+            const clampedRb = Math.max(0, Math.min(255, rb));
+            const interp = '#' + [clampedRr, clampedRg, clampedRb].map(v => v.toString(16).padStart(2,'0')).join('');
+            forcedColors.set(fid, interp);
+          }
         } else {
           forcedColors.set(fid, activeColor.color);
         }
       }
-      if (activeDimmer) forcedDimmers.set(fid, activeDimmer.value);
-      if (activeStrobe && !forcedStrobes.has(fid)) forcedStrobes.set(fid, { active: true, speed: activeStrobe.speed });
-      if (activeMovement) forcedMovements.set(fid, { pattern: activeMovement.pattern, amplitude: activeMovement.amplitude, speed: activeMovement.speed });
+      if (activeDimmer && activeDimmer.value !== undefined) forcedDimmers.set(fid, activeDimmer.value);
+      if (activeStrobe && activeStrobe.speed !== undefined && !forcedStrobes.has(fid)) forcedStrobes.set(fid, { active: true, speed: activeStrobe.speed });
+      if (activeMovement && activeMovement.amplitude !== undefined) forcedMovements.set(fid, { pattern: activeMovement.pattern, amplitude: activeMovement.amplitude, speed: activeMovement.speed });
 
       // Channel-level overrides — statiques pour le track entier (toujours actifs si track enabled)
-      if (Object.keys(track.channelOverrides).length > 0) {
+      if (track.channelOverrides && Object.keys(track.channelOverrides).length > 0) {
         const existing = overrides.get(fid) || {};
         Object.assign(existing, track.channelOverrides);
         overrides.set(fid, existing);
@@ -321,8 +328,8 @@ export function evalEfxNormalized(
     default: rawPan = Math.cos(phase); rawTilt = Math.sin(phase); break;
   }
 
-  // rotation est en degrés → radians
-  const rotRad = rotation * Math.PI / 180;
+  // rotation est en degrés → radians (undefined = 0)
+  const rotRad = (rotation ?? 0) * Math.PI / 180;
   const cosR = Math.cos(rotRad);
   const sinR = Math.sin(rotRad);
   const rx = rawPan * cosR - rawTilt * sinR;
@@ -349,8 +356,9 @@ export function generateEfxPanTilt(
   yOffset: number,
 ): { pan: number; tilt: number } {
   const { x, y } = evalEfxNormalized(pattern, t, width, height, rotation, xOffset, yOffset);
-  const prePan = Math.round(128 + x * 127);
-  const preTilt = Math.round(128 + y * 127);
+  // NaN → centre optique (128) plutôt que NaN écrit sur le canal.
+  const prePan = Number.isFinite(x) ? Math.round(128 + x * 127) : 128;
+  const preTilt = Number.isFinite(y) ? Math.round(128 + y * 127) : 128;
 
   return {
     pan: Math.max(0, Math.min(255, prePan)),
@@ -387,7 +395,7 @@ export function computeEfxOverrides(
 
     // Find active EFX entry — dernier entré gagne si chevauchement
     // Normalise les bornes (certains blocs créés par drag ont endTime <= time)
-    const actives = track.entries.filter(e => {
+    const actives = (track.entries ?? []).filter(e => {
       const s = Math.min(e.time, e.endTime);
       const en = Math.max(e.time, e.endTime);
       return currentTime >= s && currentTime < en;

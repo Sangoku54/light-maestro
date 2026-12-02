@@ -1121,6 +1121,7 @@ describe.skipIf(!fs.existsSync(path.join(process.cwd(), 'LM', 'tuto.lmproj')))('
   const TUTO = path.join(process.cwd(), 'LM', 'tuto.lmproj');
   let lib: FixtureLibrary;
   let patched: any[];
+  let universes: any[];
   let customDefs: Map<string, any>;
 
   beforeAll(async () => {
@@ -1128,6 +1129,7 @@ describe.skipIf(!fs.existsSync(path.join(process.cwd(), 'LM', 'tuto.lmproj')))('
     const packed = await unpackProject(TUTO);
     const proj = JSON.parse(packed.content);
     patched = proj.showStore.patchedFixtures || [];
+    universes = proj.showStore.universes || [];
     customDefs = new Map((proj.customFixtures || []).map((d: any) => [d.id, d]));
     lib = new FixtureLibrary();
   }, 30000);
@@ -1169,7 +1171,9 @@ describe.skipIf(!fs.existsSync(path.join(process.cwd(), 'LM', 'tuto.lmproj')))('
     }
 
     const cue = { time: 5, section: 'drop', intensity: 'high', color: '#4488ff', movement: 'sweep', energy: 0.9 } as any;
-    const dmx = computeDmxForCue(cue, patched, defs, [{ id: 'u1' }], { primary: 100, secondary: 70, tertiary: 40, other: 40 } as any);
+    // Utiliser les VRAIS univers du projet : une fixture rattachée à une
+    // univers absente est volontairement ignorée par computeDmxForCue.
+    const dmx = computeDmxForCue(cue, patched, defs, universes, { primary: 100, secondary: 70, tertiary: 40, other: 40 } as any);
 
     console.log('\n=== TUTO DMX (computeDmxForCue sur TONIO) ===');
     let written = 0;
@@ -1179,7 +1183,8 @@ describe.skipIf(!fs.existsSync(path.join(process.cwd(), 'LM', 'tuto.lmproj')))('
     for (const pf of patched) {
       const start = pf.startAddress;
       const end = start + pf.channelCount - 1;
-      const vals = dmx[0]?.channelValues || {};
+      const universeIndex = universes.findIndex((u: any) => String(u.id) === String(pf.universeId));
+      const vals = dmx.find(d => d.universe === universeIndex)?.channelValues || {};
       const nonZero = Object.keys(vals).map(Number).filter(k => k >= start && k <= end && (vals[k] ?? 0) > 0);
       console.log(`  ${pad(pf.name, 20)} @${start}-${end} >0=${nonZero.length}`);
       expect(nonZero.length, `${pf.name} muette ou sous-exploitée`).toBeGreaterThan(3);
