@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { upsertNamedPreset } from '../utils/named-presets';
+import { mergeSavedSongPresets, savedEntryToSongPreset, upsertNamedPreset } from '../utils/named-presets';
 
 describe('sauvegarde des presets par nom', () => {
   it('remplace toutes les anciennes versions au lieu de créer un doublon', () => {
