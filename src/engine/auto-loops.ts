@@ -369,6 +369,8 @@ function buildStrobeLoop(
       if (on && analysis.rgbSegments.length > 0) putRgbSegments(frame, pf, analysis, VISIBLE_FILL);
       if (analysis.intensityOffset !== null) put(frame, absAddr(pf, analysis.intensityOffset), on ? 255 : 0);
       if (analysis.shutterOffset !== null) put(frame, absAddr(pf, analysis.shutterOffset), on ? 255 : 0);
+      // Canal Strobe DÉDIÉ : impulsion bornée puis retour explicite à 0.
+      if (analysis.strobeOffset !== null) put(frame, absAddr(pf, analysis.strobeOffset), on ? 180 : 0);
     }
     return { channels: frame };
   });
@@ -791,6 +793,7 @@ export function generateAutoLoops(
     const gobos = fixtures.filter((f) => f.analysis.goboOffset !== null && f.analysis.goboCaps.length > 0);
     const effects = fixtures.filter((f) => f.analysis.effectOffset !== null && (f.analysis.effectCaps?.length ?? 0) > 0);
     const prisms = fixtures.filter((f) => f.analysis.prismOffset !== null);
+    const shutters = fixtures.filter((f) => f.analysis.shutterOffset !== null || f.analysis.strobeOffset !== null);
 
     // Laser : pattern (motifs), scan (balayage X/Y), couleur roue — chacun
     // avec sa baseline (mode DMX + blanking + zoom).
@@ -805,6 +808,7 @@ export function generateAutoLoops(
     if (gobos.length > 0) loops.push(buildGoboLoop(tier, gobos, speedBpm, true));
     if (effects.length > 0) loops.push(buildEffectLoop(tier, effects, speedBpm));
     if (prisms.length > 0) loops.push(buildPrismLoop(tier, prisms, speedBpm));
+    if (shutters.length > 0) loops.push(buildStrobeLoop(tier, shutters, speedBpm));
     if (laserPatterns.length > 0) loops.push(buildLaserPatternLoop(tier, laserPatterns, speedBpm));
     if (laserScans.length > 0) loops.push(buildLaserScanLoop(tier, laserScans, speedBpm));
     if (laserWheels.length > 0) loops.push(buildLaserColorLoop(tier, laserWheels, speedBpm));
@@ -875,7 +879,7 @@ export function generateLoopLibrary(
         f.analysis.panOffsets.length === 0 &&
         f.analysis.tiltOffsets.length === 0,
     );
-    const shutters = fixtures.filter((f) => f.analysis.shutterOffset !== null);
+    const shutters = fixtures.filter((f) => f.analysis.shutterOffset !== null || f.analysis.strobeOffset !== null);
     const wheels = fixtures.filter(
       (f) => f.analysis.wheelOffset !== null && f.analysis.wheelCaps.length > 0 && f.analysis.rgbSegments.length === 0 && !f.analysis.isLaser,
     );

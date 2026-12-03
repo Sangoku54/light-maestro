@@ -297,6 +297,46 @@ function classifyColorName(rgb: [number, number, number]): string {
   return 'magenta';
 }
 
+/** Clés logiques d'un canal couleur sur TOUS les pixels (red, red2, red3…). */
+function colorSegmentKeys(fx: AutoloopFixture, logical: string): string[] {
+  return Object.keys(fx.channelMap)
+    .filter((key) => key === logical || new RegExp(`^${logical}\\d+$`).test(key))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** Écrit la teinte sur chaque segment RGB, avec ses propres canaux W/A/UV. */
+function putRgbOnAllSegments(
+  kb: KeyBuilder,
+  fx: AutoloopFixture,
+  rgb: [number, number, number],
+  beat: number,
+  ramp = 0,
+): void {
+  const reds = colorSegmentKeys(fx, 'red');
+  const greens = colorSegmentKeys(fx, 'green');
+  const blues = colorSegmentKeys(fx, 'blue');
+  const whites = colorSegmentKeys(fx, 'white');
+  const ambers = colorSegmentKeys(fx, 'amber');
+  const uvs = colorSegmentKeys(fx, 'uv');
+  const count = Math.max(reds.length, greens.length, blues.length, whites.length, ambers.length, uvs.length);
+  for (let i = 0; i < count; i++) {
+    const r = reds[i] ? off(fx, reds[i]) : null;
+    const g = greens[i] ? off(fx, greens[i]) : null;
+    const b = blues[i] ? off(fx, blues[i]) : null;
+    if (r !== null && g !== null && b !== null) {
+      kb.set(r, beat, rgb[0], ramp);
+      kb.set(g, beat, rgb[1], ramp);
+      kb.set(b, beat, rgb[2], ramp);
+    }
+    const w = whites[i] ? off(fx, whites[i]) : null;
+    if (w !== null) kb.set(w, beat, isNearWhite(rgb) ? 255 : 0, ramp);
+    const a = ambers[i] ? off(fx, ambers[i]) : null;
+    if (a !== null) kb.set(a, beat, isAmber(rgb) ? 255 : 0, ramp);
+    const u = uvs[i] ? off(fx, uvs[i]) : null;
+    if (u !== null) kb.set(u, beat, isUv(rgb) ? 255 : 0, ramp);
+  }
+}
+
 /**
  * Écrit une couleur pleine sur une fixture (RGB / blanc / ambre / UV / roue /
  * gate laser / LED) — appelle `set` avec `beat = 0` (valeur tenue).
@@ -306,16 +346,9 @@ function putColor(kb: KeyBuilder, fx: AutoloopFixture, hex: string, rgb: [number
   const g = off(fx, 'green');
   const b = off(fx, 'blue');
   const white = off(fx, 'white');
-  const amber = off(fx, 'amber');
-  const uv = off(fx, 'uv');
 
   if (r !== null && g !== null && b !== null) {
-    kb.set(r, beat, rgb[0]);
-    kb.set(g, beat, rgb[1]);
-    kb.set(b, beat, rgb[2]);
-    if (white !== null) kb.set(white, beat, isNearWhite(rgb) ? 255 : 0);
-    if (amber !== null) kb.set(amber, beat, isAmber(rgb) ? 255 : 0);
-    if (uv !== null) kb.set(uv, beat, isUv(rgb) ? 255 : 0);
+    putRgbOnAllSegments(kb, fx, rgb, beat);
     return;
   }
 
@@ -486,13 +519,15 @@ function putMovement(
 
 /** Canaux couleur pilotables (RGBW/UV + LED) d'une fixture. */
 function colorAddrs(fx: AutoloopFixture): number[] {
-  const out: number[] = [];
+  const out = new Set<number>();
   for (const key of ['red', 'green', 'blue', 'white', 'amber', 'uv'] as const) {
-    const addr = off(fx, key);
-    if (addr !== null) out.push(addr);
+    for (const segmentKey of colorSegmentKeys(fx, key)) {
+      const addr = off(fx, segmentKey);
+      if (addr !== null) out.add(addr);
+    }
   }
-  out.push(...ledOffsets(fx));
-  return out;
+  for (const addr of ledOffsets(fx)) out.add(addr);
+  return [...out];
 }
 
 interface PulseTarget {

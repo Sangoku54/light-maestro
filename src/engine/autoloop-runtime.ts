@@ -67,11 +67,18 @@ export function toAutoloopFixtures(
       if (fa.rgbOffsets[1] !== undefined) channelMap['green'] = fa.rgbOffsets[1];
       if (fa.rgbOffsets[2] !== undefined) channelMap['blue'] = fa.rgbOffsets[2];
     }
-    // Blanc / Ambre / UV — depuis le 1er segment RGB (RGBW/RGBA/RGBAW/RGBAUUV)
-    const seg0 = fa.rgbSegments[0];
-    if (seg0?.w != null) channelMap['white'] = seg0.w;
-    if (seg0?.a != null) channelMap['amber'] = seg0.a;
-    if (seg0?.uv != null) channelMap['uv'] = seg0.uv;
+    // TOUS les segments RGB (barres/multi-pixels) : red/green/blue/white/
+    // amber/uv pour le 1er, puis red2/green2/blue2/white2… pour les suivants.
+    // Avant, seul le 1er pixel était animé par les thèmes et les cues.
+    fa.rgbSegments.forEach((seg, index) => {
+      const suffix = index === 0 ? '' : String(index + 1);
+      if (seg.r != null) channelMap[`red${suffix}`] = seg.r;
+      if (seg.g != null) channelMap[`green${suffix}`] = seg.g;
+      if (seg.b != null) channelMap[`blue${suffix}`] = seg.b;
+      if (seg.w != null) channelMap[`white${suffix}`] = seg.w;
+      if (seg.a != null) channelMap[`amber${suffix}`] = seg.a;
+      if (seg.uv != null) channelMap[`uv${suffix}`] = seg.uv;
+    });
     if (fa.intensityOffset !== null) channelMap['dimmer'] = fa.intensityOffset;
     // Autres canaux (roue couleur, gobo, prisme, beam, vitesse, shutter, effet)
     if (fa.wheelOffset !== null) channelMap['wheel'] = fa.wheelOffset;
@@ -105,7 +112,10 @@ export function toAutoloopFixtures(
     keepCaps('laserMaster', fa.laserMasterCaps);
     keepCaps('laserColorGate', fa.laserColorGateCaps);
 
-    const uniIdx = uniIds.indexOf(pf.universeId);
+    const uniIdx = uniIds.indexOf(String(pf.universeId));
+    // Univers supprimé/inconnu : ignorer la fixture plutôt que piloter par
+    // erreur les adresses d'autres fixtures sur l'univers 0.
+    if (uniIdx < 0) continue;
     // ── Laser : scan X/Y mappé vers pan/tilt (les PositionCue existants le
     // pilotent), plus des clés dédiées pour pattern/mode/blank/vitesses/rotations.
     if (fa.isLaser) {
@@ -128,7 +138,7 @@ export function toAutoloopFixtures(
     out.push({
       id: pf.id,
       category: tierToCategory(pf.tier, fa.panOffset !== null || fa.tiltOffset !== null || fa.scanXOffset !== null || fa.scanYOffset !== null),
-      universe: uniIdx >= 0 ? uniIdx : 0,
+      universe: uniIdx,
       address: pf.startAddress,
       channelMap,
       isLaser: fa.isLaser,
