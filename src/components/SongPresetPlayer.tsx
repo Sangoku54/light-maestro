@@ -102,7 +102,10 @@ export const SongPresetPlayer: React.FC<{
   const strobeTracksRef = useRef<any[]>([]);
   const dimmerTracksRef = useRef<any[]>([]);
   const chaserTracksRef = useRef<any[]>([]);
+  const showTracksRef = useRef<any[]>([]);
+  const sceneTracksRef = useRef<any[]>([]);
   const chasersRef = useRef<any[]>([]);
+  const showsRef = useRef<any[]>([]);
   const scenesRef = useRef<any[]>([]);
 
   // Keep live store refs in sync (used by the playback engine each frame)
@@ -117,6 +120,7 @@ export const SongPresetPlayer: React.FC<{
   effectsRef.current = effects || [];
   fixtureGroupsRef.current = fixtureGroups || [];
   chasersRef.current = useShowStore.getState().chasers || [];
+  showsRef.current = useShowStore.getState().shows || [];
   scenesRef.current = useShowStore.getState().scenes || [];
 
   // Build the cue list (from authored sections) + load fixture defs on mount
@@ -135,6 +139,8 @@ export const SongPresetPlayer: React.FC<{
     strobeTracksRef.current = preset.strobeTracks || [];
     dimmerTracksRef.current = preset.dimmerTracks || [];
     chaserTracksRef.current = (preset as any).chaserTracks || [];
+    showTracksRef.current = (preset as any).showTracks || [];
+    sceneTracksRef.current = (preset as any).sceneTracks || [];
 
     let cueList: any[] = [];
     try {
@@ -142,6 +148,7 @@ export const SongPresetPlayer: React.FC<{
     } catch (e) {
       console.error('SongPresetPlayer: genCues failed', e);
     }
+    console.warn(`[PlaySong] ${cueList.length} cues générés pour "${(preset as any)?.name ?? ''}"`);
     if (alive) setCues(cueList);
 
     // Total show duration = max(cue ends, all track entry ends, audio length) —
@@ -154,6 +161,8 @@ export const SongPresetPlayer: React.FC<{
     }
     for (const trs of [
       (preset as any).chaserTracks,
+      (preset as any).showTracks,
+      (preset as any).sceneTracks,
       preset.colorTracks,
       preset.dimmerTracks,
       preset.strobeTracks,
@@ -339,6 +348,9 @@ export const SongPresetPlayer: React.FC<{
     dimmerTracksRef,
     chaserTracksRef,
     chasersRef,
+    showTracksRef,
+    showsRef,
+    sceneTracksRef,
     scenesRef,
     fixturePositionsRef,
     stageDimsRef,

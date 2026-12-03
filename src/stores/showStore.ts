@@ -238,6 +238,8 @@ export interface SongPreset {
   strobeTracks?: any[];
   dimmerTracks?: any[];
   chaserTracks?: any[];
+  showTracks?: any[];
+  sceneTracks?: any[];
   disabledFixtures?: string[];
   /** Vue 3D associée au preset (pont + musiciens). */
   musicians?: MusicianRoster;

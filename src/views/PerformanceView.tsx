@@ -1287,6 +1287,8 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                           strobeTracks: p.strobeTracks || [],
                           dimmerTracks: p.dimmerTracks || [],
                           chaserTracks: p.chaserTracks || [],
+                          showTracks: p.showTracks || [],
+                          sceneTracks: p.sceneTracks || [],
                           disabledFixtures: p.disabledFixtures || [],
                           musicians: p.musicians,
                           stageScene: p.stageScene,
@@ -1914,7 +1916,7 @@ const VCButtonWidget: React.FC<{
     const sp = findBestSongPreset(songPresets, config.songId, config.songName);
     if (!sp) { setAudioStatus('missing'); return; }
 
-    const direct = sp.audioFileBase64;
+    const direct = sp.audioFileBase64 || (sp as any).audioDataBase64;
     if (direct) { setAudioStatus('ok'); return; }
 
     const ref = (sp as any).audioRef;

@@ -30,6 +30,7 @@ import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
+import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
@@ -2472,6 +2473,10 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
             colorTracks: data.colorTracks || [],
             strobeTracks: data.strobeTracks || [],
             dimmerTracks: data.dimmerTracks || [],
+            fixtureTracks: data.fixtureTracks || [],
+            chaserTracks: data.chaserTracks || [],
+            showTracks: data.showTracks || [],
+            sceneTracks: data.sceneTracks || [],
             manualCues: data.manualCues || [],
             disabledFixtures: data.disabledFixtures || [],
             musicians: data.musicians ? normalizeRoster(data.musicians) : undefined,
@@ -2495,7 +2500,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       try {
         let audioDataUrl: string | undefined;
         let audioBase64Raw: string | undefined;
-        if (file) {
+        if (file && file.size > 0) {
           // Use FileReader to properly encode binary → base64 (no corruption)
           audioDataUrl = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
@@ -2583,6 +2588,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         // Save to IPC
         const data: any = {
           analysis: resolvedAnalysis,
+          dmxCues: dmxCuesArray,
           sections,
           quickShow: { ...qs, regenSeed: key },
           manualCues,
@@ -2607,19 +2613,22 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         if (!api) { console.error('IPC presets API not available - window.lightMaestro.presets is undefined'); alert(t('quickshow.presetSaveFailed')); return; }
         const list = await api.load();
         const newPreset = { name, timestamp: new Date().toISOString(), data };
-        const updated = [...(Array.isArray(list) ? list : []), newPreset];
-        await api.save(updated);
+        // Re-sauvegarder un nom remplace TOUTES ses anciennes versions au lieu
+        // d'ajouter un doublon que l'utilisateur pourrait rouvrir par erreur.
+        const updated = upsertNamedPreset(Array.isArray(list) ? list : [], newPreset);
+        const saved = await api.save(updated);
+        if (saved === false) throw new Error('preset IPC save failed');
         setSavedPresets(updated);
       } catch (e) { console.error('Failed to save preset:', e); }
     })();
-  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, fixtureTracks, chaserTracks, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
+  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, fixtureTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, disabledFixtures, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
 
   const handleExportPreset = useCallback((name: string) => {
     (async () => {
       try {
         const file = audioFile.file;
         let audioDataBase64: string | undefined;
-        if (file) {
+        if (file && file.size > 0) {
           audioDataBase64 = await new Promise<string>((resolve, reject) => {
             const reader = new FileReader();
             reader.onload = () => resolve(reader.result as string);
@@ -2783,6 +2792,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       strobeTracks: strobeTracksPreset || [],
       dimmerTracks: dimmerTracksPreset || [],
       chaserTracks: chaserTracksPreset || [],
+      showTracks: showTracksPreset || [],
       sceneTracks: sceneTracksPreset || [],
       manualCues: manualCuesData || [],
       disabledFixtures: [...disabledFixtures],

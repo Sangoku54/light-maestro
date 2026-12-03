@@ -88,8 +88,10 @@ export function useAudioFileLoader() {
       if (!response.ok) throw new Error('Failed to fetch data URL');
       const buf = await response.arrayBuffer();
       const ctx = getAudioContext();
-      const audioBuffer = await ctx.decodeAudioData(buf);
+      // decodeAudioData DÉTACHE buf : sa byteLength tombe à zéro. Créer le File
+      // AVANT le décodage, sinon le preset suivant est sauvegardé SANS audio.
       const syntheticFile = new File([buf], analysis.fileName || 'restored.mp3', { type: 'audio/mpeg' });
+      const audioBuffer = await ctx.decodeAudioData(buf);
       setState(s => ({ ...s, file: syntheticFile, audioBuffer, analysis, isAnalyzing: false, currentTime: 0, error: null }));
     } catch (err: any) {
       console.error('restoreWithAudio failed:', err.message);
