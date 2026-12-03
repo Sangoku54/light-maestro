@@ -29,6 +29,7 @@ import { generateEfxPanTilt } from '../hooks/fixture-tracks';
 import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/show-playback';
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
+import { parseWidgetShowDocument } from '../utils/widget-show-import';
 import { timecodeToMs, msToTimecode, isValidTimecode } from '../engine/mtc-markers';
 import { registerMidiWidgetHandler, unregisterMidiWidgetHandler } from '../engine/midi-actions';
 import { vcPressWidget, vcStopWidget } from '../engine/virtual-console-runtime';
@@ -1058,8 +1059,46 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
   const [title, setTitle] = useState(widget.config.title || widget.type);
   const [width, setWidth] = useState(widget.width);
   const [height, setHeight] = useState(widget.height);
+  const [showImportError, setShowImportError] = useState('');
+
+  const importShowFile = async (): Promise<boolean> => {
+    setShowImportError('');
+    try {
+      const r = await window.lightMaestro?.dialog?.openFile?.([
+        { name: t('dialogs.filterShow'), extensions: ['lmshow', 'lmproj'] },
+      ]);
+      if (!r?.content) return false; // dialogue annulé
+      const parsed = parseWidgetShowDocument(r.content);
+      const fileName = r.name || r.filePath?.split(/[\\/]/).pop() || '';
+      const showName = parsed.name || fileName.replace(/\.(lmshow|lmproj)$/i, '') || 'Imported Show';
+      const showId = parsed.id || `show-imported-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+      const showData = { ...parsed, id: showId, name: showName };
+      // Le show doit exister dans le store AVANT la sauvegarde du projet :
+      // performSave retire showData du widget et ne garde que showId/showName.
+      const store = useShowStore.getState();
+      store.setShows([...store.shows.filter((s) => s.id !== showId), showData]);
+      setConfig((current) => ({
+        ...current,
+        actionType: 'loadShow',
+        showId,
+        showName,
+        showData,
+      }));
+      return true;
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : String(err);
+      setShowImportError(detail.startsWith('SHOW_IMPORT_')
+        ? t(`perform.vc.showImportErrors.${detail}`, detail)
+        : t('perform.vc.showImportErrors.readFailed', { msg: detail }));
+      return false;
+    }
+  };
 
   const handleSave = () => {
+    if (config.actionType === 'loadShow' && !config.showData && !config.showId && !config.showName) {
+      setShowImportError(t('perform.vc.showImportErrors.required', 'Sélectionnez un show avant d’enregistrer.'));
+      return;
+    }
     vcUpdateWidget(widget.id, {
       config: { ...config, title },
       width,
@@ -1109,19 +1148,8 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                 <label className="text-[10px] text-gray-500 uppercase tracking-wider">{t('perform.vc.actionType')}</label>
                 <select value={config.actionType || 'scene'} onChange={async (e) => {
                   const newType = e.target.value;
-                  if (newType === 'loadShow') {
-                    try {
-                      const r = await window.lightMaestro?.dialog?.openFile?.([
-                        { name: t('dialogs.filterShow'), extensions: ['lmshow', 'lmproj'] },
-                      ]);
-                      if (r?.content) {
-                        const p = JSON.parse(r.content);
-                        setConfig({ ...config, actionType: 'loadShow', showName: p.name || r.filePath?.split(/[\\/]/).pop()?.replace(/\.(lmshow|lmproj)$/,''), showData: p });
-                        return;
-                      }
-                    } catch { /* user cancelled */ }
-                  }
-                  setConfig({ ...config, actionType: newType as any });
+                  if (newType === 'loadShow' && await importShowFile()) return;
+                  setConfig((current) => ({ ...current, actionType: newType as any }));
                 }}
                   className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300">
                   <option value="scene">{t('perform.vc.scene')}</option>
@@ -1174,18 +1202,15 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                     </select>
                   )}
                   <button
-                    onClick={async () => {
-                      try {
-                        const r = await window.lightMaestro?.dialog?.openFile?.([{ name: t('dialogs.filterShow'), extensions: ['lmshow', 'lmproj'] }]);
-                        if (!r?.content) return;
-                        const p = JSON.parse(r.content);
-                        setConfig({ ...config, showName: p.name || r.filePath?.split(/[\\/]/).pop()?.replace(/\.(lmshow|lmproj)$/,''), showData: p });
-                      } catch { /* */ }
-                    }}
+                    type="button"
+                    onClick={() => { void importShowFile(); }}
                     className="px-3 py-1.5 bg-purple-600/30 text-purple-200 rounded text-[10px] font-medium hover:bg-purple-600/50 border border-purple-500/30 transition-colors"
                   >
                     Browse...
                   </button>
+                  {showImportError && (
+                    <p role="alert" className="text-[10px] text-red-400 whitespace-pre-wrap">{showImportError}</p>
+                  )}
                   {config.showData && (
                     <button
                       onClick={() => setConfig({ ...config, showName: undefined as any, showData: undefined as any, showId: undefined as any })}

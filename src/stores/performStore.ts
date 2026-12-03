@@ -169,6 +169,32 @@ function generateWidgetId(): string {
   return `vcw-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
+/** Répare les widgets écrits par l'ancien vcUpdateWidget (tout était placé
+ * dans config, y compris config.config et les dimensions/positions). */
+export function migrateVcWidgetConfig(widget: ConsoleWidget): ConsoleWidget {
+  const raw = widget.config as any;
+  if (!raw || typeof raw !== 'object') return widget;
+  const topLevelKeys = ['x', 'y', 'width', 'height', 'frameId', 'pageIndex'] as const;
+  const hasLegacyShape = Object.prototype.hasOwnProperty.call(raw, 'config') ||
+    topLevelKeys.some((key) => raw[key] !== undefined);
+  if (!hasLegacyShape) return widget;
+
+  const { config: nested, ...outerConfig } = raw;
+  const migrated: any = {
+    ...widget,
+    config: {
+      ...outerConfig,
+      ...(nested && typeof nested === 'object' ? nested : {}),
+    },
+  };
+  for (const key of topLevelKeys) {
+    if (outerConfig[key] === undefined) continue;
+    migrated[key] = outerConfig[key];
+    delete migrated.config[key];
+  }
+  return migrated as ConsoleWidget;
+}
+
 const DEFAULT_COLORS: Record<string, string> = {
   scene: '#a855f7',
   chaser: '#22c55e',
@@ -299,9 +325,19 @@ export const usePerformStore = create<PerformState>()(
 
   vcUpdateWidget: (id, updates) => {
     set((s) => ({
-      vcWidgets: s.vcWidgets.map((w) =>
-        w.id === id ? { ...w, config: { ...w.config, ...updates } } : w
-      ),
+      vcWidgets: s.vcWidgets.map((w) => {
+        if (w.id !== id) return w;
+        // updates suit Partial<ConsoleWidget> : x/y/taille/frameId restent au
+        // niveau du widget, SEUL updates.config est fusionné dans w.config.
+        // L'ancien code insérait tout dans config → config.config.showData,
+        // config.width… et le show sélectionné était invisible au playback.
+        const { config, ...widgetUpdates } = updates;
+        return {
+          ...w,
+          ...widgetUpdates,
+          config: config ? { ...w.config, ...config } : w.config,
+        };
+      }),
     }));
     useAppStore.getState().markDirty();
   },
@@ -334,7 +370,10 @@ export const usePerformStore = create<PerformState>()(
     // Migration des actions bouton retirées (jamais pilotées) : `flashScene`
     // garde sa cible et devient une scène en mode flash ; les autres
     // retombent sur une tuile scène vide (même comportement qu'avant : rien).
-    const migrated = (widgets ?? []).map((w: any) => {
+    const migrated = (widgets ?? []).map((source: any) => {
+      // any conservé ici : les anciens actionType retirés sont précisément ceux
+      // que ButtonActionType ne connaît plus (migration de fichiers legacy).
+      const w: any = migrateVcWidgetConfig(source);
       const at = w?.config?.actionType;
       if (w?.type !== 'button') return w;
       if (at === 'flashScene') {

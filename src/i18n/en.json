@@ -663,6 +663,13 @@
       "emptyCanvas": "Empty canvas",
       "emptyCanvasHint": "Click \"Add Widget\" to add buttons, sliders, or frames",
       "configureWidget": "Configure Widget",
+      "showImportErrors": {
+        "required": "Select a show before saving.",
+        "SHOW_IMPORT_INVALID": "This file does not contain a readable Light Maestro show.",
+        "SHOW_IMPORT_EMPTY_PROJECT": "This project contains no show. Save one from the Show Manager first.",
+        "SHOW_IMPORT_MULTIPLE_SHOWS": "This project contains several shows. Export the one you need as .lmshow from the Show Manager.",
+        "readFailed": "Unable to read this show: {{msg}}"
+      },
       "width": "Width",
       "height": "Height",
       "actionType": "Action Type",

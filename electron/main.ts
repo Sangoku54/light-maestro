@@ -990,6 +990,16 @@ ipcMain.handle('dialog:openFile', async (_, filters: Electron.FileFilter[]) => {
   });
   if (!filePaths || filePaths.length === 0) return null;
   const filePath = filePaths[0];
+  // Un .lmproj peut être un conteneur binaire LMZPROJ1, pas du JSON UTF-8.
+  // Extraire son manifeste et ses blobs au lieu d'échouer dans JSON.parse.
+  if (path.extname(filePath).toLowerCase() === '.lmproj') {
+    const userData = app.getPath('userData');
+    const { content, blobKeys } = await unpackProjectStreaming(
+      filePath,
+      (key, data) => writeProjectBlobToUserData(userData, key, data),
+    );
+    return { filePath, content, blobKeys, name: path.basename(filePath) };
+  }
   const content = fs.readFileSync(filePath, 'utf-8');
   return { filePath, content, name: path.basename(filePath) };
 });
@@ -1304,6 +1314,17 @@ ipcMain.on('audio:pushBuffer', (_, buffer: Float32Array) => {
 //     process lit les blobs sur disque (userData) et les écrit dans l'enveloppe.
 //   - open : le main process écrit les blobs de l'enveloppe sur disque et
 //     renvoie au renderer le manifeste + les clés (pas de base64).
+async function writeProjectBlobToUserData(userData: string, key: string, data: Buffer): Promise<void> {
+  try {
+    const p = path.join(userData, `${key}.json`);
+    const tmp = `${p}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify({ audioFileBase64: data.toString('base64') }), 'utf-8');
+    fs.renameSync(tmp, p);
+  } catch (e) {
+    console.error('Failed to write project blob:', key, e);
+  }
+}
+
 ipcMain.handle('project:save', async (_, payload: { content: string; blobKeys?: string[] }) => {
   const result = await dialog.showSaveDialog(mainWindow!, {
     defaultPath: `lightmaestro-project-${Date.now()}.lmproj`,
@@ -1344,15 +1365,10 @@ ipcMain.handle('project:open', async () => {
   const userData = app.getPath('userData');
   // Écrit chaque blob de l'enveloppe directement dans le userData (un à un,
   // jamais tous en mémoire) → le renderer les relira à la demande.
-  const writeBlob = async (key: string, data: Buffer) => {
-    try {
-      const p = path.join(userData, `${key}.json`);
-      const tmp = `${p}.tmp`;
-      fs.writeFileSync(tmp, JSON.stringify({ audioFileBase64: data.toString('base64') }), 'utf-8');
-      fs.renameSync(tmp, p);
-    } catch (e) { console.error('Failed to write project blob:', key, e); }
-  };
-  const { content, blobKeys } = await unpackProjectStreaming(filePath, writeBlob);
+  const { content, blobKeys } = await unpackProjectStreaming(
+    filePath,
+    (key, data) => writeProjectBlobToUserData(userData, key, data),
+  );
   return { filePath, content, blobKeys };
 });
 
