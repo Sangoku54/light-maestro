@@ -31,6 +31,7 @@ import { useOscTriggers } from './hooks/osc-trigger';
 
 // Test helpers exposed globally
 import { computeShowFrame } from './engine/show-playback';
+import { mergeSavedSongPresets } from './utils/named-presets';
 import { dmxBridge } from './utils/dmx-bridge';
 import {
   vcPlaybackActivate,
@@ -316,6 +317,28 @@ const App: React.FC = () => {
       }
     } catch { /* main non dispo */ }
     useLicenseStore.getState().refresh();
+  }, []);
+
+  // Hydrate les presets autonomes (presets.json) dans le store des widgets VC.
+  // Sans cette étape, ils n'apparaissent qu'après un passage par QuickShow :
+  // une console ouverte directement au démarrage ne proposait aucun preset.
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const api = window.lightMaestro?.presets;
+        if (!api?.load) return;
+        const list = await api.load();
+        if (cancelled || !Array.isArray(list)) return;
+        const current = useShowStore.getState().songPresets;
+        const merged = mergeSavedSongPresets(list, current);
+        // Hydratation, pas une édition utilisateur : ne pas marquer le projet dirty.
+        useShowStore.setState({ songPresets: merged });
+      } catch (e) {
+        console.warn('Failed to hydrate song presets:', e);
+      }
+    })();
+    return () => { cancelled = true; };
   }, []);
 
   // Global store accessors for CDP testing
