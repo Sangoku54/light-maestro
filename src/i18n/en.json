@@ -1731,6 +1731,7 @@
     "highlightedHint": "💡 highlighted fixtures",
     "importAioHint": "Import an All-In-One structure (.json produced by scripts/allinone_import.py)",
     "importMatrixHere": "Import a matrix here",
+    "deleteSection": "Delete this section",
     "addSceneAt": "Add a scene at {{time}} s",
     "addChaserAt": "Add a chaser at {{time}} s",
     "addShowAt": "Add a show at {{time}} s",

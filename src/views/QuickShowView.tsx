@@ -5099,7 +5099,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 <p className="text-[10px] text-gray-600">{t('quickshow.sectionExample', { dur: dur.toFixed(2) })}</p>
               </div>
               <div className="flex justify-between gap-2 mt-5">
-                <button onClick={() => { pushHistory(); setSections(prev => prev.filter((_, i) => i !== sectionModal.idx)); setSectionModal(null); }} className="px-3 py-1.5 bg-red-600/20 text-red-300 rounded text-xs hover:bg-red-600/30">{t('common.delete')}</button>
+                <button onClick={() => { pushHistory(); setSections(prev => prev.filter((_, i) => i !== sectionModal.idx)); setSectionModal(null); }} className="px-3 py-1.5 bg-red-600/20 text-red-300 rounded text-xs hover:bg-red-600/30">{t('quickshow.deleteSection')}</button>
                 <div className="flex gap-2">
                   <button onClick={() => setSectionModal(null)} className="px-3 py-1.5 bg-gray-800 text-gray-300 rounded text-xs">{t('common.cancel')}</button>
                   <button onClick={() => {
@@ -5320,7 +5320,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) { pushHistory(); setEfxTracks(prev => prev.map(t => t.id === efxEntryMenu.trackId ? { ...t, entries: t.entries.map((e,i) => i===idx ? { ...e, time: st, endTime: en } : e) } : t)); }
                 setEfxEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-cyan-600 text-white text-xs hover:bg-cyan-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveEfxEntry(efxEntryMenu.trackId, efxEntryMenu.entry)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs hover:bg-red-600/30">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveEfxEntry(efxEntryMenu.trackId, efxEntryMenu.entry)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs hover:bg-red-600/30">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setEfxEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -5408,7 +5408,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleColorEntryChange(colorEntryMenu.trackId, idx, st, en);
                 setColorEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-pink-600 text-white text-xs hover:bg-pink-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveColorEntry(colorEntryMenu.trackId, colorEntryMenu.entry.time)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveColorEntry(colorEntryMenu.trackId, colorEntryMenu.entry.time)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setColorEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -5686,7 +5686,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) { pushHistory(); setStrobeTracks(prev => prev.map(t => t.id === strobeEntryMenu.trackId ? { ...t, entries: t.entries.map((e,i) => i===idx ? { ...e, time: st, endTime: en } : e) } : t)); }
                 setStrobeEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-purple-600 text-white text-xs hover:bg-purple-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveStrobeEntry(strobeEntryMenu.trackId, strobeEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveStrobeEntry(strobeEntryMenu.trackId, strobeEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setStrobeEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -5773,7 +5773,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) { pushHistory(); setDimmerTracks(prev => prev.map(t => t.id === dimmerEntryMenu.trackId ? { ...t, entries: t.entries.map((e,i) => i===idx ? { ...e, time: st, endTime: en } : e) } : t)); }
                 setDimmerEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-orange-600 text-white text-xs hover:bg-orange-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveDimmerEntry(dimmerEntryMenu.trackId, dimmerEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveDimmerEntry(dimmerEntryMenu.trackId, dimmerEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setDimmerEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -5862,7 +5862,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleChaserEntryChange(chaserEntryMenu.trackId, idx, st, en);
                 setChaserEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-emerald-600 text-white text-xs hover:bg-emerald-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveChaserEntry(chaserEntryMenu.trackId, chaserEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveChaserEntry(chaserEntryMenu.trackId, chaserEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setChaserEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -6370,7 +6370,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleShowEntryChange(showEntryMenu.trackId, idx, st, en);
                 setShowEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-amber-600 text-white text-xs hover:bg-amber-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveShowEntry(showEntryMenu.trackId, showEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveShowEntry(showEntryMenu.trackId, showEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setShowEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -6499,7 +6499,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleSceneEntryChange(sceneEntryMenu.trackId, idx, st, en);
                 setSceneEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-cyan-600 text-white text-xs hover:bg-cyan-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveSceneEntry(sceneEntryMenu.trackId, sceneEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveSceneEntry(sceneEntryMenu.trackId, sceneEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setSceneEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -6620,7 +6620,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleMatrixEntryChange(matrixEntryMenu.trackId, idx, st, en);
                 setMatrixEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-pink-600 text-white text-xs hover:bg-pink-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveMatrixEntry(matrixEntryMenu.trackId, matrixEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveMatrixEntry(matrixEntryMenu.trackId, matrixEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setMatrixEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>
@@ -6720,7 +6720,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 if (idx >= 0) handleBlackoutEntryChange(blackoutEntryMenu.trackId, idx, st, en);
                 setBlackoutEntryMenu(null);
               }} className="flex-1 py-1.5 rounded bg-slate-600 text-white text-xs hover:bg-slate-500">{t('quickshow.apply')}</button>
-              <button onClick={() => handleRemoveBlackoutEntry(blackoutEntryMenu.trackId, blackoutEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('common.delete')}</button>
+              <button onClick={() => handleRemoveBlackoutEntry(blackoutEntryMenu.trackId, blackoutEntryMenu.entry.id)} className="px-4 py-1.5 rounded bg-red-600/20 text-red-300 text-xs">{t('quickshow.deleteSection')}</button>
             </div>
             <button onClick={() => setBlackoutEntryMenu(null)} className="w-full text-center py-1.5 text-[11px] text-gray-500 hover:text-gray-300">{t('common.close')}</button>
           </div>

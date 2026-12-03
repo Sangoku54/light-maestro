@@ -27,6 +27,17 @@ const liveUniverse = {
 
 let win: any;
 
+async function waitForShowPlayback(): Promise<void> {
+  // L'activation importe dynamiquement les fixtures et les utilitaires. Une
+  // attente fixe de 50 ms est flaky sur une machine chargée : attendre le
+  // résultat réel, avec une borne anti-blocage.
+  for (let i = 0; i < 200; i++) {
+    if (win.__lm_perfPlayActive && win.__lm_perfPlayShow) return;
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  throw new Error('Le show n’a pas démarré dans le délai de 2 s');
+}
+
 beforeEach(() => {
   win = {
     __lm_perfPlayActive: undefined,
@@ -69,9 +80,8 @@ afterEach(() => {
 describe('widget loadShow', () => {
   it('conserve le port de sortie live et joue les pistes du show', async () => {
     vcPlaybackActivate('w-show');
-    // L'activation est asynchrone (imports dynamiques) → on laisse la
-    // microtask s'exécuter.
-    await new Promise((r) => setTimeout(r, 50));
+    // L'activation est asynchrone (imports dynamiques) → attendre le résultat.
+    await waitForShowPlayback();
 
     const st = useShowStore.getState();
     // 1. Le port live n'est PAS hijacké par le show.
@@ -109,7 +119,7 @@ describe('widget loadShow', () => {
     } as any);
 
     vcPlaybackActivate('w-show');
-    await new Promise((r) => setTimeout(r, 50));
+    await waitForShowPlayback();
 
     expect(win.__lm_perfPlayShow).toBeTruthy();
     expect(win.__lm_perfPlayShow.tracks.length).toBe(showFile.tracks.length);

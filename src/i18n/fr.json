@@ -1731,6 +1731,7 @@
     "highlightedHint": "💡 allumée(s) en surbrillance",
     "importAioHint": "Importer une structure All-In-One (.json produit par scripts/allinone_import.py)",
     "importMatrixHere": "Importer une matrice ici",
+    "deleteSection": "Supprimer la section",
     "addSceneAt": "Ajouter une scène à {{time}} s",
     "addChaserAt": "Ajouter un chaser à {{time}} s",
     "addShowAt": "Ajouter un show à {{time}} s",
