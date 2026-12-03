@@ -29,6 +29,7 @@ import { normalizeRoster, type MusicianRoster } from '../utils/musicians';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
+import { appendTimedEntry } from '../utils/timeline-entry';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
@@ -3290,6 +3291,24 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     setEfxContextMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
 
+  const handleInsertEfxToTrack = useCallback((trackId: string, time: number, effect: any) => {
+    if (!effect) return;
+    pushHistory();
+    const entry: EfxTrackEntry = {
+      id: `efxe-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time,
+      endTime: time + 10,
+      effectId: effect.id,
+      effectName: effect.name,
+      pattern: effect.pattern || 'Custom',
+      fixtureNames: [],
+    };
+    setEfxTracks(prev => prev.map(t => t.id === trackId
+      ? { ...t, entries: appendTimedEntry(t.entries, entry) }
+      : t));
+    setEfxContextMenu(null);
+  }, [pushHistory]);
+
   const handleEfxEntryContextMenu = useCallback((trackId: string, entry: EfxTrackEntry, clientX: number, clientY: number) => {
     setEfxEntryMenu({ trackId, entry, x: clientX, y: clientY });
   }, []);
@@ -3401,6 +3420,21 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
   const handleColorTrackContextMenu = useCallback((trackId: string, time: number, clientX: number, clientY: number) => {
     setColorContextMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
+
+  const handleInsertColorToTrack = useCallback((trackId: string, time: number) => {
+    pushHistory();
+    const entry: ColorTrackEntry = {
+      id: `clre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time,
+      endTime: time + 10,
+      color: colorTrackStartColor,
+      endColor: colorTrackEndColor !== colorTrackStartColor ? colorTrackEndColor : colorTrackStartColor,
+    };
+    setColorTracks(prev => prev.map(t => t.id === trackId
+      ? { ...t, entries: appendTimedEntry(t.entries, entry) }
+      : t));
+    setColorContextMenu(null);
+  }, [pushHistory, colorTrackStartColor, colorTrackEndColor]);
 
   const handleColorEntryContextMenu = useCallback((trackId: string, entry: ColorTrackEntry, clientX: number, clientY: number) => {
     setColorEntryMenu({ trackId, entry, x: clientX, y: clientY });
@@ -3537,6 +3571,21 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     setScmPos({ x: clientX, y: clientY, type: 'track', trackId, time });
   }, []);
 
+  const handleInsertStrobeToTrack = useCallback((trackId: string, time: number) => {
+    pushHistory();
+    const entry: StrobeTrackEntry = {
+      id: `strobe-e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time,
+      endTime: time + 10,
+      speed: strobeTrackSpeed,
+      endSpeed: strobeTrackEndSpeed !== strobeTrackSpeed ? strobeTrackEndSpeed : strobeTrackSpeed,
+    };
+    setStrobeTracks(prev => prev.map(t => t.id === trackId
+      ? { ...t, entries: appendTimedEntry(t.entries, entry) }
+      : t));
+    setScmPos(null);
+  }, [pushHistory, strobeTrackSpeed, strobeTrackEndSpeed]);
+
   const handleStrobeEntryContextMenu = useCallback((trackId: string, entry: StrobeTrackEntry, clientX: number, clientY: number) => {
     setStrobeEntryMenu({ trackId, entry, x: clientX, y: clientY });
   }, []);
@@ -3585,6 +3634,21 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
   const handleDimmerTrackContextMenu = useCallback((trackId: string, time: number, clientX: number, clientY: number) => {
     setDimmerInsertMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
+
+  const handleInsertDimmerToTrack = useCallback((trackId: string, time: number) => {
+    pushHistory();
+    const entry: DimmerTrackEntry = {
+      id: `dimmer-e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      time,
+      endTime: time + 10,
+      value: dimmerTrackValue,
+      endValue: dimmerTrackEndValue !== dimmerTrackValue ? dimmerTrackEndValue : dimmerTrackValue,
+    };
+    setDimmerTracks(prev => prev.map(t => t.id === trackId
+      ? { ...t, entries: appendTimedEntry(t.entries, entry) }
+      : t));
+    setDimmerInsertMenu(null);
+  }, [pushHistory, dimmerTrackValue, dimmerTrackEndValue]);
 
   const handleDimmerEntryClick = useCallback((trackId: string, entry: DimmerTrackEntry) => {
     // Same as strobe - seek to entry time
@@ -3699,7 +3763,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         chaserId,
         chaserName: chaserName || chaser?.name,
       };
-      return { ...t, entries: [...t.entries, entry] };
+      return { ...t, entries: appendTimedEntry(t.entries, entry) };
     }));
     setChaserInsertMenu(null);
   }, [pushHistory]);
@@ -3771,7 +3835,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         return { ...t, entries };
       }
       const entry: ShowTrackEntry = { id: `show-e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, time, endTime: time + defDur, showId, showName: showName || show?.name };
-      return { ...t, entries: [...t.entries, entry] };
+      return { ...t, entries: appendTimedEntry(t.entries, entry) };
     }));
     setShowInsertMenu(null);
   }, [pushHistory]);
@@ -3833,7 +3897,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         return { ...t, entries };
       }
       const entry: SceneTrackEntry = { id: `scene-e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`, time, endTime: time + defDur, sceneId, sceneName: sceneName || scene?.name };
-      return { ...t, entries: [...t.entries, entry] };
+      return { ...t, entries: appendTimedEntry(t.entries, entry) };
     }));
     setSceneInsertMenu(null);
   }, [pushHistory]);
@@ -5174,13 +5238,32 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       {efxContextMenu && (
         <div
           ref={efxContextRef}
-          className="fixed z-50 bg-[#1a1a2e] border border-cyan-700/50 rounded-lg shadow-xl py-1 min-w-[160px]"
-          style={{ ...clampRect(efxContextMenu.x, efxContextMenu.y, 200, 120, window.innerWidth, window.innerHeight) }}
+          className="fixed z-50 bg-[#1a1a2e] border border-cyan-700/50 rounded-lg shadow-xl py-1 min-w-[240px] max-w-[320px] max-h-[70vh] overflow-y-auto"
+          style={{ ...clampRect(efxContextMenu.x, efxContextMenu.y, 260, 420, window.innerWidth, window.innerHeight) }}
           onClick={(e) => e.stopPropagation()}
         >
           <div className="px-3 py-1.5 text-[10px] text-cyan-400 uppercase tracking-wider border-b border-gray-800">
-              {t('quickshow.trackEfx')}
+            {t('quickshow.trackEfx')}
+          </div>
+          <div className="px-3 pt-2 pb-1 text-[10px] text-cyan-300">
+            {t('quickshow.addEfxAt', { time: efxContextMenu.time.toFixed(2) })}
+          </div>
+          {effectEntities.length === 0 ? (
+            <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noCustomEffectNoTarget')}</p>
+          ) : (
+            <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
+              {effectEntities.map((efx) => (
+                <button
+                  key={efx.id}
+                  title={`${efx.name} (${efx.pattern})`}
+                  onClick={() => handleInsertEfxToTrack(efxContextMenu.trackId, efxContextMenu.time, efx)}
+                  className="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
+                >
+                  ✨ {efx.name} <span className="text-gray-500">({efx.pattern})</span>
+                </button>
+              ))}
             </div>
+          )}
           <button
             onClick={() => handleRemoveEfxTrack(efxContextMenu.trackId)}
             className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
@@ -5257,6 +5340,12 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             <div className="px-3 py-1.5 text-[10px] text-pink-400 uppercase tracking-wider border-b border-gray-800">
               {t('quickshow.trackColor')}
             </div>
+            <button
+              onClick={() => handleInsertColorToTrack(colorContextMenu.trackId, colorContextMenu.time)}
+              className="w-full text-left px-3 py-1.5 text-xs text-pink-300 hover:bg-pink-600/20 border-b border-gray-800"
+            >
+              {t('quickshow.addColorAt', { time: colorContextMenu.time.toFixed(2) })}
+            </button>
             <button
               onClick={() => handleRemoveColorTrack(colorContextMenu.trackId)}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
@@ -5531,6 +5620,12 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               {t('quickshow.trackStrobe')}
             </div>
             <button
+              onClick={() => handleInsertStrobeToTrack(scmPos.trackId, scmPos.time ?? 0)}
+              className="w-full text-left px-3 py-1.5 text-xs text-purple-300 hover:bg-purple-600/20 border-b border-gray-800"
+            >
+              {t('quickshow.addStrobeAt', { time: (scmPos.time ?? 0).toFixed(2) })}
+            </button>
+            <button
               onClick={() => { handleDeleteStrobeTrack(scmPos.trackId); setScmPos(null); }}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
             >
@@ -5612,6 +5707,12 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               {t('quickshow.trackDimmer')}
             </div>
             <button
+              onClick={() => handleInsertDimmerToTrack(dimmerInsertMenu.trackId, dimmerInsertMenu.time)}
+              className="w-full text-left px-3 py-1.5 text-xs text-orange-300 hover:bg-orange-600/20 border-b border-gray-800"
+            >
+              {t('quickshow.addDimmerAt', { time: dimmerInsertMenu.time.toFixed(2) })}
+            </button>
+            <button
               onClick={() => { handleDeleteDimmerTrack(dimmerInsertMenu.trackId); setDimmerInsertMenu(null); }}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
             >
@@ -5684,13 +5785,32 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <>
           <div className="fixed inset-0 z-40" onClick={() => setChaserInsertMenu(null)} />
           <div
-            className="fixed z-50 bg-[#1a1a2e] border border-emerald-700/50 rounded-lg shadow-xl py-1 min-w-[160px]"
-            style={{ ...clampRect(chaserInsertMenu.x, chaserInsertMenu.y, 200, 120, window.innerWidth, window.innerHeight) }}
+            className="fixed z-50 bg-[#1a1a2e] border border-emerald-700/50 rounded-lg shadow-xl py-1 min-w-[240px] max-w-[320px] max-h-[70vh] overflow-y-auto"
+            style={{ ...clampRect(chaserInsertMenu.x, chaserInsertMenu.y, 260, 420, window.innerWidth, window.innerHeight) }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-3 py-1.5 text-[10px] text-emerald-400 uppercase tracking-wider border-b border-gray-800">
               {t('quickshow.trackChaser')}
             </div>
+            <div className="px-3 pt-2 pb-1 text-[10px] text-emerald-300">
+              {t('quickshow.addChaserAt', { time: chaserInsertMenu.time.toFixed(2) })}
+            </div>
+            {useShowStore.getState().chasers.length === 0 ? (
+              <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noChaserSaved')}</p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
+                {useShowStore.getState().chasers.map((c) => (
+                  <button
+                    key={c.id}
+                    title={c.name}
+                    onClick={() => handleInsertChaserToTrack(chaserInsertMenu.trackId, chaserInsertMenu.time, c.id, c.name)}
+                    className="w-full text-left px-3 py-1.5 text-xs text-emerald-200 hover:bg-emerald-600/20 truncate"
+                  >
+                    🔀 {c.name}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               onClick={() => { handleDeleteChaserTrack(chaserInsertMenu.trackId); setChaserInsertMenu(null); }}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
@@ -6197,11 +6317,29 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         </>
       )}
       {showInsertMenu && (
-        <div className="fixed z-50 bg-[#1a1a2e] border border-amber-700/50 rounded-lg shadow-xl py-1 min-w-[160px]" style={{ left: showInsertMenu.x, top: showInsertMenu.y }}>
-          <div className="px-3 py-1.5 text-[10px] text-amber-400 uppercase tracking-wider border-b border-gray-800">{t('quickshow.trackShow')}</div>
-          <button onClick={() => { handleDeleteShowTrack(showInsertMenu.trackId); setShowInsertMenu(null); }} className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800">{t('quickshow.deleteTrack')}</button>
-          <button onClick={() => setShowInsertMenu(null)} className="w-full text-left px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-800">{t('common.cancel')}</button>
-        </div>
+        <>
+          <div className="fixed inset-0 z-40" onClick={() => setShowInsertMenu(null)} />
+          <div className="fixed z-50 bg-[#1a1a2e] border border-amber-700/50 rounded-lg shadow-xl py-1 min-w-[240px] max-w-[320px] max-h-[70vh] overflow-y-auto"
+            style={{ ...clampRect(showInsertMenu.x, showInsertMenu.y, 260, 420, window.innerWidth, window.innerHeight) }}
+            onClick={(e) => e.stopPropagation()}>
+            <div className="px-3 py-1.5 text-[10px] text-amber-400 uppercase tracking-wider border-b border-gray-800">{t('quickshow.trackShow')}</div>
+            <div className="px-3 pt-2 pb-1 text-[10px] text-amber-300">{t('quickshow.addShowAt', { time: showInsertMenu.time.toFixed(2) })}</div>
+            {useShowStore.getState().shows.length === 0 ? (
+              <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noShowSaved')}</p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
+                {useShowStore.getState().shows.map((s) => (
+                  <button key={s.id} title={s.name} onClick={() => handleInsertShowToTrack(showInsertMenu.trackId, showInsertMenu.time, s.id, s.name)}
+                    className="w-full text-left px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-600/20 truncate">
+                    🎬 {s.name}
+                  </button>
+                ))}
+              </div>
+            )}
+            <button onClick={() => { handleDeleteShowTrack(showInsertMenu.trackId); setShowInsertMenu(null); }} className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800">{t('quickshow.deleteTrack')}</button>
+            <button onClick={() => setShowInsertMenu(null)} className="w-full text-left px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-800">{t('common.cancel')}</button>
+          </div>
+        </>
       )}
       {showEntryMenu && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setShowEntryMenu(null)}>
@@ -6286,13 +6424,32 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <>
           <div className="fixed inset-0 z-40" onClick={() => setSceneInsertMenu(null)} />
           <div
-            className="fixed z-50 bg-[#1a1a2e] border border-cyan-700/50 rounded-lg shadow-xl py-1 min-w-[160px]"
-            style={{ ...clampRect(sceneInsertMenu.x, sceneInsertMenu.y, 200, 120, window.innerWidth, window.innerHeight) }}
+            className="fixed z-50 bg-[#1a1a2e] border border-cyan-700/50 rounded-lg shadow-xl py-1 min-w-[240px] max-w-[320px] max-h-[70vh] overflow-y-auto"
+            style={{ ...clampRect(sceneInsertMenu.x, sceneInsertMenu.y, 260, 420, window.innerWidth, window.innerHeight) }}
             onClick={(e) => e.stopPropagation()}
           >
             <div className="px-3 py-1.5 text-[10px] text-cyan-400 uppercase tracking-wider border-b border-gray-800">
               {t('quickshow.trackScenes')}
             </div>
+            <div className="px-3 pt-2 pb-1 text-[10px] text-cyan-300">
+              {t('quickshow.addSceneAt', { time: sceneInsertMenu.time.toFixed(2) })}
+            </div>
+            {entitySceneList.length === 0 ? (
+              <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noSceneSaved')}</p>
+            ) : (
+              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
+                {entitySceneList.map((sc) => (
+                  <button
+                    key={sc.id}
+                    title={sc.name}
+                    onClick={() => handleInsertSceneToTrack(sceneInsertMenu.trackId, sceneInsertMenu.time, sc.id, sc.name)}
+                    className="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
+                  >
+                    🎭 {sc.name}
+                  </button>
+                ))}
+              </div>
+            )}
             <button
               onClick={() => { handleDeleteSceneTrack(sceneInsertMenu.trackId); setSceneInsertMenu(null); }}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
