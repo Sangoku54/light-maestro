@@ -1352,6 +1352,7 @@
   "loops": {
     "title": "Pre-programmed scenes",
     "banksTitle": "Pre-programmed scenes — 4 banks × 32",
+    "themePack": "Theme Pack",
     "emptyPatch": "No patched fixtures.",
     "emptyPatchHint": "Patch fixtures in Setup to generate scenes.",
     "all": "All",

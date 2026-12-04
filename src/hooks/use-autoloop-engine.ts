@@ -17,7 +17,7 @@ import {
   toAutoloopFixtures,
   defaultColorCues,
 } from '../engine/autoloop-runtime';
-import { buildThemedBanks } from '../engine/autoloop-themes';
+import { buildThemedBanks, THEME_PACKS, THEME_PACK_IDS } from '../engine/autoloop-themes';
 import { AutoloopPlaybackEngine } from '../engine/autoloop-engine';
 import { BankManager } from '../engine/autoloop-banks';
 import { createAutoLoopOutput, AUTO_LOOP_SOURCE_ID } from '../engine/autoloop-adapter';
@@ -69,6 +69,14 @@ export interface AutoloopEngineApi {
   override: () => void;
   select: (bank: number, slot: number) => void;
   setRepeatMode: (mode: RepeatMode) => void;
+  /** Identifiant du Theme Pack actif (ex: 'edm', 'hiphop', 'worship'). */
+  packId: string;
+  /** Change le Theme Pack et régénère les banques. */
+  setPack: (id: string) => void;
+  /** Liste des Theme Packs disponibles. */
+  themePacks: readonly import('../engine/autoloop-themes').ThemePack[];
+  /** Identifiants valides de packs. */
+  themePackIds: readonly string[];
 }
 
 /**
@@ -86,6 +94,7 @@ export function useAutoloopEngine(bpm = 120): AutoloopEngineApi {
   const [activeLoop, setActiveLoop] = useState<AutoloopTimeline | null>(null);
   const [activeBank, setActiveBank] = useState(0);
   const [activeSlot, setActiveSlot] = useState(0);
+  const [packId, setPackId] = useState<string>('default');
 
   const engineRef = useRef<AutoloopPlaybackEngine | null>(null);
   const fixturesRef = useRef<AutoloopFixture[]>([]);
@@ -135,12 +144,12 @@ export function useAutoloopEngine(bpm = 120): AutoloopEngineApi {
       setBanks(null);
       return;
     }
-    const b = buildThemedBanks(fixtures);
+    const b = buildThemedBanks(fixtures, packId);
     setBanks(b);
     const output = createAutoLoopOutput(patchedFixtures, universes);
     engineRef.current = new AutoloopPlaybackEngine(output, bpmRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [patchedFixtures, defs, universes, i18n.language]);
+  }, [patchedFixtures, defs, universes, i18n.language, packId]);
 
   const stopClock = useCallback(() => {
     if (rafRef.current) cancelAnimationFrame(rafRef.current);
@@ -269,6 +278,12 @@ export function useAutoloopEngine(bpm = 120): AutoloopEngineApi {
     if (b) b.repeatMode = mode;
   }, [banks]);
 
+  // ── Change le Theme Pack et régénère les banques ──────────────────────────
+  const setPack = useCallback((id: string) => {
+    if (!THEME_PACK_IDS.includes(id)) return;
+    setPackId(id);
+  }, []);
+
   // Nettoyage à l'unmount : arrêt complet (zéros + release, comme stop()).
   useEffect(() => {
     return () => {
@@ -291,5 +306,9 @@ export function useAutoloopEngine(bpm = 120): AutoloopEngineApi {
     override,
     select,
     setRepeatMode: handleSetRepeatMode,
+    packId,
+    setPack,
+    themePacks: THEME_PACKS,
+    themePackIds: THEME_PACK_IDS,
   };
 }

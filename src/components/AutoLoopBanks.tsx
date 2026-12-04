@@ -1,10 +1,10 @@
 import React, { useEffect, useRef } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Play, Square, ChevronLeft, ChevronRight, Layers, SkipForward } from 'lucide-react';
+import { Play, Square, ChevronLeft, ChevronRight, Layers, SkipForward, Music, Zap, Heart, Guitar, Sun, Sparkles } from 'lucide-react';
 import { useAutoloopEngine } from '../hooks/use-autoloop-engine';
 import { useAppStore } from '../stores/appStore';
 import { PER_BANK } from '../engine/autoloop-banks';
-import { BANK_THEMES } from '../engine/autoloop-themes';
+import { BANK_THEMES, THEME_PACKS, THEME_PACK_IDS } from '../engine/autoloop-themes';
 
 /**
  * Boucles auto — contrôles des boucles automatiques 4×32.
@@ -20,8 +20,9 @@ import { BANK_THEMES } from '../engine/autoloop-themes';
 export const AutoLoopBanks: React.FC = () => {
   const { t } = useTranslation();
   const api = useAutoloopEngine(120);
-  const { ready, playing, repeatMode, activeBank, activeSlot, activeLoop, banks } = api;
+  const { ready, playing, repeatMode, activeBank, activeSlot, activeLoop, banks, packId, setPack, themePacks } = api;
   const theme = BANK_THEMES[activeBank];
+  const currentPack = THEME_PACKS.find(p => p.id === packId) ?? THEME_PACKS[0];
 
   // Le panneau parent ne démonte jamais (display:none) : quand on quitte
   // l'onglet Loops, la banque doit s'arrêter ET s'éteindre, sinon la scène
@@ -61,6 +62,22 @@ export const AutoLoopBanks: React.FC = () => {
         >
           {repeatMode === 'infinite' ? t('loops.repeatInfinite') : t('loops.repeatTrack')}
         </button>
+      </div>
+
+      {/* Sélecteur de Theme Pack */}
+      <div className="mb-2">
+        <label className="text-[10px] text-gray-500 mr-2">{t('loops.themePack')}</label>
+        <select
+          value={packId}
+          onChange={(e) => api.setPack(e.target.value)}
+          className="flex-1 px-2 py-1 rounded bg-gray-800 text-gray-200 text-[11px] border border-gray-700 focus:border-cyan-500 focus:outline-none"
+        >
+          {THEME_PACKS.map((pack) => (
+            <option key={pack.id} value={pack.id}>
+              {pack.label}
+            </option>
+          ))}
+        </select>
       </div>
 
       {/* Banques (4) — thèmes nommés, sélection de banque */}

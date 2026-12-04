@@ -1352,6 +1352,7 @@
   "loops": {
     "title": "Scènes pré-programmées",
     "banksTitle": "Scènes pré-programmées — 4 banques × 32",
+    "themePack": "Style d'ambiance",
     "emptyPatch": "Aucune fixture patchée.",
     "emptyPatchHint": "Patche des projecteurs dans Configuration pour générer des scènes.",
     "all": "Toutes",
