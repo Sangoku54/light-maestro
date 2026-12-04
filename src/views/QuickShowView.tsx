@@ -34,6 +34,7 @@ import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
@@ -587,6 +588,12 @@ export function genCues(
     let prevSectionIntensity: number | null = null;
     let lastSectionType = '';
 
+    // ── Phrase Grid : détection de structure musicale (8/16/32 bars) ──
+    // Aligner les cues sur les limites de phrases plutôt que sur une grille
+    // régulière (effet "pro DJ" plutôt que "métronome").
+    const phraseGrid = cfg.phraseAware !== false ? detectPhraseGrid(analysis) : null;
+    const usePhraseGrid = phraseGrid && phraseGrid.phrases.length > 0;
+
     // ── Genre + atmosphere extraction for movement selection ──
     // cfg.musicStyle explicitly overrides detected genre
     let detectedGenre = 'dance', detectedAtmosphere = '';
@@ -779,9 +786,24 @@ export function genCues(
         const t = section.startTime + i * localInterval;
         if (t >= section.endTime) break;
 
-        const feat = getFeature(t);
-        const onDownbeat = isDownbeat(t);
-        const beatIdx = getBeatIndex(t);
+        // Phrase Grid : ajuste le temps de la cue pour l'aligner sur la limite
+        // de phrase la plus proche (effet "pro DJ" plutôt que "métronome").
+        let adjustedTime = t;
+        if (usePhraseGrid) {
+          const phrase = phraseAtTime(phraseGrid!, t);
+          if (phrase && phrase.type === 'drop') {
+            // Pour les drops, on colle au début de la phrase (impact max).
+            adjustedTime = phrase.startTime;
+          } else if (phrase && phrase.type === 'chorus') {
+            // Pour les refrains, on colle au milieu de la phrase.
+            adjustedTime = phrase.startTime + (phrase.endTime - phrase.startTime) / 2;
+          }
+          // Sinon on garde le temps d'origine (verse, intro, outro).
+        }
+
+        const feat = getFeature(adjustedTime);
+        const onDownbeat = isDownbeat(adjustedTime);
+        const beatIdx = getBeatIndex(adjustedTime);
         const beatStrong = beatIdx >= 0 && analysis!.beatStrengths?.[beatIdx] === 'strong';
 
         // Règle 1 : RMS → intensité réelle (sauf si l'utilisateur force un niveau via le menu Intensité)
@@ -816,11 +838,11 @@ export function genCues(
           (onsetTriggersStrobe && (isStrongSection || rms > 0.5));
 
         // Règle 3 : Drop anticipation (build→drop)
-        const beatsUntilDrop = isNextDrop ? Math.floor((section.endTime - t) / (60 / bpm)) : 999;
+        const beatsUntilDrop = isNextDrop ? Math.floor((section.endTime - adjustedTime) / (60 / bpm)) : 999;
         const dropAnticipation = beatsUntilDrop <= 2 && beatsUntilDrop >= 0;
 
         // Section energy curve
-        const sectionProgress = dur > 0 ? (t - section.startTime) / dur : 0;
+        const sectionProgress = dur > 0 ? (adjustedTime - section.startTime) / dur : 0;
         let sectionEnergyMult = 1;
         switch (section.type) {
           case 'intro': sectionEnergyMult = 0.3 + sectionProgress * 0.4; break;
@@ -835,7 +857,7 @@ export function genCues(
         // Color cycle : UNE couleur par section, changement toutes les N beats selon section.
         // Drop/chorus changent vite (tranché), verse/intro tiennent plus longtemps.
         const beatDur = localInterval * beatDivision / 4; // durée d'un temps (s) — utilise local pour densité
-        const sectionColorIdx = Math.floor((t - section.startTime) / (holdBeats * beatDur));
+        const sectionColorIdx = Math.floor((adjustedTime - section.startTime) / (holdBeats * beatDur));
         const paletteIdx = (sectionColorIdx + regenColorShift) % Math.max(1, sectionPal.length);
         prevColor = sectionPal[paletteIdx];
         // Gradient interpolation: blend start→end color across section duration
@@ -843,7 +865,7 @@ export function genCues(
         if (gradient && gradient.start !== gradient.end) {
           const [sr, sg, sb] = hexToRgb(gradient.start);
           const [er, eg, eb] = hexToRgb(gradient.end);
-          const sectionProgressNorm = dur > 0 ? (t - section.startTime) / dur : 0;
+          const sectionProgressNorm = dur > 0 ? (adjustedTime - section.startTime) / dur : 0;
           const g = sectionProgressNorm;
           const rr = Math.round(sr + (er - sr) * g);
           const rg = Math.round(sg + (eg - sg) * g);
@@ -858,7 +880,7 @@ export function genCues(
           lastSectionType = section.type;
         }
         if (prevSectionIntensity !== null) {
-          const fadeT = Math.min(1, (t - section.startTime) / (2 * localInterval));
+          const fadeT = Math.min(1, (adjustedTime - section.startTime) / (2 * localInterval));
           const targetScore = INTENSITY_SCORE[intensity] ?? 0.5;
           fadedIntensity = scoreToIntensity(prevSectionIntensity + (targetScore - prevSectionIntensity) * fadeT);
         }
@@ -879,7 +901,7 @@ export function genCues(
         // Le changement tombe sur une frontière de 8 beats (2 mesures).
         let movement = currentMovement;
         if (reseedBeats > 0) {
-          const beatPos = (t - section.startTime) / (60 / bpm);
+          const beatPos = (adjustedTime - section.startTime) / (60 / bpm);
           const block = Math.floor(beatPos / reseedBeats);
           if (block > reseedBlock) {
             reseedBlock = block;
@@ -922,13 +944,13 @@ export function genCues(
           }
           let s = baseSpeed;
           if (dropAnticipation) s *= 1.7;
-          if (beatStrong) s *= 1.09 + Math.sin(t * Math.PI * 2) * 0.045;
+          if (beatStrong) s *= 1.09 + Math.sin(adjustedTime * Math.PI * 2) * 0.045;
           if (section.type === 'drop' || section.type === 'chorus') s *= 1.18;
           return Math.max(0.1, Math.min(4.0, s));
         })();
 
         cues.push({
-          time: t,
+          time: adjustedTime,
           section: section.type,
           // Bornes de section : permettent au moteur de lire une VRAIE boucle
           // de mouvement (voir engine/autoscript-loops) calée sur les beats.
