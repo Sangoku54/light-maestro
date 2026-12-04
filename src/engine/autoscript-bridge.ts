@@ -17,6 +17,7 @@ import {
 } from './autoloop-types';
 import { generateAutoscript, type AutoscriptInput } from './autoscript-generator';
 import { toAutoloopFixtures } from './autoloop-runtime';
+import { evalLightScript, validateLightScript } from './lightscript';
 import type { PatchedFixture } from '../stores/showStore';
 import type { DmxFixtureDefinition } from '../hooks/dmx-cues';
 import type { CueInput } from '../hooks/dmx-cues';
@@ -315,4 +316,67 @@ export async function quickShowToAutoloopTimelines(
   );
 
   return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm);
+}
+
+/**
+ * Génère des timelines à partir d'un script LightScript (DSL événementiel).
+ *
+ * @param script Script LightScript (ex: "onBeat(1) { color('#ff0000'); }")
+ * @param patchedFixtures Fixtures patchées
+ * @param fixtureDefs Définitions de fixtures
+ * @param universes Univers DMX
+ * @param targetBars Durée du loop en bars
+ * @param bpm Tempo
+ * @returns Map<category, AutoloopTimeline> — timelines prêtes à jouer
+ */
+export function lightScriptToAutoloopTimelines(
+  script: string,
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  bpm: number = 120,
+): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
+  // Validation du script
+  const validation = validateLightScript(script);
+  if (!validation.valid) {
+    throw new Error(`LightScript invalid: ${validation.error}`);
+  }
+
+  // Convertir fixtures patchées → AutoloopFixture
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+
+  // Grouper par catégorie
+  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
+
+  // Évaluer le script LightScript pour obtenir les cues
+  const scriptInput = evalLightScript(script, {
+    targetBars,
+    bpm,
+    fixtures: autoloopFixtures,
+    category: categories[0] || 'Wash_Primary',
+  });
+
+  // Générer une timeline par catégorie
+  const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
+
+  for (const category of categories) {
+    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
+    if (categoryFixtures.length === 0) continue;
+
+    const timeline = generateAutoscript({
+      targetBars,
+      fixtures: categoryFixtures,
+      category,
+      positionCues: scriptInput.positionCues,
+      attributeCues: scriptInput.attributeCues,
+      dimmerCues: scriptInput.dimmerCues,
+      strobeCues: scriptInput.strobeCues,
+      rules: scriptInput.rules,
+    });
+
+    result.set(category, timeline);
+  }
+
+  return result;
 }
