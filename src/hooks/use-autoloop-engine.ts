@@ -23,6 +23,7 @@ import { BankManager } from '../engine/autoloop-banks';
 import { createAutoLoopOutput, AUTO_LOOP_SOURCE_ID } from '../engine/autoloop-adapter';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { generateAutoscript } from '../engine/autoscript-generator';
+import { initAbletonLink, getAbletonLinkState, setAbletonLinkTempo } from '../engine/ableton-link';
 import type { AutoloopFixture, AutoloopTimeline, RepeatMode } from '../engine/autoloop-types';
 
 const BEATS_PER_BAR = 4;
@@ -109,8 +110,29 @@ export function useAutoloopEngine(bpm = 120): AutoloopEngineApi {
   const { i18n } = useTranslation();
   const masterPhase = useClockStore((s) => s.phase);
   // Master Clock overrides local bpm when Link/MIDI/Tap actif — sinon bpm passé en param (QuickShow)
-  const effectiveBpm = masterBpm > 0 ? masterBpm : bpm;
+  // Ableton Link tempo overrides everything when enabled and connected
+  const abletonState = getAbletonLinkState();
+  const effectiveBpm = abletonState.enabled && abletonState.tempo > 0
+    ? abletonState.tempo
+    : (masterBpm > 0 ? masterBpm : bpm);
   bpmRef.current = effectiveBpm;
+
+  // ── Initialise Ableton Link au montage (optionnel, non bloquant) ───────────
+  useEffect(() => {
+    let cancelled = false;
+    initAbletonLink({ initialTempo: bpmRef.current })
+      .then((ok) => {
+        if (!cancelled && ok) {
+          console.log('Ableton Link initialized successfully');
+        }
+      })
+      .catch((err) => {
+        console.warn('Ableton Link init failed (non-blocking):', err);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   // ── Charge les définitions de fixtures du patch courant. ────────────────
   useEffect(() => {

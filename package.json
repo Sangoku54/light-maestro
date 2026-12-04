@@ -24,6 +24,7 @@
     "dist": "npm run build:link-helper:strict && npm run build && electron-builder --publish never"
   },
   "dependencies": {
+    "abletonlink": "^0.2.0-beta.0",
     "artnet": "^1.4.0",
     "better-sqlite3": "^12.0.0",
     "dmxnet": "^0.9.0",
