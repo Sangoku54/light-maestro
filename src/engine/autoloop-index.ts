@@ -11,4 +11,5 @@ export * from './autoloop-types';
 export * from './autoscript-generator';
 export * from './autoloop-banks';
 export * from './autoloop-engine';
+export * from './autoloop-themes';
 export * from './autoscript-bridge';

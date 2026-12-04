@@ -149,6 +149,154 @@ const MOVE_PATTERNS: ReadonlyArray<{ pattern: EffectPattern; label: string }> = 
   { pattern: 'outro', label: 'Outro' },
 ];
 
+/** Pack thématique — surcharge les paramètres par défaut d'une banque. */
+export interface ThemePack {
+  /** Identifiant unique (ex: 'edm', 'hiphop', 'worship'). */
+  id: string;
+  /** Libellé affiché dans le sélecteur. */
+  label: string;
+  /** Description courte. */
+  hint: string;
+  /** Couleur d'accent pour l'UI. */
+  accent: string;
+  /** Surcharge de palette pour la banque Couleurs (0). */
+  colorPalette?: readonly ThemeColor[];
+  /** Surcharge des patterns de mouvement pour la banque Effets (1). */
+  effectPatterns?: readonly { pattern: EffectPattern; label: string }[];
+  /** Surcharge des recettes matrice pour la banque Matrice (2). */
+  matrixRecipes?: readonly MatrixRecipe[];
+  /** Surcharge des paramètres Mix pour la banque Mix (3). */
+  mixParams?: {
+    radii?: readonly number[];
+    speeds?: readonly number[];
+    variants?: readonly number[];
+  };
+  /** Vitesse par défaut (BPM) pour ce pack. */
+  defaultBpm?: number;
+}
+
+/** Packs thématiques prédéfinis — style "Auto Scripts" SoundSwitch. */
+export const THEME_PACKS: readonly ThemePack[] = [
+  {
+    id: 'default',
+    label: 'Défaut',
+    hint: 'Paramètres équilibrés — convient à tous styles',
+    accent: 'text-gray-400',
+    defaultBpm: 120,
+  },
+  {
+    id: 'edm',
+    label: 'EDM / Festival',
+    hint: 'Énergie max : spirales, drops, strobe, couleurs saturées',
+    accent: 'text-pink-400',
+    colorPalette: [
+      { label: 'Néon rose', hex: '#ff1493' },
+      { label: 'Cyan électrique', hex: '#00ffff' },
+      { label: 'Violet UV', hex: '#8000ff' },
+      { label: 'Vert néon', hex: '#39ff14' },
+      { label: 'Orange vif', hex: '#ff8000' },
+      { label: 'Blanc strobe', hex: '#ffffff' },
+    ],
+    effectPatterns: [
+      { pattern: 'spiral', label: 'Spirale' },
+      { pattern: 'drop', label: 'Drop' },
+      { pattern: 'circle', label: 'Cercle' },
+      { pattern: 'zigzag', label: 'Zigzag' },
+      { pattern: 'heartbeat', label: 'Battement' },
+      { pattern: 'bounce', label: 'Rebond' },
+    ],
+    defaultBpm: 128,
+  },
+  {
+    id: 'hiphop',
+    label: 'Hip-Hop / Trap',
+    hint: 'Groove : balayages lents, statique, pan seul, ambre/or',
+    accent: 'text-amber-400',
+    colorPalette: [
+      { label: 'Or', hex: '#ffc000' },
+      { label: 'Ambre', hex: '#ffbf00' },
+      { label: 'Rouge profond', hex: '#8b0036' },
+      { label: 'Blanc chaud', hex: '#fff5e1' },
+      { label: 'Orange', hex: '#ff8000' },
+      { label: 'Bordeaux', hex: '#8b0036' },
+    ],
+    effectPatterns: [
+      { pattern: 'sweep', label: 'Balayage' },
+      { pattern: 'panOnly', label: 'Pan seul' },
+      { pattern: 'static', label: 'Dérive' },
+      { pattern: 'wave', label: 'Vague' },
+      { pattern: 'tiltOnly', label: 'Tilt seul' },
+    ],
+    defaultBpm: 90,
+  },
+  {
+    id: 'worship',
+    label: 'Worship / Ambiance',
+    hint: 'Douceur : vagues lentes, pastels, respiration, pas de strobe',
+    accent: 'text-blue-400',
+    colorPalette: [
+      { label: 'Bleu ciel', hex: '#00bfff' },
+      { label: 'Lavande', hex: '#b57edc' },
+      { label: 'Rose pastel', hex: '#ffcba4' },
+      { label: 'Menthe', hex: '#3eb489' },
+      { label: 'Blanc perle', hex: '#fff5e1' },
+      { label: 'Pêche', hex: '#ffcba4' },
+    ],
+    effectPatterns: [
+      { pattern: 'wave', label: 'Vague' },
+      { pattern: 'sweep', label: 'Balayage' },
+      { pattern: 'circle', label: 'Cercle' },
+      { pattern: 'static', label: 'Dérive' },
+    ],
+    defaultBpm: 72,
+  },
+  {
+    id: 'rock',
+    label: 'Rock / Metal',
+    hint: 'Aggressif : zigzag, rebond, battement, rouge/noir',
+    accent: 'text-red-400',
+    colorPalette: [
+      { label: 'Rouge sang', hex: '#ff0000' },
+      { label: 'Noir', hex: '#000000' },
+      { label: 'Blanc strobe', hex: '#ffffff' },
+      { label: 'Orange feu', hex: '#ff4500' },
+      { label: 'Jaune', hex: '#ffff00' },
+    ],
+    effectPatterns: [
+      { pattern: 'zigzag', label: 'Zigzag' },
+      { pattern: 'bounce', label: 'Rebond' },
+      { pattern: 'heartbeat', label: 'Battement' },
+      { pattern: 'diamond', label: 'Losange' },
+      { pattern: 'drop', label: 'Drop' },
+    ],
+    defaultBpm: 140,
+  },
+  {
+    id: 'disco',
+    label: 'Disco / Funk',
+    hint: 'Festif : cercles, losanges, arc-en-ciel, doré/argent',
+    accent: 'text-yellow-400',
+    colorPalette: [
+      { label: 'Or', hex: '#ffc000' },
+      { label: 'Argent', hex: '#c0c0c0' },
+      { label: 'Rose disco', hex: '#ff4080' },
+      { label: 'Turquoise', hex: '#00ffc8' },
+      { label: 'Violet', hex: '#8000ff' },
+      { label: 'Blanc', hex: '#ffffff' },
+    ],
+    effectPatterns: [
+      { pattern: 'circle', label: 'Cercle' },
+      { pattern: 'diamond', label: 'Losange' },
+      { pattern: 'spiral', label: 'Spirale' },
+      { pattern: 'wave', label: 'Vague' },
+    ],
+    defaultBpm: 115,
+  },
+];
+
+/** Identifiants de packs valides (pour validation UI). */
+export const THEME_PACK_IDS: readonly string[] = THEME_PACKS.map((p) => p.id);
+
 /** Durée d'un loop par défaut (bars) — 8 bars = 32 beats. */
 const DEFAULT_BARS = 8;
 
@@ -849,9 +997,10 @@ function padToBank(target: AutoloopTimeline[], factory: () => AutoloopTimeline):
 
 // ─── Banque 0 · Couleurs ────────────────────────────────────────────────────
 
-function buildColorBank(fixtures: AutoloopFixture[], category: FixtureCategory): AutoloopTimeline[] {
+function buildColorBank(fixtures: AutoloopFixture[], category: FixtureCategory, pack?: ThemePack): AutoloopTimeline[] {
   const out: AutoloopTimeline[] = [];
-  THEME_COLORS.forEach((color, i) => {
+  const palette = pack?.colorPalette ?? THEME_COLORS;
+  palette.forEach((color, i) => {
     const kb = new KeyBuilder();
     const rgb = hexToRgb(color.hex);
     for (const fx of fixtures) {
@@ -865,16 +1014,19 @@ function buildColorBank(fixtures: AutoloopFixture[], category: FixtureCategory):
       ),
     );
   });
-  return out; // exactement 32
+  return out; // exactement 32 (palette = 32 couleurs)
 }
 
 // ─── Banque 1 · Effets ──────────────────────────────────────────────────────
 
-function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory): AutoloopTimeline[] {
+function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory, pack?: ThemePack): AutoloopTimeline[] {
   const out: AutoloopTimeline[] = [];
   const has = (logical: string) => fixtures.some((fx) => fx.channelMap[logical] !== undefined);
   const hasAxis = fixtures.some((fx) => axesOf(fx, 'pan').length > 0 || axesOf(fx, 'tilt').length > 0);
   const length = DEFAULT_BEATS;
+  const patterns = pack?.effectPatterns ?? MOVE_PATTERNS;
+  const radii = [96, 74, 112];
+  const cycles = [4, 8, 2];
 
   const push = (label: string, swatch: string | undefined, build: (kb: KeyBuilder) => void) => {
     if (out.length >= PER_BANK) return;
@@ -888,9 +1040,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory)
 
   // 1. Mouvements (patterns effect-engine) — 21 slots.
   if (hasAxis) {
-    const radii = [96, 74, 112];
-    const cycles = [4, 8, 2];
-    MOVE_PATTERNS.forEach((mv, i) => {
+    patterns.forEach((mv, i) => {
       push(loopMovementLabel(mv.pattern, mv.label), undefined, (kb) => {
         for (const fx of fixtures) {
           putMovement(kb, fx, mv.pattern, length, radii[i % radii.length], cycles[i % cycles.length]);
@@ -967,6 +1117,9 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory)
   }
 
   // 4. Complément : on garantit 32 slots avec des variantes (aucun bouton vide).
+  const colors = pack?.colorPalette ?? THEME_COLORS;
+  // patterns already declared at function top
+
   let variant = 0;
   while (out.length < PER_BANK) {
     const v = variant++;
@@ -975,10 +1128,10 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory)
     let swatch: string | undefined;
 
     if (hasAxis) {
-      const mv = MOVE_PATTERNS[v % MOVE_PATTERNS.length];
+      const mv = patterns[v % patterns.length];
       const radius = 60 + ((v * 17) % 61); // 60..120
       const cycles = [4, 6, 8, 2, 10][v % 5];
-      const color = THEME_COLORS[v % THEME_COLORS.length];
+      const color = colors[v % colors.length];
       label = loopWord('tmplMoveRadiusColor', `${mv.label} ${radius} · ${color.label}`)
         .replace('{move}', loopMovementLabel(mv.pattern, mv.label))
         .replace('{radius}', String(radius))
@@ -994,7 +1147,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory)
     } else {
       // Aucun axe : on varie la respiration + une couleur (slot toujours utile).
       const period = 2 + (v % 6);
-      const color = THEME_COLORS[v % THEME_COLORS.length];
+      const color = colors[v % colors.length];
       label = loopWord('tmplBreathPeriod', `Respiration ${period}b · ${color.label}`)
         .replace('{period}', String(period))
         .replace('{color}', loopColorLabel(color.hex, color.label));
@@ -1008,7 +1161,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory)
 
     if (kb.keys.length === 0) {
       // Rien d'exploitable : couleur pleine (garantie d'un slot non vide).
-      const color = THEME_COLORS[v % THEME_COLORS.length];
+      const color = colors[v % colors.length];
       label = loopColorLabel(color.hex, color.label);
       swatch = color.hex;
       for (const fx of fixtures) {
@@ -1031,12 +1184,13 @@ function gridOf(count: number): { cols: number; rows: number } {
   return { cols, rows: Math.max(1, Math.ceil(count / cols)) };
 }
 
-function buildMatrixBank(fixtures: AutoloopFixture[], category: FixtureCategory): AutoloopTimeline[] {
+function buildMatrixBank(fixtures: AutoloopFixture[], category: FixtureCategory, pack?: ThemePack): AutoloopTimeline[] {
   const out: AutoloopTimeline[] = [];
   const { cols, rows } = gridOf(fixtures.length);
   const length = DEFAULT_BEATS;
+  const recipes = pack?.matrixRecipes ?? MATRIX_RECIPES;
 
-  MATRIX_RECIPES.forEach((recipe, i) => {
+  recipes.forEach((recipe, i) => {
     const kb = new KeyBuilder();
     const startRgb = hexToRgb(recipe.start);
     const endRgb = hexToRgb(recipe.end);
@@ -1083,21 +1237,27 @@ function buildMatrixBank(fixtures: AutoloopFixture[], category: FixtureCategory)
 
 // ─── Banque 3 · Mix ─────────────────────────────────────────────────────────
 
-function buildMixBank(fixtures: AutoloopFixture[], category: FixtureCategory): AutoloopTimeline[] {
+function buildMixBank(fixtures: AutoloopFixture[], category: FixtureCategory, pack?: ThemePack): AutoloopTimeline[] {
   const out: AutoloopTimeline[] = [];
   const length = DEFAULT_BEATS;
+  const colors = pack?.colorPalette ?? THEME_COLORS;
+  const patterns = pack?.effectPatterns ?? MOVE_PATTERNS;
+  const mixParams = pack?.mixParams;
+  const radii = mixParams?.radii ?? [96, 76, 112];
+  const speeds = mixParams?.speeds ?? [4, 8, 6, 2];
+  const variants = mixParams?.variants ?? [0, 1, 2, 3, 4, 5, 6, 7];
 
   for (let i = 0; i < PER_BANK; i++) {
-    const color = THEME_COLORS[i % THEME_COLORS.length];
-    const mv = MOVE_PATTERNS[i % MOVE_PATTERNS.length];
-    const variant = Math.floor(i / THEME_COLORS.length) % 8;
+    const color = colors[i % colors.length];
+    const mv = patterns[i % patterns.length];
+    const variant = variants[i % variants.length];
     const rgb = hexToRgb(color.hex);
 
     const kb = new KeyBuilder();
     for (const fx of fixtures) {
       putBase(kb, fx, { shutter: variant !== 6 });
       putColor(kb, fx, color.hex, rgb);
-      putMovement(kb, fx, mv.pattern, length, [96, 76, 112][i % 3], [4, 8, 6, 2][i % 4]);
+      putMovement(kb, fx, mv.pattern, length, radii[i % radii.length], speeds[i % speeds.length]);
       if (variant === 4) putStrobe(kb, fx, length, 1);
       if (variant === 5) putDimmerPulse(kb, fx, length, 4);
       if (variant === 6) putStrobe(kb, fx, length, 0.5);
@@ -1135,15 +1295,19 @@ function buildMixBank(fixtures: AutoloopFixture[], category: FixtureCategory): A
  *
  * Tous les 128 slots sont remplis dès qu'une fixture est patchée (variantes de
  * secours si une banque n'a pas assez de recettes applicables).
+ *
+ * @param packId — Identifiant du pack thématique (ex: 'edm', 'hiphop', 'worship').
+ *                 'default' ou undefined = paramètres par défaut.
  */
-export function buildThemedBanks(fixtures: AutoloopFixture[]): BankManager {
+export function buildThemedBanks(fixtures: AutoloopFixture[], packId?: string): BankManager {
   const banks = new BankManager();
   if (fixtures.length === 0) return banks;
   const category = dominantCategory(fixtures);
+  const pack = THEME_PACKS.find((p) => p.id === packId) ?? THEME_PACKS[0];
 
   const builders = [buildColorBank, buildEffectBank, buildMatrixBank, buildMixBank];
   for (let bank = 0; bank < BANKS; bank++) {
-    const loops = builders[bank](fixtures, category);
+    const loops = builders[bank](fixtures, category, pack);
     padToBank(loops, () =>
       makeLoop(
         { id: `theme-${BANK_THEMES[bank].id}-fallback`, label: loopWord('tmplNoChannel', 'Aucun canal'), theme: BANK_THEMES[bank].id, bars: DEFAULT_BARS, category },
