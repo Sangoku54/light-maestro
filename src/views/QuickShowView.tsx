@@ -32,6 +32,8 @@ import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-impo
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
+import { quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
+import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
@@ -2540,11 +2542,27 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         }
         // Batch-compute DMX cues for VC playback (all track types: fixture, color, strobe, dimmer, efx)
         const currentCues = genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, useShowStore.getState().scenes as any);
+        
         const store = useShowStore.getState();
         const pf = store.patchedFixtures;
         const uni = store.universes;
         const fDefs = fixtureDefsRef.current;
         const tierMultipliers = { primary: qs.tierConfig?.primary || 100, secondary: qs.tierConfig?.secondary || 70, tertiary: qs.tierConfig?.tertiary || 40 };
+        
+        // Generate autoloop timelines from cues (new optimized path)
+        let autoloopTimelines: Map<string, AutoloopTimeline> = new Map();
+        try {
+          const patchedFixtures = store.patchedFixtures;
+          const fixtureDefs = fixtureDefsRef.current;
+          const universes = store.universes.map(u => ({ id: u.id }));
+          autoloopTimelines = await quickShowToAutoloopTimelines(
+            { sections, bpm: effectiveBpm, beatDivision: qs.beatDivision || 4, cfg: qs, manualCues, regenSeed: key, analysis: resolvedAnalysis, scenes: useShowStore.getState().scenes as any },
+            patchedFixtures, fixtureDefs, universes, 16
+          );
+        } catch (e) {
+          console.warn('Autoloop timeline generation failed, falling back to DMX cues only:', e);
+        }
+        
         const dmxCuesArray: DmxCue[] = buildPresetDmxCues(
           currentCues, pf, uni, fDefs, tierMultipliers,
           fixtureTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
@@ -2562,6 +2580,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           audioFileBase64: audioDataUrl || '',
           audioFileName,
           dmxCues: dmxCuesArray,
+          autoloopTimelines: Array.from(autoloopTimelines.entries()).map(([cat, tl]) => ({ category: cat, timeline: tl })),
           quickShow: { ...qs, regenSeed: key },
           trackAnalysis: resolvedAnalysis,
           sections,
@@ -2589,6 +2608,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         const data: any = {
           analysis: resolvedAnalysis,
           dmxCues: dmxCuesArray,
+          autoloopTimelines: Array.from(autoloopTimelines.entries()).map(([cat, tl]) => ({ category: cat, timeline: tl })),
           sections,
           quickShow: { ...qs, regenSeed: key },
           manualCues,
@@ -2603,7 +2623,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           effects: [...store.effects],
           fixtureGroups: [...store.fixtureGroups],
           patchedFixtures: [...store.patchedFixtures],
-        disabledFixtures: [...disabledFixtures],
+          disabledFixtures: [...disabledFixtures],
           musicians: normalizeRoster(qsMusicians),
           stageScene: qsStageScene,
           view3D: qsView3D,

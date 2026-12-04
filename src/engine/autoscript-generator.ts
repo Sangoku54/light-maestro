@@ -846,16 +846,21 @@ function emitPositionKeys(
   return keys;
 }
 
-/** Calcule pan/tilt à une phase donnée (sans incrément de beat). */
+/** Calcule pan/tilt à une phase donnée (sans incrément de beat).
+ * Utilise le VRAI pattern (computePan/computeTilt) pour que la plage mesurée
+ * soit exacte pour TOUS les patterns (circle, figure8, sweep, wave, zigzag…),
+ * pas seulement une approximation cos/sin. */
 function computePanTiltAtPhase(cue: PositionCue, phase: number, spread: number): [number, number] {
-  // Reproduit la logique de computePan/computeTilt mais à phase arbitraire.
-  const omega = cue.speed;
-  const p = Math.cos(phase + spread) * cue.radius;
-  const t = Math.sin(phase * 2 + spread) * cue.radius; // figure8 par défaut, ajustable
-  // Pour circle : pan = cos, tilt = sin (déphasage π/2 implicite dans le moteur 1)
-  // Ici on simplifie : le pattern exact est géré par computePan/computeTilt au beat.
-  // On utilise une approximation continue pour la mesure de plage.
-  return [128 + p, 128 + t];
+  // On évalue computePan/computeTilt au "beat" correspondant à la phase.
+  // La phase est en radians : phase = speed * beat + spread.
+  // Donc beat = phase / speed (speed > 0 garanti par l'appelant).
+  const speed = Math.max(0.01, cue.speed);
+  const beat = phase / speed;
+  // computePan/computeTilt incluent déjà le spread via cue.phase
+  const cueWithPhase = { ...cue, phase: spread };
+  const pan = computePan(cueWithPhase, beat);
+  const tilt = computeTilt(cueWithPhase, beat);
+  return [pan, tilt];
 }
 
 // ---------------------------------------------------------------------------
