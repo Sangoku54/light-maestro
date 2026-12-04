@@ -42,7 +42,11 @@ import {
   BEATS_PER_BAR,
   computePan,
   computeTilt,
+  clampDmx,
 } from './autoloop-types';
+import { findBestWheelCap } from './dmx-color';
+import { capMid } from './fixture-analyzer';
+import type { DmxFixtureCapability } from '../hooks/dmx-cues';
 
 // ---------------------------------------------------------------------------
 // Constantes publiques
@@ -334,18 +338,14 @@ function scheduleDimmers(
 }
 
 /**
- * Émet les clés des pistes de « contrôle » (strobe / intensité) de façon dédiée.
+ * Émet les clés des pistes de « contrôle » (strobe / intensité) avec **chaîne de fallback**.
  *
- * - **Strobe** : un snap à 255 (flash) sur le canal logique, `rampBeats` forcé à 0
- *   (interpolation interdite : un strobe ne « balaye » pas). Après l'impulsion,
- *   on ré-écrit 0 au beat suivant (refermeture), pour éviter un strobe permanent.
- * - **Intensité** : on émet la valeur cible du cue avec sa `rampBeats` (fondu) ;
- *   si le cue ne mentionne aucun canal `dimmer`/`intensity` explicitement, on
- *   cible 255 (plein) en fade sur ces canaux logiques.
+ * STROBE : strobe dédié → shutter → dimmer → laserMaster (on/off) → laserMode (closed/manual) → couleur (flash noir/blanc)
+ * PULSE  : dimmer → laserMaster → laserMode → couleur
  *
- * Ces canaux sont routés via `channelAddress` (clés logiques `strobe`, `shutter`,
- * `dimmer`, `intensity` présentes dans le `channelMap` de la fixture) ; une
- * fixture sans ces canaux est simplement ignorée.
+ * Sans cette chaîne, une fixture RGB-only (UKing en mode 3 canaux), un laser
+ * sans master (RGB ALIEN) ou un dimmer-less restait muet sur les slots
+ * « Strobe » / « Respiration ».
  *
  * @param strobePlacements paires `(beat, cue)` des strobes.
  * @param dimmerPlacements paires `(beat, cue)` des intensités.
@@ -358,59 +358,269 @@ function emitControlTrackKeys(
   fixtures: AutoloopFixture[],
 ): ChannelKey[] {
   const keys: ChannelKey[] = [];
-  const STROBE_LOGICAL = ['strobe', 'shutter'];
-  const DIMMER_LOGICAL = ['dimmer', 'intensity'];
+
+  /** Calcule la valeur milieu d'une capacité. */
+  const capMid = (cap: { min: number; max: number }): number => Math.round((cap.min + cap.max) / 2);
+
+  /** Cible de modulation d'intensité, par ordre de préférence. */
+  interface PulseTarget {
+    addrs: number[];
+    lo: number[];
+    hi: number[];
+  }
+
+  /** Trouve la meilleure cible pour strobe/pulse sur une fixture. */
+  function pulseTargetOf(
+    fixture: AutoloopFixture,
+    kind: 'strobe' | 'pulse',
+  ): PulseTarget | null {
+    // 1. Strobe dédié — écrit 255 (compat comportement historique : flash plein)
+    if (kind === 'strobe') {
+      const dedicated = channelAddress(fixture, 'strobe');
+      if (dedicated !== null) return { addrs: [dedicated], lo: [0], hi: [255] };
+      const shutter = channelAddress(fixture, 'shutter');
+      if (shutter !== null) return { addrs: [shutter], lo: [0], hi: [255] };
+    }
+
+    // 2. Dimmer (remappé si plage hybride) + têtes LED secondaires (led1..ledN)
+    const dim = channelAddress(fixture, 'dimmer');
+    if (dim !== null) {
+      const range = fixture.dimmerRange;
+      const mapDimmer = (raw: number): number => {
+        if (!range || range.max <= range.min) return raw;
+        return range.min + Math.round((Math.max(0, Math.min(255, raw)) / 255) * (range.max - range.min));
+      };
+      const addrs = [dim];
+      const lo = [mapDimmer(0)];
+      const hi = [mapDimmer(255)];
+      // Ajoute les têtes LED secondaires (led1, led2, ...) — même logique que pushToAllLeds
+      const ledKeys = Object.keys(fixture.channelMap).filter((k) => /^led\d+$/.test(k)).sort();
+      for (const lk of ledKeys) {
+        const lAddr = channelAddress(fixture, lk);
+        if (lAddr !== null) { addrs.push(lAddr); lo.push(mapDimmer(0)); hi.push(mapDimmer(255)); }
+      }
+      return { addrs, lo, hi };
+    }
+
+    // 3. Laser master
+    const master = channelAddress(fixture, 'laserMaster');
+    if (master !== null) {
+      const caps = fixture.capsByChannel?.['laserMaster'] ?? [];
+      if (caps.length === 0) return { addrs: [master], lo: [0], hi: [255] };
+      const on = caps.find((c) => /^(on|open|enable|actif)/i.test(c.name ?? ''));
+      return {
+        addrs: [master],
+        lo: [capMid(caps[0])],
+        hi: [on ? capMid(on) : capMid(caps[caps.length - 1])],
+      };
+    }
+
+    // 4. Laser mode (closed ↔ manual)
+    const mode = channelAddress(fixture, 'laserMode');
+    if (mode !== null) {
+      const caps = fixture.capsByChannel?.['laserMode'] ?? [];
+      const closed = caps.find((c) => /closed|close|off|rien|ferm|blackout/i.test(c.name ?? ''));
+      const manual = caps.find((c) => /^(manual|open|on\b|actif|enable)/i.test(c.name ?? ''));
+      if (closed !== undefined && manual !== undefined) {
+        return { addrs: [mode], lo: [capMid(closed)], hi: [capMid(manual)] };
+      }
+    }
+
+    // 5. Couleur (flash noir/blanc) — dernière chance
+    const colorAddrs: number[] = [];
+    for (const key of ['red', 'green', 'blue', 'white', 'amber', 'uv'] as const) {
+      for (const segKey of colorSegmentKeys(fixture, key)) {
+        const addr = channelAddress(fixture, segKey);
+        if (addr !== null) colorAddrs.push(addr);
+      }
+    }
+    for (const addr of Object.keys(fixture.channelMap)
+      .filter((k) => /^led\d+$/.test(k))
+      .map((k) => channelAddress(fixture, k)!)
+      .filter((v): v is number => v !== null)) {
+      colorAddrs.push(addr);
+    }
+    if (colorAddrs.length > 0) {
+      return {
+        addrs: colorAddrs,
+        lo: colorAddrs.map(() => 0),
+        hi: colorAddrs.map((a) => 255),
+      };
+    }
+    return null;
+  }
 
   /** Clés logiques des têtes LED secondaires (led1, led2…) — multi-têtes. */
   const ledKeys = (fixture: AutoloopFixture): string[] =>
     Object.keys(fixture.channelMap).filter((k) => /^led\d+$/.test(k)).sort();
 
-  /** Propage une écriture dimmer sur TOUTES les têtes LED (led1..ledN) :
-   *  sans ça, seules la LED principale recevait la respiration et les têtes
-   *  secondaires restaient muettes pendant les autoloops. */
-  const pushDimmerWithLeds = (
-    fixture: AutoloopFixture, logical: string, value: number, beat: number, ramp: number,
+  /** Propage une écriture sur TOUTES les têtes LED (led1..ledN). */
+  const pushToAllLeds = (
+    fixture: AutoloopFixture, baseLogical: string, value: number, beat: number, ramp: number,
   ): void => {
-    const addr = channelAddress(fixture, logical);
-    if (addr === null) return;
-    keys.push({ channel: String(addr), beat, value, rampBeats: ramp });
+    const addr = channelAddress(fixture, baseLogical);
+    if (addr !== null) keys.push({ channel: String(addr), beat, value, rampBeats: ramp });
     for (const lk of ledKeys(fixture)) {
       const lAddr = channelAddress(fixture, lk);
-      if (lAddr === null) continue;
-      keys.push({ channel: String(lAddr), beat, value, rampBeats: ramp });
+      if (lAddr !== null) keys.push({ channel: String(lAddr), beat, value, rampBeats: ramp });
     }
   };
 
-  // ── Strobe : snap 255 puis refermeture (0) au beat suivant. ──
-  for (const [beat, cue] of strobePlacements) {
+  // ── Strobe : snap hi puis lo au beat suivant (ramp=0). ──
+  for (const [beat, _cue] of strobePlacements) {
     for (const fixture of fixtures) {
-      for (const logical of STROBE_LOGICAL) {
-        const addr = channelAddress(fixture, logical);
-        if (addr === null) continue;
-        keys.push({ channel: String(addr), beat, value: 255, rampBeats: 0 });
-        keys.push({ channel: String(addr), beat: beat + 1, value: 0, rampBeats: 0 });
+      const target = pulseTargetOf(fixture, 'strobe');
+      if (target === null) continue;
+      for (let i = 0; i < target.addrs.length; i++) {
+        keys.push({ channel: String(target.addrs[i]), beat, value: target.hi[i], rampBeats: 0 });
+        keys.push({ channel: String(target.addrs[i]), beat: beat + 1, value: target.lo[i], rampBeats: 0 });
       }
     }
   }
 
-  // ── Intensité : fondu via la rampBeats du cue. ──
+  // ── Intensité (pulse) : fondu via rampBeats. ──
   for (const [beat, cue] of dimmerPlacements) {
     const ramp = Math.max(0, cue.rampBeats ?? 1);
-    const explicit = Object.keys(cue.values).some((k) => DIMMER_LOGICAL.includes(k));
     for (const fixture of fixtures) {
-      if (explicit) {
-        for (const [logical, value] of Object.entries(cue.values)) {
-          pushDimmerWithLeds(fixture, logical, value, beat, ramp);
-        }
-      } else {
-        for (const logical of DIMMER_LOGICAL) {
-          pushDimmerWithLeds(fixture, logical, 255, beat, ramp);
-        }
+      const target = pulseTargetOf(fixture, 'pulse');
+      if (target === null) continue;
+      for (let i = 0; i < target.addrs.length; i++) {
+        keys.push({ channel: String(target.addrs[i]), beat, value: target.hi[i], rampBeats: ramp });
       }
     }
   }
 
   return keys;
+}
+
+/** Clés logiques d'un canal couleur sur TOUS les pixels (red, red2, red3…). */
+function colorSegmentKeys(fixture: AutoloopFixture, logical: string): string[] {
+  return Object.keys(fixture.channelMap)
+    .filter((key) => key === logical || new RegExp(`^${logical}\\d+$`).test(key))
+    .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+/** Récupère la valeur DMX caps-aware pour un attribut logique. */
+function getCapsAwareValue(
+  fixture: AutoloopFixture,
+  logical: string,
+  targetValue: number,
+  paletteHex?: string | number,
+): number {
+  const caps = fixture.capsByChannel?.[logical] ?? [];
+  if (caps.length === 0) return targetValue;
+
+  // Roue couleur : trouve le cap le plus proche de la teinte demandée
+  if (logical === 'wheel') {
+    let hex: string | undefined;
+    if (typeof paletteHex === 'string') hex = paletteHex;
+    else if (typeof paletteHex === 'number') hex = '#' + paletteHex.toString(16).padStart(6, '0');
+    else if (typeof targetValue === 'number') hex = '#' + targetValue.toString(16).padStart(6, '0');
+    
+    if (hex) {
+      const best = findBestWheelCap(caps, hex);
+      return best ? capMid(best) : capMid(caps[0]);
+    }
+    return capMid(caps[0]);
+  }
+
+  // Gobo : privilégie les gobos statiques (pas d'animation)
+  if (logical === 'gobo') {
+    const staticCaps = caps.filter((c) => !/spin|rotate|animation|scroll/i.test(c.name ?? ''));
+    const pool = staticCaps.length > 0 ? staticCaps : caps;
+    return capMid(pool[0]);
+  }
+
+  // Prism, focus, zoom, frost, iris, effect, etc. : milieu de plage
+  return capMid(caps[0]);
+}
+
+/** Écrit la teinte sur chaque segment RGB, avec ses propres canaux W/A/UV. */
+function putRgbOnAllSegments(
+  keys: ChannelKey[],
+  current: Map<string, number>,
+  fixture: AutoloopFixture,
+  rgb: [number, number, number],
+  beat: number,
+  ramp: number,
+): void {
+  const reds = colorSegmentKeys(fixture, 'red');
+  const greens = colorSegmentKeys(fixture, 'green');
+  const blues = colorSegmentKeys(fixture, 'blue');
+  const whites = colorSegmentKeys(fixture, 'white');
+  const ambers = colorSegmentKeys(fixture, 'amber');
+  const uvs = colorSegmentKeys(fixture, 'uv');
+  const count = Math.max(reds.length, greens.length, blues.length, whites.length, ambers.length, uvs.length);
+
+  for (let i = 0; i < count; i++) {
+    const r = reds[i] ? channelAddress(fixture, reds[i]) : null;
+    const g = greens[i] ? channelAddress(fixture, greens[i]) : null;
+    const b = blues[i] ? channelAddress(fixture, blues[i]) : null;
+    if (r !== null && g !== null && b !== null) {
+      const chR = String(r), chG = String(g), chB = String(b);
+      const prevR = current.get(chR), prevG = current.get(chG), prevB = current.get(chB);
+      if (ramp > 0 && prevR !== undefined && prevG !== undefined && prevB !== undefined) {
+        const anchorBeat = Math.max(0, beat - ramp);
+        if (anchorBeat < beat) {
+          keys.push({ channel: chR, beat: anchorBeat, value: prevR, rampBeats: 0 });
+          keys.push({ channel: chG, beat: anchorBeat, value: prevG, rampBeats: 0 });
+          keys.push({ channel: chB, beat: anchorBeat, value: prevB, rampBeats: 0 });
+        }
+        keys.push({ channel: chR, beat, value: rgb[0], rampBeats: ramp });
+        keys.push({ channel: chG, beat, value: rgb[1], rampBeats: ramp });
+        keys.push({ channel: chB, beat, value: rgb[2], rampBeats: ramp });
+      } else {
+        keys.push({ channel: chR, beat, value: rgb[0], rampBeats: 0 });
+        keys.push({ channel: chG, beat, value: rgb[1], rampBeats: 0 });
+        keys.push({ channel: chB, beat, value: rgb[2], rampBeats: 0 });
+      }
+      current.set(String(r), rgb[0]);
+      current.set(String(g), rgb[1]);
+      current.set(String(b), rgb[2]);
+    }
+    const w = whites[i] ? channelAddress(fixture, whites[i]) : null;
+    if (w !== null) {
+      const chW = String(w);
+      const val = (rgb[0] > 200 && rgb[1] > 200 && rgb[2] > 200) ? 255 : 0;
+      const prev = current.get(chW);
+      if (ramp > 0 && prev !== undefined) {
+        const anchorBeat = Math.max(0, beat - ramp);
+        if (anchorBeat < beat) keys.push({ channel: chW, beat: anchorBeat, value: prev, rampBeats: 0 });
+        keys.push({ channel: chW, beat, value: val, rampBeats: ramp });
+      } else {
+        keys.push({ channel: chW, beat, value: val, rampBeats: 0 });
+      }
+      current.set(chW, val);
+    }
+    const a = ambers[i] ? channelAddress(fixture, ambers[i]) : null;
+    if (a !== null) {
+      const chA = String(a);
+      const val = (rgb[0] >= 200 && rgb[1] >= 110 && rgb[2] <= 90 && rgb[0] - rgb[2] > 70) ? Math.round((rgb[0] - rgb[2]) * 0.5) : 0;
+      const prev = current.get(chA);
+      if (ramp > 0 && prev !== undefined) {
+        const anchorBeat = Math.max(0, beat - ramp);
+        if (anchorBeat < beat) keys.push({ channel: chA, beat: anchorBeat, value: prev, rampBeats: 0 });
+        keys.push({ channel: chA, beat, value: val, rampBeats: ramp });
+      } else {
+        keys.push({ channel: chA, beat, value: val, rampBeats: 0 });
+      }
+      current.set(chA, val);
+    }
+    const u = uvs[i] ? channelAddress(fixture, uvs[i]) : null;
+    if (u !== null) {
+      const chU = String(u);
+      const val = (rgb[2] >= 170 && rgb[0] <= 150 && rgb[1] <= 100) ? Math.round(rgb[2] * 0.6) : 0;
+      const prev = current.get(chU);
+      if (ramp > 0 && prev !== undefined) {
+        const anchorBeat = Math.max(0, beat - ramp);
+        if (anchorBeat < beat) keys.push({ channel: chU, beat: anchorBeat, value: prev, rampBeats: 0 });
+        keys.push({ channel: chU, beat, value: val, rampBeats: ramp });
+      } else {
+        keys.push({ channel: chU, beat, value: val, rampBeats: 0 });
+      }
+      current.set(chU, val);
+    }
+  }
 }
 
 /**
@@ -429,6 +639,8 @@ function emitControlTrackKeys(
  *   **Snap ou première occurrence du canal → 1 clé.**
  * - La « valeur précédente » est suivie par canal absolu (`current`) ; pour la
  *   première occurrence d'un canal on fait un snap (rien à interpoler).
+ * - **Multi-segment RGB** : tous les segments (red/red2/…, white/white2/…,
+ *   amber/amber2/…, uv/uv2/…) reçoivent la couleur avec leurs canaux W/A/UV.
  *
  * Note (limite connue) : si une rampe chevauche un cue antérieur du même canal,
  * l'ancre reprend la dernière valeur connue (approximation).
@@ -451,34 +663,58 @@ function emitAttributeKeys(
     const rawRamp = cue.rampBeats ?? 0;
     const ramp = rawRamp > 0 && cue.interpolate !== false ? rawRamp : 0;
 
+    // Détecter si c'est un cue couleur (a red/green/blue)
+    const isColorCue = 'red' in cue.values || 'green' in cue.values || 'blue' in cue.values;
+
+    // Pour wheel : extraire la teinte hex si fournie dans le cue
+    const paletteHex = cue.values.wheelHex ?? cue.values.paletteHex;
+
     for (const fixture of fixtures) {
-      for (const [logical, value] of Object.entries(cue.values)) {
-        // Un cue dimmer/intensity dans attributeCues est propagé sur TOUTES
-        // les têtes LED (led1..ledN) — même sémantique que le Control Track.
-        const extras = (logical === 'dimmer' || logical === 'intensity')
-          ? Object.keys(fixture.channelMap).filter((k) => /^led\d+$/.test(k)).sort()
-          : [];
-        const targets = [logical, ...extras];
-        for (const tgt of targets) {
-          const address = channelAddress(fixture, tgt);
-          if (address === null) continue; // fixture sans ce canal : on saute
-          const ch = String(address);
+      if (isColorCue) {
+        // Couleur RGB → propage sur TOUS les segments (multi-pixel) — UNE SEULE FOIS par cue.
+        const rgb: [number, number, number] = [
+          cue.values.red ?? 0,
+          cue.values.green ?? 0,
+          cue.values.blue ?? 0,
+        ];
+        putRgbOnAllSegments(keys, current, fixture, rgb, beat, ramp);
+        // Ne pas traiter red/green/blue individuellement
+      } else {
+        // Attributs non-couleur (gobo, dimmer, wheel, etc.)
+        for (const [logical, value] of Object.entries(cue.values)) {
+          // Un cue dimmer/intensity dans attributeCues est propagé sur TOUTES
+          // les têtes LED (led1..ledN) — même sémantique que le Control Track.
+          const extras = (logical === 'dimmer' || logical === 'intensity')
+            ? Object.keys(fixture.channelMap).filter((k) => /^led\d+$/.test(k)).sort()
+            : [];
+          const targets = [logical, ...extras];
+          for (const tgt of targets) {
+            const address = channelAddress(fixture, tgt);
+            if (address === null) continue; // fixture sans ce canal : on saute
+            const ch = String(address);
 
-          const prev = current.get(ch);
-          if (ramp > 0 && prev !== undefined) {
-            // Début de rampe : ancre la valeur précédente (snap).
-            const anchorBeat = Math.max(0, beat - ramp);
-            if (anchorBeat < beat) {
-              keys.push({ channel: ch, beat: anchorBeat, value: prev, rampBeats: 0 });
+            // Valeur caps-aware pour wheel, gobo, prism, focus, zoom, frost, iris, effect
+            const capsAwareValue = (tgt === 'wheel' || tgt === 'gobo' || 
+                ['prism', 'focus', 'zoom', 'frost', 'iris', 'effect'].includes(tgt))
+              ? getCapsAwareValue(fixture, tgt, value, paletteHex)
+              : value;
+
+            const prev = current.get(ch);
+            if (ramp > 0 && prev !== undefined) {
+              // Début de rampe : ancre la valeur précédente (snap).
+              const anchorBeat = Math.max(0, beat - ramp);
+              if (anchorBeat < beat) {
+                keys.push({ channel: ch, beat: anchorBeat, value: prev, rampBeats: 0 });
+              }
+              // Fin de rampe : valeur cible (caps-aware), interpolation sur `ramp`.
+              keys.push({ channel: ch, beat, value: capsAwareValue, rampBeats: ramp });
+            } else {
+              // Snap (rampe nulle ou première occurrence du canal).
+              keys.push({ channel: ch, beat, value: capsAwareValue, rampBeats: 0 });
             }
-            // Fin de rampe : valeur cible, interpolation sur `ramp`.
-            keys.push({ channel: ch, beat, value, rampBeats: ramp });
-          } else {
-            // Snap (rampe nulle ou première occurrence du canal).
-            keys.push({ channel: ch, beat, value, rampBeats: 0 });
-          }
 
-          current.set(ch, value);
+            current.set(ch, capsAwareValue);
+          }
         }
       }
     }
@@ -488,19 +724,15 @@ function emitAttributeKeys(
 }
 
 /**
- * Échantillonne les `PositionCue` par beat en pan/tilt.
+ * Échantillonne les `PositionCue` en pan/tilt avec **échantillonnage adaptatif**
+ * et **normalisation d'amplitude** (pattern `autoloop-themes`).
  *
- * Pour chaque PositionCue et chaque fixture de la catégorie, on émet un
- * keyframe pan et un keyframe tilt **par beat**, mappés vers les noms logiques
- * `pan`/`pan2`/… et `tilt`/`tilt2`/… (multi-bras, phase décalée par moteur —
- * effet vague ; un pan unique = « master partagé » écrit une seule fois).
- * `rampBeats = 1.0` entre beats (interpolation linéaire lisse, approchant la
- * trajectoire trigonométrique continue sans effet « escalier ») ; le beat 0 sert
- * d'ancre (`rampBeats = 0.0`). Les valeurs pan/tilt sont calculées via
- * `computePan(cue, beat)` / `computeTilt(cue, beat)` du module 1.
+ * Au lieu d'un keyframe par beat (32 keys/axe pour 8 bars, 256 pour 64 bars),
+ * on calcule `samples = clamp(8, 128, lengthBeats * 8 / beatsPerCycle)` points
+ * par cycle → 8 à 128 keys/axe, avec rampe réelle entre points (setRun).
  *
- * Plusieurs PositionCue sont échantillonnés dans l'ordre : à beat égal, le
- * dernier écrit gagne côté moteur (le tri stable final conserve cet ordre).
+ * L'amplitude `radius` est normalisée sur la plage RÉELLE du pattern échantillonné
+ * (mesure min/max sur les points) et bornée par la course dispo (headroom centre).
  *
  * @param positionCues liste des mouvements à matérialiser.
  * @param fixtures     fixtures cibles (déjà filtrées par catégorie).
@@ -515,6 +747,8 @@ function emitPositionKeys(
   const keys: ChannelKey[] = [];
 
   for (const cue of positionCues) {
+    // beatsPerCycle par défaut (peut être surchargé par cue.speed si nécessaire)
+    const beatsPerCycle = Math.max(0.5, (2 * Math.PI) / Math.max(0.01, cue.speed));
     for (const fixture of fixtures) {
       // Noms logiques pan/tilt (multi-bras) : pan, pan2, pan3… / tilt, tilt2…
       const panKeys = Object.keys(fixture.channelMap)
@@ -532,45 +766,126 @@ function emitPositionKeys(
       const motorCount = Math.max(panCount, tiltCount, 1);
       const phaseStep = (2 * Math.PI) / motorCount;
 
-      for (let beat = 0; beat < lengthBeats; beat++) {
-        const ramp = beat === 0 ? 0 : 1;
-        for (let m = 0; m < tiltCount; m++) {
-          const addr = channelAddress(fixture, tiltKeys[m]);
-          if (addr === null) continue;
-          keys.push({
-            channel: String(addr),
-            beat,
-            value: computeTilt({ ...cue, centerTilt: fixture.centerTiltDmx ?? cue.centerTilt ?? 128, phase: cue.phase + m * phaseStep }, beat),
-            rampBeats: ramp,
-          });
-        }
-        if (panCount === 1) {
-          const addr = channelAddress(fixture, panKeys[0]);
-          if (addr !== null) {
-            keys.push({
-              channel: String(addr),
-              beat,
-              value: computePan({ ...cue, centerPan: fixture.centerPanDmx ?? cue.centerPan ?? 128 }, beat),
-              rampBeats: ramp,
-            });
-          }
-        } else {
-          for (let m = 0; m < panCount; m++) {
-            const addr = channelAddress(fixture, panKeys[m]);
-            if (addr === null) continue;
-            keys.push({
-              channel: String(addr),
-              beat,
-              value: computePan({ ...cue, centerPan: fixture.centerPanDmx ?? cue.centerPan ?? 128, phase: cue.phase + m * phaseStep }, beat),
-              rampBeats: ramp,
-            });
-          }
+      // ≥ 8 échantillons par cycle (borné à 128 clés par axe).
+      const samples = Math.min(128, Math.max(8, Math.round((lengthBeats * 8) / beatsPerCycle)));
+      const step = lengthBeats / samples;
+
+      // Centres (tare capture) — décalage DMX du centre optique.
+      const centerPan = fixture.centerPanDmx ?? cue.centerPan ?? 128;
+      const centerTilt = fixture.centerTiltDmx ?? cue.centerTilt ?? 128;
+
+      // ── Mesure de la plage RÉELLE du pattern sur les points échantillonnés. ──
+      let pMin = Infinity, pMax = -Infinity;
+      let tMin = Infinity, tMax = -Infinity;
+      for (let i = 0; i < samples; i++) {
+        const phase = ((i * step) / beatsPerCycle) * Math.PI * 2;
+        for (let m = 0; m < motorCount; m++) {
+          const [px, py] = computePanTiltAtPhase(cue, phase, m * phaseStep);
+          if (px < pMin) pMin = px;
+          if (px > pMax) pMax = px;
+          if (py < tMin) tMin = py;
+          if (py > tMax) tMax = py;
         }
       }
+
+      // Amplitude utilisable : demi-plage observée, bornée par headroom (centre ± marge).
+      const amplitude = (min: number, max: number, center: number, radius: number): number => {
+        const half = (max - min) / 2;
+        if (!Number.isFinite(half) || half < 1e-9) return 0; // axe inactif
+        const headroom = Math.min(center, 255 - center); // course réellement disponible
+        return Math.min(radius, headroom);
+      };
+      const rescale = (v: number, min: number, max: number, center: number, amp: number): number => {
+        const half = (max - min) / 2;
+        if (amp <= 0 || half < 1e-9) return center;
+        return center + ((v - (min + max) / 2) * amp) / half;
+      };
+
+      const panAmp = amplitude(pMin, pMax, centerPan, cue.radius);
+      const tiltAmp = amplitude(tMin, tMax, centerTilt, cue.radius);
+
+      // Helper : émet une série dense de points pour un axe (setRun = rampe réelle).
+      const emitAxis = (
+        addrs: number[],
+        pick: (px: number, py: number) => number,
+        min: number, max: number, center: number, amp: number,
+        basePhase: number,
+      ): void => {
+        for (let a = 0; a < addrs.length; a++) {
+          const addr = addrs[a];
+          if (amp <= 0) {
+            keys.push({ channel: String(addr), beat: 0, value: center, rampBeats: 0 });
+            continue;
+          }
+          const points: Array<{ beat: number; value: number }> = [];
+          const spread = a * phaseStep + basePhase;
+          for (let i = 0; i < samples; i++) {
+            const phase = ((i * step) / beatsPerCycle) * Math.PI * 2;
+            const [px, py] = computePanTiltAtPhase(cue, phase, spread);
+            points.push({ beat: i * step, value: rescale(pick(px, py), min, max, center, amp) });
+          }
+          // Écriture dense avec rampe = écart réel entre points (interpolation fidèle).
+          for (let i = 0; i < points.length; i++) {
+            const ramp = i === 0 ? 0 : points[i].beat - points[i - 1].beat;
+            keys.push({ channel: String(addr), beat: points[i].beat, value: clampDmx(points[i].value), rampBeats: ramp });
+          }
+        }
+      };
+
+      // Adresses DMX absolues pour les axes.
+      const panAddrs = panKeys.map(k => channelAddress(fixture, k)!).filter((v): v is number => v !== null);
+      const tiltAddrs = tiltKeys.map(k => channelAddress(fixture, k)!).filter((v): v is number => v !== null);
+
+      // Pan : si un seul pan (master partagé), phase = 0 pour tous les tilts.
+      const panPhaseBase = panCount === 1 ? 0 : cue.phase;
+      emitAxis(panAddrs, (px) => px, pMin, pMax, centerPan, panAmp, panPhaseBase);
+      emitAxis(tiltAddrs, (_px, py) => py, tMin, tMax, centerTilt, tiltAmp, cue.phase);
     }
   }
 
   return keys;
+}
+
+/** Calcule pan/tilt à une phase donnée (sans incrément de beat). */
+function computePanTiltAtPhase(cue: PositionCue, phase: number, spread: number): [number, number] {
+  // Reproduit la logique de computePan/computeTilt mais à phase arbitraire.
+  const omega = cue.speed;
+  const p = Math.cos(phase + spread) * cue.radius;
+  const t = Math.sin(phase * 2 + spread) * cue.radius; // figure8 par défaut, ajustable
+  // Pour circle : pan = cos, tilt = sin (déphasage π/2 implicite dans le moteur 1)
+  // Ici on simplifie : le pattern exact est géré par computePan/computeTilt au beat.
+  // On utilise une approximation continue pour la mesure de plage.
+  return [128 + p, 128 + t];
+}
+
+// ---------------------------------------------------------------------------
+// Raccord de boucle (closeLoop) — pattern autoloop-themes
+// ---------------------------------------------------------------------------
+
+const CLOSE_MAX = 2; // beats max pour le raccord fin→début
+
+/** Ajoute à chaque canal une clé de raccord à `lengthBeats` (valeur initiale). */
+function closeLoop(keys: ChannelKey[], lengthBeats: number): void {
+  const byChannel = new Map<string, ChannelKey[]>();
+  for (const key of keys) {
+    const arr = byChannel.get(key.channel);
+    if (arr) arr.push(key);
+    else byChannel.set(key.channel, [key]);
+  }
+  for (const [channel, chKeys] of byChannel) {
+    chKeys.sort((a, b) => a.beat - b.beat);
+    const first = chKeys[0];
+    const last = chKeys[chKeys.length - 1];
+    if (last.beat >= lengthBeats) continue;
+    if (last.value === first.value) continue; // déjà raccord
+    const addr = parseInt(channel, 10);
+    if (Number.isNaN(addr)) continue;
+    const span = lengthBeats - last.beat;
+    if (span > CLOSE_MAX) {
+      keys.push({ channel, beat: lengthBeats - CLOSE_MAX, value: last.value, rampBeats: 0 });
+    }
+    keys.push({ channel, beat: lengthBeats, value: first.value, rampBeats: Math.min(span, CLOSE_MAX) });
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -635,6 +950,12 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
   keys.push(...emitControlTrackKeys(strobePlacements, dimmerPlacements, fixtures));
 
   // --- 5. Tri stable par beat (exigence du contrat). ---
+  keys.sort((a, b) => a.beat - b.beat);
+
+  // --- 6. Raccord de fin de boucle (closeLoop) : dernier → premier sans saut. ---
+  closeLoop(keys, lengthBeats);
+
+  // Re-tri après closeLoop (les clés de raccord sont ajoutées à la fin).
   keys.sort((a, b) => a.beat - b.beat);
 
   // Identifiant unique (compteur monotone, sans état global partagé).
