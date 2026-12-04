@@ -1,0 +1,318 @@
+// ─── Pont genCues → generateAutoscript ──────────────────────────────────────
+//
+// Convertit les cues audio-réactives (CueInput de genCues) en AutoscriptInput
+// pour profiter du générateur de timeline optimisé (multi-pixel, strobe dédié,
+// validation univers, section-aware LRU, etc.).
+//
+// Le flux devient :
+//   genCues (audio-reactive) → cuesToAutoscriptInput → generateAutoscript → AutoloopTimeline
+//                                    ↓
+//                         AutoloopPlaybackEngine (rejeu DMX direct)
+
+import {
+  PositionCue,
+  AttributeCue,
+  FixtureCategory,
+  BEATS_PER_BAR,
+} from './autoloop-types';
+import { generateAutoscript, type AutoscriptInput } from './autoscript-generator';
+import { toAutoloopFixtures } from './autoloop-runtime';
+import type { PatchedFixture } from '../stores/showStore';
+import type { DmxFixtureDefinition } from '../hooks/dmx-cues';
+import type { CueInput } from '../hooks/dmx-cues';
+
+/**
+ * Mapping des patterns de mouvement genCues → PositionCue.shape
+ * (effect-engine utilise les mêmes noms que MovementPattern).
+ */
+function mapMovementPattern(pattern: string): 'circle' | 'figure_eight' {
+  const map: Record<string, 'circle' | 'figure_eight'> = {
+    circle: 'circle',
+    figure8: 'figure_eight',
+    sweep: 'circle',       // fallback: cercle simple
+    zigzag: 'circle',
+    bounce: 'circle',
+    wave: 'circle',
+    pulse: 'circle',
+    diamond: 'circle',
+    spiral: 'circle',
+    heartbeat: 'circle',
+    randomWalk: 'figure_eight',
+    panOnly: 'circle',
+    tiltOnly: 'circle',
+    static: 'circle',
+  };
+  return map[pattern] ?? 'circle';
+}
+
+/**
+ * Convertit une intensité textuelle en niveau DMX 0-255.
+ */
+function intensityToDmx(intensity: string): number {
+  const map: Record<string, number> = {
+    'very-high': 255,
+    high: 220,
+    medium: 180,
+    low: 120,
+    'very-low': 60,
+  };
+  return map[intensity] ?? 180;
+}
+
+/**
+ * Construit l'energyCurve (énergie 0-1 par beat) à partir des cues audio.
+ * Utilisée par generateAutoscript pour moduler la cadence de changement de couleur.
+ */
+function buildEnergyCurve(
+  cues: CueInput[],
+  targetBars: number,
+  bpm: number,
+): number[] {
+  const lengthBeats = targetBars * BEATS_PER_BAR;
+  const curve = new Array(lengthBeats).fill(0.5);
+
+  // On échantillonne l'énergie des cues sur la grille de beats
+  for (const cue of cues) {
+    if (typeof cue.energy !== 'number') continue;
+    const beat = Math.floor((cue.time / (60 / bpm)) * BEATS_PER_BAR);
+    if (beat >= 0 && beat < lengthBeats) {
+      curve[beat] = Math.max(curve[beat], cue.energy);
+    }
+  }
+
+  // Lissage léger (moyenne glissante 3 beats)
+  const smoothed = new Array(lengthBeats).fill(0.5);
+  for (let i = 0; i < lengthBeats; i++) {
+    let sum = 0, count = 0;
+    for (let j = Math.max(0, i - 1); j <= Math.min(lengthBeats - 1, i + 1); j++) {
+      sum += curve[j];
+      count++;
+    }
+    smoothed[i] = sum / count;
+  }
+  return smoothed;
+}
+
+/**
+ * Extrait les PositionCue uniques par section depuis les cues genCues.
+ * Une section = un pattern de mouvement cohérent.
+ */
+function extractPositionCues(cues: CueInput[]): PositionCue[] {
+  const seen = new Map<string, PositionCue>();
+
+  for (const cue of cues) {
+    if (!cue.movement || !cue.movementAmplitude) continue;
+
+    // Clé unique par section + pattern
+    const key = `${cue.sectionStart ?? 0}-${cue.movement}`;
+    if (seen.has(key)) continue;
+
+    const shape = mapMovementPattern(cue.movement);
+    const speed = Math.max(0.05, Math.min(2.0, (cue.movementSpeed ?? 1.0) * (Math.PI / 2)));
+    const radius = Math.max(1, Math.min(128, Math.round(cue.movementAmplitude / 2)));
+
+    seen.set(key, {
+      id: `pos-${key}`,
+      shape,
+      speed,
+      phase: 0,
+      radius,
+      centerPan: 128,
+      centerTilt: 128,
+    });
+  }
+
+  return Array.from(seen.values());
+}
+
+/**
+ * Extrait les AttributeCue (couleur) depuis les cues genCues.
+ * Une couleur par section (changement à la frontière de section).
+ */
+function extractColorCues(cues: CueInput[]): AttributeCue[] {
+  const seen = new Map<string, AttributeCue>();
+
+  for (const cue of cues) {
+    if (!cue.color) continue;
+
+    const sectionKey = `${cue.sectionStart ?? 0}-${cue.section}`;
+    if (seen.has(sectionKey)) continue;
+
+    const rgb = hexToRgb(cue.color);
+    seen.set(sectionKey, {
+      id: `color-${sectionKey}`,
+      attribute: 'color',
+      values: { red: rgb[0], green: rgb[1], blue: rgb[2] },
+      rampBeats: 2, // fondu 2 beats au changement de section
+      interpolate: true,
+    });
+  }
+
+  return Array.from(seen.values());
+}
+
+/**
+ * Extrait les dimmerCues (respiration d'intensité) depuis les cues genCues.
+ * Une cue par section avec l'intensité moyenne de la section.
+ */
+function extractDimmerCues(cues: CueInput[]): AttributeCue[] {
+  const sectionIntensity = new Map<string, number[]>();
+
+  for (const cue of cues) {
+    const key = `${cue.sectionStart ?? 0}-${cue.section}`;
+    const arr = sectionIntensity.get(key) ?? [];
+    arr.push(intensityToDmx(cue.intensity));
+    sectionIntensity.set(key, arr);
+  }
+
+  const cues_out: AttributeCue[] = [];
+  let idx = 0;
+  for (const [key, values] of sectionIntensity) {
+    const avg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+    cues_out.push({
+      id: `dimmer-${idx++}`,
+      attribute: 'dimmer',
+      values: { dimmer: avg, intensity: avg },
+      rampBeats: 4, // respiration lente
+      interpolate: true,
+    });
+  }
+  return cues_out;
+}
+
+/**
+ * Extrait les strobeCues depuis les cues genCues.
+ * Une cue par section où strobe=true.
+ */
+function extractStrobeCues(cues: CueInput[]): AttributeCue[] {
+  const seen = new Set<string>();
+  const cues_out: AttributeCue[] = [];
+
+  for (const cue of cues) {
+    if (!cue.strobe) continue;
+    const key = `${cue.sectionStart ?? 0}-${cue.section}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+
+    cues_out.push({
+      id: `strobe-${key}`,
+      attribute: 'strobe',
+      values: { strobe: 255, shutter: 255 },
+      rampBeats: 0, // snap immédiat
+      interpolate: false,
+    });
+  }
+  return cues_out;
+}
+
+/**
+ * Convertit hex → RGB [0-255].
+ */
+function hexToRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.slice(0, 2), 16);
+  const g = parseInt(clean.slice(2, 4), 16);
+  const b = parseInt(clean.slice(4, 6), 16);
+  return [r, g, b];
+}
+
+/**
+ * Point d'entrée principal : convertit les cues genCues en timeline autoscript.
+ *
+ * @param cues — sortie de `genCues` (cues audio-réactives)
+ * @param patchedFixtures — fixtures patchées du store
+ * @param fixtureDefs — définitions de fixtures (Map id → DmxFixtureDefinition)
+ * @param universes — liste des univers DMX
+ * @param targetBars — durée du loop en bars (8, 16, 32, 64, 128)
+ * @param bpm — tempo pour le verrouillage beat
+ * @returns Map<category, AutoloopTimeline> — une timeline par catégorie présente
+ */
+export function cuesToAutoloopTimelines(
+  cues: CueInput[],
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  bpm: number = 120,
+): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
+  // 1. Convertir fixtures patchées → AutoloopFixture (avec channelMap, caps, etc.)
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+
+  // 2. Grouper par catégorie
+  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
+
+  // 3. Construire l'energyCurve globale (une valeur par beat sur tout le loop)
+  const energyCurve = buildEnergyCurve(cues, targetBars, bpm);
+
+  // 4. Extraire les cues communes (mouvements, couleurs, dimmer, strobe)
+  const positionCues = extractPositionCues(cues);
+  const colorCues = extractColorCues(cues);
+  const dimmerCues = extractDimmerCues(cues);
+  const strobeCues = extractStrobeCues(cues);
+
+  // 5. Générer une timeline par catégorie
+  const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
+
+  for (const category of categories) {
+    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
+    if (categoryFixtures.length === 0) continue;
+
+    const timeline = generateAutoscript({
+      targetBars,
+      fixtures: categoryFixtures,
+      category,
+      positionCues,
+      attributeCues: colorCues,
+      dimmerCues,
+      strobeCues,
+      energyCurve,
+      rules: {
+        minColorRepeatBars: 2,
+        colorChangeEveryBars: 4,
+      },
+    });
+
+    result.set(category, timeline);
+  }
+
+  return result;
+}
+
+/**
+ * Version simplifiée pour usage direct dans QuickShowView :
+ * prend les mêmes paramètres que genCues et retourne les timelines prêtes à jouer.
+ */
+export interface QuickShowAutoscriptInput {
+  sections: any[];
+  bpm: number;
+  beatDivision: number;
+  cfg: any;
+  manualCues: any[];
+  regenSeed?: number | string;
+  analysis?: any | null;
+  scenes?: any[];
+}
+
+export async function quickShowToAutoloopTimelines(
+  input: QuickShowAutoscriptInput,
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+): Promise<Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>> {
+  // Import dynamique pour éviter les dépendances circulaires
+  const { genCues } = await import('../views/QuickShowView');
+
+  const cues = genCues(
+    input.sections,
+    input.bpm,
+    input.beatDivision,
+    input.cfg,
+    input.manualCues,
+    input.regenSeed,
+    input.analysis,
+    input.scenes,
+  );
+
+  return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm);
+}
