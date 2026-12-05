@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   cuesToAutoloopTimelines,
+  hasAuthoredTrackOverrides,
   quickShowToAutoloopTimelines,
 } from '../engine/autoscript-bridge';
 import {
@@ -320,5 +321,26 @@ describe('autoscript-bridge — cuesToAutoloopTimelines', () => {
 describe('autoscript-bridge — quickShowToAutoloopTimelines (integration)', () => {
   it('fonction est exportée et typée', () => {
     expect(typeof quickShowToAutoloopTimelines).toBe('function');
+  });
+});
+
+describe('autoscript-bridge — priorité des pistes authored', () => {
+  it('accepte le chemin optimisé quand toutes les pistes sont vides', () => {
+    expect(hasAuthoredTrackOverrides({
+      manualCues: [],
+      fixtureTracks: [{ movementBlocks: [], dimmerBlocks: [] }],
+      colorTracks: [{ entries: [] }],
+    })).toBe(false);
+  });
+
+  it.each([
+    ['manualCues', { manualCues: [{ time: 1 }] }],
+    ['fixtureTracks.movementBlocks', { fixtureTracks: [{ movementBlocks: [{ time: 1 }] }] }],
+    ['fixtureTracks.dimmerBlocks', { fixtureTracks: [{ dimmerBlocks: [{ time: 1 }] }] }],
+    ['colorTracks.entries', { colorTracks: [{ entries: [{ time: 1 }] }] }],
+    ['sceneTracks.entries', { sceneTracks: [{ entries: [{ time: 1 }] }] }],
+    ['blackoutTracks.entries', { blackoutTracks: [{ entries: [{ time: 1 }] }] }],
+  ])('force le fallback legacy avec %s', (_name, source) => {
+    expect(hasAuthoredTrackOverrides(source)).toBe(true);
   });
 });

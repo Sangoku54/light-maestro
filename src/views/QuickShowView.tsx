@@ -32,7 +32,7 @@ import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-impo
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
-import { quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
+import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides, quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
 import { getSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
@@ -1849,6 +1849,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const patchedFixtures = useShowStore(s => s.patchedFixtures);
   const fixtureGroups = useShowStore(s => s.fixtureGroups);
   const universes = useShowStore(s => s.universes);
+  const fixturePositions = useShowStore(s => s.fixturePositions);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [dmxOutputEnabled, setDmxOutputEnabled] = useState(true);
   const [dryRunMode, setDryRunMode] = useState(false);
@@ -2630,7 +2631,11 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           const universes = store.universes.map(u => ({ id: u.id }));
           autoloopTimelines = await quickShowToAutoloopTimelines(
             { sections, bpm: effectiveBpm, beatDivision: qs.beatDivision || 4, cfg: qs, manualCues, regenSeed: key, analysis: resolvedAnalysis, scenes: useShowStore.getState().scenes as any },
-            patchedFixtures, fixtureDefs, universes, 16
+            patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id)),
+            fixtureDefs,
+            universes,
+            16,
+            store.fixturePositions,
           );
         } catch (e) {
           console.warn('Autoloop timeline generation failed, falling back to DMX cues only:', e);
@@ -2772,7 +2777,19 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           efxTracksRef, effectsRef, fixtureGroupsRef,
           chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef,
         );
-        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, fixtureTracks, dmxCues: dmxCuesArray, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
+        const exportAutoloopTimelines = hasAuthoredTrackOverrides({
+          manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+          chaserTracks, showTracks, sceneTracks,
+        }) ? [] : Array.from(cuesToAutoloopTimelines(
+          currentCues,
+          pf.filter((fixture) => !disabledFixtures.has(fixture.id)),
+          fDefs,
+          uni,
+          16,
+          effectiveBpm,
+          store.fixturePositions,
+        ).values()).map((timeline) => ({ category: timeline.category, timeline }));
+        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, fixtureTracks, dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -2794,6 +2811,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     const fixtureTracksData = preset?.data?.fixtureTracks || preset?.fixtureTracks;
     const audioBase64 = preset?.data?.audioDataBase64 || preset?.audioFileBase64;
     const dmxCuesData = preset?.data?.dmxCues || preset?.dmxCues;
+    const autoloopTimelinesData = preset?.data?.autoloopTimelines || (preset as any)?.autoloopTimelines;
     const presetName = preset.name;
     if (!qsData) return;
     useAppStore.getState().setPresetName(presetName);
@@ -2876,6 +2894,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       ...(!audioDataUrl && (existing as any)?.audioRef ? { audioRef: (existing as any).audioRef } : {}),
       audioFileName: analysisData?.fileName || presetName,
       dmxCues: dmxCuesData || [],
+      autoloopTimelines: autoloopTimelinesData || [],
       quickShow: qsData,
       trackAnalysis: analysisData,
       sections: sectionsData || [],
@@ -2888,7 +2907,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       showTracks: showTracksPreset || [],
       sceneTracks: sceneTracksPreset || [],
       manualCues: manualCuesData || [],
-      disabledFixtures: [...disabledFixtures],
+      disabledFixtures: disabledFixturesData ? [...disabledFixturesData] : [],
       musicians: (preset?.data?.musicians || (preset as any)?.musicians) ? normalizeRoster(preset?.data?.musicians || (preset as any)?.musicians) : normalizeRoster(qsMusicians),
       stageScene: (preset?.data?.stageScene || (preset as any)?.stageScene) as StageScene || qsStageScene,
       view3D: view3DData && typeof view3DData === 'object' ? view3DData as View3DState : qsView3D,
@@ -2925,6 +2944,36 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   // Keep refs in sync for save handlers
   cuesRef.current = cues;
   fixtureDefsRef.current = fixtureDefs;
+
+  // Chemin optimisé RÉELLEMENT consommé par la lecture live. Les pistes
+  // authored gardent le moteur historique : la timeline ne connaît pas leurs
+  // priorités. Les fixtures décochées sont exclues dès la génération.
+  const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
+    if (showB || cues.length === 0 || patchedFixtures.length === 0 || fixtureDefs.size === 0) return [];
+    if (hasAuthoredTrackOverrides({
+      manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+      chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
+    })) return [];
+    try {
+      const enabledFixtures = patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id));
+      return Array.from(cuesToAutoloopTimelines(
+        cues,
+        enabledFixtures,
+        fixtureDefs,
+        universes,
+        16,
+        effectiveBpm,
+        fixturePositions,
+      ).values());
+    } catch (error) {
+      console.warn('[autoscript] optimized live generation failed; using legacy playback', error);
+      return [];
+    }
+  }, [
+    cues, showB, patchedFixtures, fixtureDefs, universes, effectiveBpm, fixturePositions,
+    manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+    chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks, disabledFixtures,
+  ]);
 
   /* ─── DMX compute ────────────────────────────────── */
   const dmxComputeStabilizationKey = useMemo(
@@ -2981,7 +3030,6 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   /* ─── DMX Playback ───────────────────────────────── */
   const currentTimeRef = useRef(audioFile.currentTime);
   currentTimeRef.current = audioFile.currentTime; // keep in sync on every render
-  const fixturePositions = useShowStore(s => s.fixturePositions);
   const fixturePositionsRef = useRef(fixturePositions);
   fixturePositionsRef.current = fixturePositions;
   const stageDims = useShowStore(s => s.stageDims);
@@ -3026,6 +3074,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     strobeLimit: qs.strobeLimit || 10,
     frozenRef: frozenRef as React.MutableRefObject<boolean>,
     forceDropRef: forceDropRef as React.MutableRefObject<boolean>,
+    autoloopTimelines,
+    autoloopBpm: effectiveBpm,
     onVirtualDmx: (uni, chVals) => {
       useAppStore.getState().setUniverseData(uni, chVals);
     },

@@ -8,6 +8,7 @@
 import { create } from 'zustand';
 import type { MtcMarker } from '../engine/mtc-markers';
 import type { DmxCue } from '../hooks/dmx-cues';
+import type { AutoloopTimeline, FixtureCategory } from '../engine/autoloop-types';
 import { normalizeFolderName } from '../utils/scene-fixtures';
 import type { MusicianRoster } from '../utils/musicians';
 import type { FixtureSupport } from '../utils/supports';
@@ -228,6 +229,8 @@ export interface SongPreset {
   audioRef?: string; // blob audio externalisé (userData/audio-<hash>.json)
   audioFileName: string;
   dmxCues: DmxCue[];
+  /** Timelines optimisées sérialisées (Map → tableau pour JSON/IPC). */
+  autoloopTimelines?: Array<{ category: FixtureCategory; timeline: AutoloopTimeline }>;
   quickShow: any;
   trackAnalysis: any;
   sections: any[];

@@ -14,7 +14,7 @@
  *   (voir fixture-analyzer.ts NOTE-PROGRAMME).
  */
 
-import { useEffect, useRef } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import type { PatchedFixture, FixtureGroup, FixtureTier } from '../stores/showStore';
 import { useShowStore } from '../stores/showStore';
 import type { DmxFixtureDefinition, DmxFixtureCapability } from './dmx-cues';
@@ -535,6 +535,8 @@ import { manualTargetRef } from '../utils/manualTarget';
 import { computeBlackoutTrackOverrides, type BlackoutTrackRef } from '../utils/blackoutTrack';
 import { hasSceneAim, getSceneAim, computeAimDMX } from '../utils/sceneAim';
 import { deckTopAt, type StageDeck } from '../utils/stage-decks';
+import { AutoloopPlaybackEngine } from '../engine/autoloop-engine';
+import type { AutoloopTimeline } from '../engine/autoloop-types';
 
 /**
  * Canaux pan/tilt d'une fixture (analyse moteur) — sous-ensemble necessaire
@@ -715,8 +717,12 @@ export function useDmxPlayback(options: {
   frozenRef?: React.MutableRefObject<boolean>; // Freeze: hold current DMX frame
   forceDropRef?: React.MutableRefObject<boolean>; // Force next tick to use drop parameters
   arbiterSource?: string; // Output-arbiter source id this engine writes as (default 'quickshow')
+  /** Timelines genCues → generateAutoscript consommées par CE moteur (pas une sortie parallèle). */
+  autoloopTimelines?: AutoloopTimeline[];
+  /** BPM utilisé pour convertir l'horloge audio (secondes) en phase des timelines. */
+  autoloopBpm?: number;
 }): void {
-  const {isPlaying,currentTimeRef,cues,patchedFixtures,fixtureDefs,universes,dmxOutputEnabled,tierMultipliers,strobeLimit=10,colorFadeMs=250,overrideCuesRef,fixtureTracksRef,efxTracksRef,effectsRef,fixtureGroupsRef,colorTracksRef,strobeTracksRef,dimmerTracksRef,blackoutTracksRef,chaserTracksRef,chasersRef,scenesRef,showTracksRef,showsRef,sceneTracksRef,matrixTracksRef,matricesRef,onVirtualDmx,disabledFixturesRef,fixturePositionsRef,stageDimsRef,stageDecksRef,panTiltLimitsRef,dryRunMode=false,frozenRef,forceDropRef,arbiterSource,sceneLiveOverridesRef}=options;
+  const {isPlaying,currentTimeRef,cues,patchedFixtures,fixtureDefs,universes,dmxOutputEnabled,tierMultipliers,strobeLimit=10,colorFadeMs=250,overrideCuesRef,fixtureTracksRef,efxTracksRef,effectsRef,fixtureGroupsRef,colorTracksRef,strobeTracksRef,dimmerTracksRef,blackoutTracksRef,chaserTracksRef,chasersRef,scenesRef,showTracksRef,showsRef,sceneTracksRef,matrixTracksRef,matricesRef,onVirtualDmx,disabledFixturesRef,fixturePositionsRef,stageDimsRef,stageDecksRef,panTiltLimitsRef,dryRunMode=false,frozenRef,forceDropRef,arbiterSource,sceneLiveOverridesRef,autoloopTimelines,autoloopBpm=120}=options;
   // Sécurité photosensibilité : le plafond utilisateur est lui-même plafonné
   // (vieux projet, preset ou entrée MIDI ne doivent jamais dépasser le max UI).
   const strobeLimitSafe = clampStrobeLimit(strobeLimit);
@@ -728,6 +734,18 @@ export function useDmxPlayback(options: {
    colorFadeMsRef.current = colorFadeMs;
   const arbSource = arbiterSource ?? 'quickshow';
   const cuesRef=useRef(cues);cuesRef.current=cues;
+   const autoloopRuntime = useMemo(() => (autoloopTimelines ?? []).map((loop) => {
+     let frame: Record<number, number> = {};
+     const engine = new AutoloopPlaybackEngine({ send: (channels) => { frame = channels; } }, autoloopBpm);
+     engine.load(loop);
+     engine.trigger();
+     engine.onBarBeat(0, 0);
+     return { engine, frame: () => frame };
+   }), [autoloopTimelines]);
+   const autoloopRuntimeRef = useRef(autoloopRuntime);
+   autoloopRuntimeRef.current = autoloopRuntime;
+   const autoloopBpmRef = useRef(autoloopBpm);
+   autoloopBpmRef.current = autoloopBpm;
   const dmxEnabledRef=useRef(dmxOutputEnabled);dmxEnabledRef.current=dmxOutputEnabled;
   const dryRunRef=useRef(dryRunMode);dryRunRef.current=dryRunMode;
   // Keep the bridge dry-run flag in sync (hardware flush happens in the bridge)
@@ -1352,6 +1370,21 @@ export function useDmxPlayback(options: {
           sceneCtlFrame.size ? 'scene=' + sample(sceneCtlFrame) : '',
           showCtlFrame.size ? 'show=' + sample(showCtlFrame) : '',
         );
+      }
+
+      // Évalue les timelines optimisées UNE fois par frame. Leur sortie reste
+      // un simple snapshot : elle sera fusionnée fixture par fixture ci-dessous.
+      let optimizedDmx: Record<number, number> | null = null;
+      const optimizedRuntimes = autoloopRuntimeRef.current;
+      if (optimizedRuntimes.length > 0) {
+        const totalBeats = ct * Math.max(1, autoloopBpmRef.current) / 60;
+        const bar = Math.floor(totalBeats / 4);
+        const beat = totalBeats - bar * 4;
+        optimizedDmx = {};
+        for (const runtime of optimizedRuntimes) {
+          runtime.engine.onBarBeat(bar, beat);
+          Object.assign(optimizedDmx, runtime.frame());
+        }
       }
 
       for(const[uniIdx,fixtures]of analysis.byUniverse.entries()){
@@ -2182,8 +2215,60 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
           }
         }
 
-        // Crossfade blend — skip si EFX track actif (sinon l'EFX stutter à chaque cue)
-        if(crossfadeT>0&&nextCueDmx && !(efxPtOverrides && efxPtOverrides.size>0)){
+        // Remplace la couche autoscript par les keys optimisées. Ce chemin
+        // n'est activé qu'en l'absence de pistes authored (voir QuickShowView).
+        // Les canaux non couverts par la timeline conservent le résultat du
+        // moteur historique (fine, auxiliaires, canaux nominaux…).
+        if (optimizedDmx) {
+          for (const fa of fixtures) {
+            const pf = fa.fixture;
+            const fp = fixturePositions?.[pf.id];
+            const targeted = manualTargetRef.has(pf.id) || hasSceneAim(pf.id);
+            const base = pf.startAddress;
+            const end = base + pf.channelCount;
+            const panAddrs = new Set(fa.panOffsets.map((offset) => base + offset));
+            const tiltAddrs = new Set(fa.tiltOffsets.map((offset) => base + offset));
+            for (const [addrText, value] of Object.entries(optimizedDmx)) {
+              const addr = Number(addrText);
+              if (addr < base || addr >= end) continue;
+              if (targeted && (panAddrs.has(addr) || tiltAddrs.has(addr))) continue;
+              chVals[addr] = value;
+            }
+            if (!targeted) {
+              const zeroPd = zeroDmxOffset(fp?.centerPan, 'pan');
+              const zeroTd = zeroDmxOffset(fp?.centerTilt, 'tilt');
+              const limits = panTiltLimits.perFixture?.[pf.id];
+              const panLimit = limits?.pan ?? panTiltLimits.pan;
+              const tiltLimit = limits?.tilt ?? panTiltLimits.tilt;
+              for (const offset of fa.panOffsets) {
+                const addr = base + offset;
+                if (optimizedDmx[addr] === undefined) continue;
+                let value = zeroPd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr]);
+                value = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, value));
+                chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan));
+              }
+              for (const offset of fa.tiltOffsets) {
+                const addr = base + offset;
+                if (optimizedDmx[addr] === undefined) continue;
+                let value = zeroTd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampTiltToStage(optimizedDmx[addr], fp.y) : optimizedDmx[addr]);
+                value = Math.max(128 + zeroTd - tiltLimit, Math.min(128 + zeroTd + tiltLimit, value));
+                chVals[addr] = Math.round(clampTiltZoneDmx(value, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt));
+              }
+              fa.panFineOffsets.forEach((offset, index) => {
+                const coarse = fa.panOffsets[index];
+                if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined) chVals[base + offset] = 0;
+              });
+              fa.tiltFineOffsets.forEach((offset, index) => {
+                const coarse = fa.tiltOffsets[index];
+                if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined) chVals[base + offset] = 0;
+              });
+            }
+          }
+        }
+
+        // Une timeline optimisée porte déjà ses propres rampes : ne pas la
+        // mélanger avec le snapshot de la cue legacy suivante.
+        if(crossfadeT>0&&nextCueDmx && !optimizedDmx && !(efxPtOverrides && efxPtOverrides.size>0)){
           const nextUni=nextCueDmx.find(n=>n.universe===uniIdx);
           if(nextUni){
             const nextCh=nextUni.channelValues;

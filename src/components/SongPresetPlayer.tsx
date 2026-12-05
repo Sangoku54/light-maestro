@@ -11,7 +11,7 @@
  * Audio is preloaded on mount for instant playback on click.
  */
 
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShowStore, type SongPreset } from '../stores/showStore';
 import { useAppStore } from '../stores/appStore';
 import { loadFixtureDefinitions } from '../hooks/dmx-cues';
@@ -21,6 +21,8 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { resolveAudioUrl } from '../utils/project-audio';
 import { lastAudioLoad } from '../utils/last-audio';
+import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides } from '../engine/autoscript-bridge';
+import type { AutoloopTimeline } from '../engine/autoloop-types';
 
 /**
  * Resolve the playback clock for one frame.
@@ -93,7 +95,6 @@ export const SongPresetPlayer: React.FC<{
   const totalDurRef = useRef(0);
   const [isAudioLoading, setIsAudioLoading] = useState(true);
   const [isAudioReady, setIsAudioReady] = useState(false);
-  const [isPlaying, setIsPlaying] = useState(false);
   
   // Preloaded audio refs for instant playback
   const audioBufferRef = useRef<AudioBuffer | null>(null);
@@ -187,65 +188,6 @@ export const SongPresetPlayer: React.FC<{
     }
     totalDurRef.current = maxEnd;
 
-    // Preload audio buffer immediately on mount so playback starts instantly on click
-    const preloadAudio = async () => {
-      try {
-        let audioUrl = await resolveAudioUrl(preset as any);
-        let srcKind =
-          (preset as any)?.audioFileBase64 || (preset as any)?.audioDataBase64
-            ? 'base64'
-            : (preset as any)?.audioRef
-            ? (audioUrl ? 'ref->hit' : 'ref->miss')
-            : 'none';
-        if (!audioUrl) {
-          try {
-            const sibs = useShowStore.getState().songPresets.filter(
-              (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
-            );
-            for (const s of sibs) {
-              audioUrl = await resolveAudioUrl(s as any);
-              if (audioUrl) { break; }
-            }
-          } catch {}
-        }
-        if (!audioUrl) {
-          try {
-            const last = (await lastAudioLoad())[(preset as any)?.name];
-            if (last?.base64) {
-              audioUrl = last.base64;
-              try {
-                const st = useShowStore.getState();
-                const pid = (preset as any)?.id;
-                if (pid && st.songPresets.some((p: any) => p.id === pid)) {
-                  st.setSongPresets(st.songPresets.map((p: any) =>
-                    p.id === pid ? { ...p, audioFileBase64: last.base64 } : p));
-                }
-              } catch {}
-            }
-          } catch {}
-        }
-        if (audioUrl) {
-          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-          if (audioCtx.state === 'suspended') await audioCtx.resume();
-          const buffer = await decodeAudioUrl(audioUrl);
-          if (buffer) {
-            // Store decoded buffer for instant playback
-            audioBufferRef.current = buffer;
-            audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
-            if (audioCtxRef.current.state === 'suspended') await audioCtxRef.current.resume();
-            audioSrcRef.current = audioCtxRef.current.createBufferSource();
-            audioSrcRef.current.buffer = buffer;
-            audioSrcRef.current.connect(audioCtxRef.current.destination);
-            audioSrcRef.current.onended = () => {};
-            // Don't start yet - just have it ready
-            console.warn(`[PlaySong] Audio preloaded for "${(preset as any)?.name ?? ''}"`);
-          }
-        }
-      } catch { /* preload failed, will fallback on click */ }
-    };
-    
-    preloadAudio();
-    
     (async () => {
       const fitState = useShowStore.getState();
       if (fitState.patchedFixtures?.length) {
@@ -265,14 +207,19 @@ export const SongPresetPlayer: React.FC<{
     };
   }, [preset]);
 
-  // Playback clock: the audio element drives the time when it actually plays,
-  // otherwise a virtual wall-clock takes over so the show ALWAYS advances
-  // (audio data may be missing, still decoding, or blocked by autoplay policy).
+  // Une seule horloge : elle attend le buffer, démarre l'audio, puis aligne le
+  // DMX sur audioCtx.currentTime. Sans audio, l'horloge murale prend le relais.
   useEffect(() => {
     let rafId = 0;
     let cancelled = false;
+    let ready = false;
+    let hasAudio = false;
+    currentTimeRef.current = 0;
+    audioBufferRef.current = null;
+    setIsAudioLoading(true);
+    setIsAudioReady(false);
 
-    const cleanup = () => {
+    const stop = () => {
       if (cancelled) return;
       cancelled = true;
       cancelAnimationFrame(rafId);
@@ -282,91 +229,66 @@ export const SongPresetPlayer: React.FC<{
       onEnded();
     };
 
-    // Use preloaded audio buffer for instant playback
-    const startPlayback = () => {
-      if (!audioBufferRef.current || audioCtxRef.current?.state === 'closed') return;
-      
-      const audioCtx = audioCtxRef.current!;
-      const buffer = audioBufferRef.current!;
-      
-      if (audioCtx.state === 'suspended') audioCtx.resume();
-      
-      const audioSrc = audioCtx.createBufferSource();
-      audioSrc.buffer = audioBufferRef.current;
-      audioSrc.connect(audioCtx.destination);
-      audioSrc.onended = stop;
-      
-      audioSrcRef.current = audioSrc;
-      audioSrc.start(0, 0);
-      
-      // Start virtual clock at audio start
-      startWallRef.current = performance.now();
-      audioStartTimeRef.current = audioCtx.currentTime;
-    };
-
-    const stopPlayback = () => {
-      cancelAnimationFrame(rafId);
-      zeroDmx();
-      if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
-      if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
-      onEnded();
-    };
-
     const raf = () => {
-      // Use preloaded audio context for timing
+      if (cancelled) return;
+      if (!ready) { rafId = requestAnimationFrame(raf); return; }
       const audioCtx = audioCtxRef.current;
-      if (audioCtx && audioBufferRef.current) {
-        currentTimeRef.current = audioCtx.currentTime - audioStartTimeRef.current;
-      } else {
-        currentTimeRef.current = (performance.now() - startWallRef.current) / 1000;
-      }
-      // End of show: stop when the authored duration is reached
+      currentTimeRef.current = hasAudio && audioCtx
+        ? audioCtx.currentTime - audioStartTimeRef.current
+        : (performance.now() - startWallRef.current) / 1000;
       const total = totalDurRef.current;
-      if (total > 0 && currentTimeRef.current >= total) { stopPlayback(); return; }
+      if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);
     };
-
-    // Start RAF loop immediately - audio is preloaded and ready
     rafId = requestAnimationFrame(raf);
 
-    // Initialize audio context and preload buffer on mount
-    (async () => {
+    void (async () => {
       try {
-        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-        if (audioCtx.state === 'suspended') await audioCtx.resume();
-        audioCtxRef.current = audioCtx;
-        
         let audioUrl = await resolveAudioUrl(preset as any);
         if (!audioUrl) {
-          // Try sibling presets
-          try {
-            const sibs = useShowStore.getState().songPresets.filter(
-              (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
-            );
-            for (const s of sibs) {
-              const url = await resolveAudioUrl(s as any);
-              if (url) { audioUrl = url; break; }
-            }
-          } catch {}
-          
-          // Fallback to last audio
-          if (!audioUrl) {
-            try {
-              const last = (await lastAudioLoad())[(preset as any)?.name];
-              if (last?.base64) audioUrl = last.base64;
-            } catch {}
+          const siblings = useShowStore.getState().songPresets.filter(
+            (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
+          );
+          for (const sibling of siblings) {
+            audioUrl = await resolveAudioUrl(sibling as any);
+            if (audioUrl) break;
           }
         }
-        
+        if (!audioUrl) {
+          const last = (await lastAudioLoad())[(preset as any)?.name];
+          if (last?.base64) audioUrl = last.base64;
+        }
+        if (cancelled) return;
+
         if (audioUrl) {
+          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          audioCtxRef.current = audioCtx;
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
           const buffer = await decodeAudioUrl(audioUrl);
-          if (buffer) {
-            audioBufferRef.current = buffer;
-            // Create source but don't start yet - wait for user click
-            console.warn(`[PlaySong] Audio preloaded for "${(preset as any)?.name ?? ''}"`);
-          }
+          if (!buffer) throw new Error('audio decode failed');
+          if (cancelled || audioCtx.state === 'closed') return;
+          audioBufferRef.current = buffer;
+          totalDurRef.current = Math.max(totalDurRef.current, buffer.duration);
+          const source = audioCtx.createBufferSource();
+          source.buffer = buffer;
+          source.connect(audioCtx.destination);
+          source.onended = stop;
+          audioSrcRef.current = source;
+          audioStartTimeRef.current = audioCtx.currentTime;
+          startWallRef.current = performance.now();
+          source.start(0, 0);
+          hasAudio = true;
+        } else {
+          startWallRef.current = performance.now();
         }
-      } catch { /* preload failed, will fallback on click */ }
+      } catch {
+        if (!cancelled) startWallRef.current = performance.now();
+      }
+      if (!cancelled) {
+        ready = true;
+        setIsAudioLoading(false);
+        setIsAudioReady(true);
+      }
     })();
 
     return () => {
@@ -376,10 +298,38 @@ export const SongPresetPlayer: React.FC<{
       if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
       if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
     };
+    // onEnded est stable fonctionnellement ; ne pas redémarrer l'audio sur un rerender parent.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
+  const presetBpm = (preset.trackAnalysis as any)?.bpm || 120;
+  const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
+    if (hasAuthoredTrackOverrides(preset)) return [];
+    const serialized = (preset as any).autoloopTimelines;
+    if (Array.isArray(serialized) && serialized.length > 0) {
+      return serialized
+        .map((entry: any) => entry?.timeline)
+        .filter((timeline: any) => timeline && Array.isArray(timeline.keys));
+    }
+    if (cues.length === 0 || defs.size === 0 || patchedFixtures.length === 0) return [];
+    try {
+      const enabled = patchedFixtures.filter((fixture) => !disabledFixturesRef.current.has(fixture.id));
+      return Array.from(cuesToAutoloopTimelines(
+        cues,
+        enabled,
+        defs,
+        universes,
+        16,
+        presetBpm,
+        fixturePositions,
+      ).values());
+    } catch (error) {
+      console.warn('[PlaySong] optimized timeline generation failed; using legacy playback', error);
+      return [];
+    }
+  }, [preset, cues, defs, patchedFixtures, universes, presetBpm, fixturePositions]);
+
   // The full live playback engine (same one QuickShow uses)
-  // Only start playback when audio is ready to avoid lag between click and audio start
   useDmxPlayback({
     isPlaying: isAudioReady && !isAudioLoading,
     currentTimeRef,
@@ -407,6 +357,8 @@ export const SongPresetPlayer: React.FC<{
     fixturePositionsRef,
     stageDimsRef,
     stageDecksRef,
+    autoloopTimelines,
+    autoloopBpm: presetBpm,
   });
 
   return null;

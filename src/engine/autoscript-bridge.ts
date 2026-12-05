@@ -236,9 +236,10 @@ export function cuesToAutoloopTimelines(
   universes: { id: string }[],
   targetBars: number = 16,
   bpm: number = 120,
+  positions?: Record<string, { centerPan?: number; centerTilt?: number }>,
 ): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
   // 1. Convertir fixtures patchées → AutoloopFixture (avec channelMap, caps, etc.)
-  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes, positions);
 
   // 2. Grouper par catégorie
   const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
@@ -301,6 +302,7 @@ export async function quickShowToAutoloopTimelines(
   fixtureDefs: Map<string, DmxFixtureDefinition>,
   universes: { id: string }[],
   targetBars: number = 16,
+  positions?: Record<string, { centerPan?: number; centerTilt?: number }>,
 ): Promise<Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>> {
   // Import dynamique pour éviter les dépendances circulaires
   const { genCues } = await import('../views/QuickShowView');
@@ -316,7 +318,27 @@ export async function quickShowToAutoloopTimelines(
     input.scenes,
   );
 
-  return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm);
+  return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm, positions);
+}
+
+/**
+ * Les pistes authored ont une priorité que la timeline autoscript ne connaît
+ * pas. Leur présence impose donc le chemin DMX historique, qui applique déjà
+ * toute la chaîne de priorités (EFX < chaser < show < scène, couleur/dimmer…).
+ * Une piste vide ne désactive pas le chemin optimisé.
+ */
+export function hasAuthoredTrackOverrides(source: any): boolean {
+  if (!source) return false;
+  if ((source.manualCues?.length ?? 0) > 0) return true;
+  const trackNames = [
+    'fixtureTracks', 'efxTracks', 'colorTracks', 'strobeTracks', 'dimmerTracks',
+    'chaserTracks', 'showTracks', 'sceneTracks', 'matrixTracks', 'blackoutTracks',
+  ];
+  return trackNames.some((name) => (source[name] ?? []).some((track: any) =>
+    (track?.entries?.length ?? 0) > 0 ||
+    (track?.movementBlocks?.length ?? 0) > 0 ||
+    (track?.dimmerBlocks?.length ?? 0) > 0,
+  ));
 }
 
 /**
