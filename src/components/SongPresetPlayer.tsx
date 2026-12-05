@@ -14,6 +14,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShowStore, type SongPreset } from '../stores/showStore';
 import { useAppStore } from '../stores/appStore';
+import { useRgbMatrixStore } from '../stores/rgbmatrixStore';
 import { loadFixtureDefinitions } from '../hooks/dmx-cues';
 import { useDmxPlayback } from '../hooks/dmx-playback';
 import { genCues } from '../views/QuickShowView';
@@ -23,6 +24,7 @@ import { resolveAudioUrl } from '../utils/project-audio';
 import { lastAudioLoad } from '../utils/last-audio';
 import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { resolveSongPresetRuntime } from '../engine/song-preset-playback';
 
 /**
  * Resolve the playback clock for one frame.
@@ -120,6 +122,9 @@ export const SongPresetPlayer: React.FC<{
   const chasersRef = useRef<any[]>([]);
   const showsRef = useRef<any[]>([]);
   const scenesRef = useRef<any[]>([]);
+  const matrixTracksRef = useRef<any[]>([]);
+  const blackoutTracksRef = useRef<any[]>([]);
+  const matricesRef = useRef<any[]>([]);
 
   // Keep live store refs in sync (used by the playback engine each frame)
   // (preset.disabledFixtures est un tableau sérialisé — les vieux presets n'ont pas le champ → tout joue).
@@ -130,11 +135,30 @@ export const SongPresetPlayer: React.FC<{
         ? [...(preset as any).disabledFixtures]
         : [],
   );
-  effectsRef.current = effects || [];
-  fixtureGroupsRef.current = fixtureGroups || [];
-  chasersRef.current = useShowStore.getState().chasers || [];
-  showsRef.current = useShowStore.getState().shows || [];
-  scenesRef.current = useShowStore.getState().scenes || [];
+  const runtime = resolveSongPresetRuntime(preset, {
+    effects,
+    fixtureGroups,
+    chasers: useShowStore.getState().chasers,
+    shows: useShowStore.getState().shows,
+    scenes: useShowStore.getState().scenes,
+    matrices: useRgbMatrixStore.getState().matrices,
+  });
+  fixtureTracksRef.current = runtime.fixtureTracks;
+  efxTracksRef.current = runtime.efxTracks;
+  colorTracksRef.current = runtime.colorTracks;
+  strobeTracksRef.current = runtime.strobeTracks;
+  dimmerTracksRef.current = runtime.dimmerTracks;
+  chaserTracksRef.current = runtime.chaserTracks;
+  showTracksRef.current = runtime.showTracks;
+  sceneTracksRef.current = runtime.sceneTracks;
+  matrixTracksRef.current = runtime.matrixTracks;
+  blackoutTracksRef.current = runtime.blackoutTracks;
+  effectsRef.current = runtime.effects;
+  fixtureGroupsRef.current = runtime.fixtureGroups;
+  chasersRef.current = runtime.chasers;
+  showsRef.current = runtime.shows;
+  scenesRef.current = runtime.scenes;
+  matricesRef.current = runtime.matrices;
 
   // Build the cue list (from authored sections) + load fixture defs on mount
   useEffect(() => {
@@ -146,14 +170,6 @@ export const SongPresetPlayer: React.FC<{
     const key = (qs as any).regenSeed ?? 0;
 
     overrideCuesRef.current = [];
-    fixtureTracksRef.current = (preset as any).fixtureTracks || [];
-    efxTracksRef.current = preset.efxTracks || [];
-    colorTracksRef.current = preset.colorTracks || [];
-    strobeTracksRef.current = preset.strobeTracks || [];
-    dimmerTracksRef.current = preset.dimmerTracks || [];
-    chaserTracksRef.current = (preset as any).chaserTracks || [];
-    showTracksRef.current = (preset as any).showTracks || [];
-    sceneTracksRef.current = (preset as any).sceneTracks || [];
 
     let cueList: any[] = [];
     try {
@@ -173,14 +189,16 @@ export const SongPresetPlayer: React.FC<{
       maxEnd = Math.max(maxEnd, Number(analysis.duration));
     }
     for (const trs of [
-      (preset as any).chaserTracks,
-      (preset as any).showTracks,
-      (preset as any).sceneTracks,
-      preset.colorTracks,
-      preset.dimmerTracks,
-      preset.strobeTracks,
-      preset.efxTracks,
-      preset.fixtureTracks,
+      runtime.chaserTracks,
+      runtime.showTracks,
+      runtime.sceneTracks,
+      runtime.colorTracks,
+      runtime.dimmerTracks,
+      runtime.strobeTracks,
+      runtime.efxTracks,
+      runtime.fixtureTracks,
+      runtime.matrixTracks,
+      runtime.blackoutTracks,
     ]) {
       for (const t of Array.isArray(trs) ? trs : []) {
         for (const e of (t as any)?.entries || []) maxEnd = Math.max(maxEnd, Number(e?.endTime ?? 0));
@@ -354,6 +372,9 @@ export const SongPresetPlayer: React.FC<{
     showsRef,
     sceneTracksRef,
     scenesRef,
+    matrixTracksRef,
+    matricesRef,
+    blackoutTracksRef,
     fixturePositionsRef,
     stageDimsRef,
     stageDecksRef,

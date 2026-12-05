@@ -34,6 +34,7 @@ import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides, quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { deserializeSongPresetRuntime, serializeSongPresetRuntime } from '../engine/song-preset-playback';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
 import { getSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
 import { MasterClockBar } from '../components/MasterClockBar';
@@ -2652,6 +2653,13 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         // so widgets referencing the existing id keep seeing the latest tracks/cues.
         const audioFileName = resolvedAnalysis?.fileName || file?.name || name;
         const existing = store.songPresets.find(p => p.name === name);
+        const presetRuntime = serializeSongPresetRuntime({
+          fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+          chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
+          effects: store.effects, fixtureGroups: store.fixtureGroups,
+          scenes: store.scenes, chasers: store.chasers, shows: store.shows,
+          matrices: useRgbMatrixStore.getState().matrices,
+        });
         const songPreset: any = {
           id: existing?.id ?? `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
           name,
@@ -2662,17 +2670,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           quickShow: { ...qs, regenSeed: key },
           trackAnalysis: resolvedAnalysis,
           sections,
-          efxTracks,
           manualCues,
-          fixtureTracks,
-          colorTracks,
-          strobeTracks,
-          dimmerTracks,
-          chaserTracks,
-          showTracks,
-          sceneTracks,
-          effects: [...store.effects],
-          fixtureGroups: [...store.fixtureGroups],
+          ...presetRuntime,
           patchedFixtures: [...store.patchedFixtures],
           disabledFixtures: [...disabledFixtures],
           musicians: normalizeRoster(qsMusicians),
@@ -2690,16 +2689,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           sections,
           quickShow: { ...qs, regenSeed: key },
           manualCues,
-          efxTracks,
-          fixtureTracks,
-          colorTracks,
-          strobeTracks,
-          dimmerTracks,
-          chaserTracks,
-          showTracks,
-          sceneTracks,
-          effects: [...store.effects],
-          fixtureGroups: [...store.fixtureGroups],
+          ...presetRuntime,
           patchedFixtures: [...store.patchedFixtures],
           disabledFixtures: [...disabledFixtures],
           musicians: normalizeRoster(qsMusicians),
@@ -2719,7 +2709,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         setSavedPresets(updated);
       } catch (e) { console.error('Failed to save preset:', e); }
     })();
-  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, fixtureTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, disabledFixtures, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
+  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, fixtureTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks, disabledFixtures, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
 
   const handleExportPreset = useCallback((name: string) => {
     (async () => {
@@ -2779,7 +2769,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         );
         const exportAutoloopTimelines = hasAuthoredTrackOverrides({
           manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
-          chaserTracks, showTracks, sceneTracks,
+          chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
         }) ? [] : Array.from(cuesToAutoloopTimelines(
           currentCues,
           pf.filter((fixture) => !disabledFixtures.has(fixture.id)),
@@ -2789,7 +2779,14 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           effectiveBpm,
           store.fixturePositions,
         ).values()).map((timeline) => ({ category: timeline.category, timeline }));
-        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, fixtureTracks, dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
+        const exportRuntime = serializeSongPresetRuntime({
+          fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+          chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
+          effects: store.effects, fixtureGroups: store.fixtureGroups,
+          scenes: store.scenes, chasers: store.chasers, shows: store.shows,
+          matrices: useRgbMatrixStore.getState().matrices,
+        });
+        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, ...exportRuntime, dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -2799,7 +2796,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         URL.revokeObjectURL(url);
       } catch (e) { console.error('Failed to export preset:', e); }
     })();
-  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, fixtureTracks, disabledFixtures, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
+  }, [qs, resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, fixtureTracks, matrixTracks, blackoutTracks, disabledFixtures, audioFile, effectiveBpm, key, qsMusicians, qsStageScene, qsView3D, savedPresets]);
 
   const handleLoadPreset = useCallback(async (preset: typeof savedPresets[number]) => {
     // Support both legacy format {data:{quickShow,analysis,...}} and flat SongPreset format
@@ -2833,6 +2830,14 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     if (showTracksPreset) setShowTracks(showTracksPreset);
     const sceneTracksPreset = preset?.data?.sceneTracks || (preset as any)?.sceneTracks;
     if (sceneTracksPreset) setSceneTracks(sceneTracksPreset);
+    const matrixTracksPreset = preset?.data?.matrixTracks || (preset as any)?.matrixTracks;
+    if (matrixTracksPreset) setMatrixTracks(matrixTracksPreset);
+    const blackoutTracksPreset = preset?.data?.blackoutTracks || (preset as any)?.blackoutTracks;
+    if (blackoutTracksPreset) setBlackoutTracks(blackoutTracksPreset);
+    const scenesPreset = preset?.data?.scenes || (preset as any)?.scenes;
+    const chasersPreset = preset?.data?.chasers || (preset as any)?.chasers;
+    const showsPreset = preset?.data?.shows || (preset as any)?.shows;
+    const matricesPreset = preset?.data?.matrices || (preset as any)?.matrices;
     const disabledFixturesData = preset?.data?.disabledFixtures || preset?.disabledFixtures;
     setDisabledFixtures(disabledFixturesData ? new Set(disabledFixturesData) : new Set());
     const musiciansData = preset?.data?.musicians || (preset as any)?.musicians;
@@ -2862,6 +2867,21 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       const toAdd = patchedFixturesPreset.filter((pf: any) => !store.patchedFixtures.some((ex) => ex.id === pf.id));
       if (toAdd.length > 0) store.setPatchedFixtures([...store.patchedFixtures, ...toAdd]);
     }
+    // Ressources des pistes additionnelles : fusion par id, sans écraser les
+    // éditions du projet courant. Le widget lit prioritairement les copies
+    // embarquées dans le preset, donc la lecture reste autonome même sans merge.
+    const mergeResources = <T extends { id: string }>(current: T[], incoming: any): T[] => {
+      if (!Array.isArray(incoming)) return current;
+      return [...current, ...incoming.filter((item) => item && !current.some((existing) => existing.id === item.id))];
+    };
+    const resourceStore = useShowStore.getState();
+    resourceStore.setScenes(mergeResources(resourceStore.scenes, scenesPreset));
+    resourceStore.setChasers(mergeResources(resourceStore.chasers, chasersPreset));
+    resourceStore.setShows(mergeResources(resourceStore.shows, showsPreset));
+    if (Array.isArray(matricesPreset)) {
+      const matrixStore = useRgbMatrixStore.getState();
+      useRgbMatrixStore.setState({ matrices: mergeResources(matrixStore.matrices, matricesPreset) });
+    }
     let audioDataUrl = '';
     if (analysisData) {
       if (audioBase64 && typeof audioBase64 === 'string') {
@@ -2886,6 +2906,17 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     // Sync to showStore.songPresets (for VC widget) — update in place on re-import
     const store = useShowStore.getState();
     const existing = store.songPresets.find(p => p.name === presetName);
+    const loadedRuntime = deserializeSongPresetRuntime({
+      fixtureTracks: fixtureTracksData, efxTracks: efxTracksData,
+      colorTracks: colorTracksPreset, strobeTracks: strobeTracksPreset,
+      dimmerTracks: dimmerTracksPreset, chaserTracks: chaserTracksPreset,
+      showTracks: showTracksPreset, sceneTracks: sceneTracksPreset,
+      matrixTracks: matrixTracksPreset, blackoutTracks: blackoutTracksPreset,
+      scenes: scenesPreset, chasers: chasersPreset, shows: showsPreset,
+      matrices: matricesPreset,
+      effects: (preset as any)?.effects || preset?.data?.effects,
+      fixtureGroups: (preset as any)?.fixtureGroups || preset?.data?.fixtureGroups,
+    });
     const newPreset: any = {
       id: existing?.id ?? `qs-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
       name: presetName,
@@ -2898,14 +2929,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       quickShow: qsData,
       trackAnalysis: analysisData,
       sections: sectionsData || [],
-      efxTracks: efxTracksData || [],
-      fixtureTracks: fixtureTracksData || [],
-      colorTracks: colorTracksPreset || [],
-      strobeTracks: strobeTracksPreset || [],
-      dimmerTracks: dimmerTracksPreset || [],
-      chaserTracks: chaserTracksPreset || [],
-      showTracks: showTracksPreset || [],
-      sceneTracks: sceneTracksPreset || [],
+      ...loadedRuntime,
       manualCues: manualCuesData || [],
       disabledFixtures: disabledFixturesData ? [...disabledFixturesData] : [],
       musicians: (preset?.data?.musicians || (preset as any)?.musicians) ? normalizeRoster(preset?.data?.musicians || (preset as any)?.musicians) : normalizeRoster(qsMusicians),

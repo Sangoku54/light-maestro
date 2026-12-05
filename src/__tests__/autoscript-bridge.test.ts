@@ -337,6 +337,8 @@ describe('autoscript-bridge — priorité des pistes authored', () => {
     ['manualCues', { manualCues: [{ time: 1 }] }],
     ['fixtureTracks.movementBlocks', { fixtureTracks: [{ movementBlocks: [{ time: 1 }] }] }],
     ['fixtureTracks.dimmerBlocks', { fixtureTracks: [{ dimmerBlocks: [{ time: 1 }] }] }],
+    ['fixtureTracks.colorBlocks', { fixtureTracks: [{ colorBlocks: [{ time: 1 }] }] }],
+    ['fixtureTracks.strobeBlocks', { fixtureTracks: [{ strobeBlocks: [{ time: 1 }] }] }],
     ['colorTracks.entries', { colorTracks: [{ entries: [{ time: 1 }] }] }],
     ['sceneTracks.entries', { sceneTracks: [{ entries: [{ time: 1 }] }] }],
     ['blackoutTracks.entries', { blackoutTracks: [{ entries: [{ time: 1 }] }] }],

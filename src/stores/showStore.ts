@@ -243,6 +243,15 @@ export interface SongPreset {
   chaserTracks?: any[];
   showTracks?: any[];
   sceneTracks?: any[];
+  matrixTracks?: any[];
+  blackoutTracks?: any[];
+  /** Ressources référencées par les pistes, embarquées pour un preset autonome. */
+  effects?: any[];
+  fixtureGroups?: any[];
+  scenes?: any[];
+  chasers?: any[];
+  shows?: any[];
+  matrices?: any[];
   disabledFixtures?: string[];
   /** Vue 3D associée au preset (pont + musiciens). */
   musicians?: MusicianRoster;

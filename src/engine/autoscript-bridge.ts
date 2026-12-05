@@ -337,7 +337,10 @@ export function hasAuthoredTrackOverrides(source: any): boolean {
   return trackNames.some((name) => (source[name] ?? []).some((track: any) =>
     (track?.entries?.length ?? 0) > 0 ||
     (track?.movementBlocks?.length ?? 0) > 0 ||
-    (track?.dimmerBlocks?.length ?? 0) > 0,
+    (track?.dimmerBlocks?.length ?? 0) > 0 ||
+    (track?.colorBlocks?.length ?? 0) > 0 ||
+    (track?.strobeBlocks?.length ?? 0) > 0 ||
+    Object.keys(track?.channelOverrides ?? {}).length > 0,
   ));
 }
 
