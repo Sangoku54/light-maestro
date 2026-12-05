@@ -73,6 +73,8 @@ export interface AutoscriptInput {
   fixtures: AutoloopFixture[];
   /** Catégorie de fixtures ciblée par le loop. */
   category: FixtureCategory;
+  /** Univers optionnel : évite les collisions d'adresses entre univers. */
+  universe?: number;
   /** Mouvements pan/tilt à matérialiser en keyframes. */
   positionCues: PositionCue[];
   /** Cues d'attribut (couleur, gobo, focus, zoom, …). */
@@ -913,7 +915,9 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
 
   // --- 2. Extraction + filtrage des fixtures par catégorie cible. ---
   const category = input.category;
-  const fixtures = input.fixtures.filter((f) => f.category === category);
+  const fixtures = input.fixtures.filter((f) =>
+    f.category === category && (input.universe === undefined || f.universe === input.universe),
+  );
   const positionCues = input.positionCues;
   const attributeCues = input.attributeCues;
 
@@ -973,6 +977,7 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
     id: loopId,
     bars: targetBars,
     category,
+    universe: input.universe,
     keys,
     positionCue: null,
   };

@@ -22,7 +22,7 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { resolveAudioUrl } from '../utils/project-audio';
 import { lastAudioLoad } from '../utils/last-audio';
-import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides } from '../engine/autoscript-bridge';
+import { cuesToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { resolveSongPresetRuntime } from '../engine/song-preset-playback';
 
@@ -322,7 +322,6 @@ export const SongPresetPlayer: React.FC<{
 
   const presetBpm = (preset.trackAnalysis as any)?.bpm || 120;
   const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
-    if (hasAuthoredTrackOverrides(preset)) return [];
     const serialized = (preset as any).autoloopTimelines;
     if (Array.isArray(serialized) && serialized.length > 0) {
       return serialized
@@ -332,15 +331,15 @@ export const SongPresetPlayer: React.FC<{
     if (cues.length === 0 || defs.size === 0 || patchedFixtures.length === 0) return [];
     try {
       const enabled = patchedFixtures.filter((fixture) => !disabledFixturesRef.current.has(fixture.id));
-      return Array.from(cuesToAutoloopTimelines(
+      return cuesToAutoloopTimelineList(
         cues,
         enabled,
         defs,
         universes,
-        16,
+        resolveAutoscriptTargetBars(cues, presetBpm, (preset.trackAnalysis as any)?.duration),
         presetBpm,
         fixturePositions,
-      ).values());
+      );
     } catch (error) {
       console.warn('[PlaySong] optimized timeline generation failed; using legacy playback', error);
       return [];

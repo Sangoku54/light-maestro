@@ -12,7 +12,7 @@
 // un AutoscriptInput utilisable par generateAutoscript.
 
 import type { AutoscriptInput } from './autoscript-generator';
-import type { PositionCue, AttributeCue } from './autoloop-types';
+import type { PositionCue, AttributeCue, MovementShape } from './autoloop-types';
 
 /** Événements supportés par LightScript. */
 export type LightScriptEvent =
@@ -38,7 +38,8 @@ export type LightScriptAction =
   | 'zoom'
   | 'frost'
   | 'iris'
-  | 'focus';
+  | 'focus'
+  | 'palette';
 
 /** Une règle LightScript : événement + actions. */
 export interface LightScriptRule {
@@ -96,6 +97,51 @@ export function parseLightScript(script: string): LightScriptRule[] {
   return rules;
 }
 
+function actionText(value: string): string {
+  const trimmed = value.trim();
+  return trimmed.replace(/^(['"])(.*)\1$/, '$2');
+}
+
+function actionNumber(value: string, fallback: number, min = 0, max = 255): number {
+  const parsed = Number(actionText(value));
+  return Number.isFinite(parsed) ? Math.max(min, Math.min(max, parsed)) : fallback;
+}
+
+function colorValues(value: string): Record<string, number> {
+  const text = actionText(value).toLowerCase();
+  const named: Record<string, string> = {
+    red: '#ff0000', green: '#00ff00', blue: '#0000ff', white: '#ffffff',
+    amber: '#ffbf00', yellow: '#ffff00', cyan: '#00ffff', magenta: '#ff00ff',
+    purple: '#8000ff', orange: '#ff8000',
+  };
+  let hex = named[text] ?? text;
+  if (/^#[0-9a-f]{3}$/.test(hex)) hex = `#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`;
+  if (!/^#[0-9a-f]{6}$/.test(hex)) return { red: 255, green: 255, blue: 255 };
+  return {
+    red: parseInt(hex.slice(1, 3), 16),
+    green: parseInt(hex.slice(3, 5), 16),
+    blue: parseInt(hex.slice(5, 7), 16),
+  };
+}
+
+function intensityValue(value: string): number {
+  const levels: Record<string, number> = {
+    'very-low': 30, low: 90, medium: 160, high: 220, 'very-high': 255,
+  };
+  return levels[actionText(value).toLowerCase()] ?? actionNumber(value, 160);
+}
+
+function movementShape(value: string): MovementShape {
+  const pattern = actionText(value);
+  if (pattern === 'figure8') return 'figure_eight';
+  const supported: ReadonlySet<string> = new Set<MovementShape>([
+    'circle', 'figure_eight', 'square', 'zigzag', 'sweep', 'wave', 'bounce',
+    'pulse', 'static', 'spiral', 'heartbeat', 'randomWalk', 'panOnly',
+    'tiltOnly', 'diamond', 'intro', 'verse', 'chorus', 'bridge', 'drop', 'outro',
+  ]);
+  return supported.has(pattern) ? pattern as MovementShape : 'circle';
+}
+
 /**
  * Compile les règles LightScript en AutoscriptInput.
  */
@@ -137,16 +183,32 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'color',
-            values: { red: 255, green: 0, blue: 0 }, // placeholder, will be parsed from hex
+            values: colorValues(action.value),
             rampBeats: 2,
           });
           break;
+
+        case 'palette': {
+          const palettes: Record<string, string[]> = {
+            party: ['#ff00ff', '#00ffff', '#ffff00'],
+            edm: ['#0000ff', '#ff00ff', '#00ffff'],
+            warm: ['#ff0000', '#ff8000', '#ffbf00'],
+            cool: ['#0000ff', '#00bfff', '#00ffff'],
+            rgb: ['#ff0000', '#00ff00', '#0000ff'],
+          };
+          const colors = palettes[actionText(action.value).toLowerCase()] ?? palettes.rgb;
+          colors.forEach((hex, index) => attributeCues.push({
+            id: `${cueIdStr}-palette-${index}`,
+            attribute: 'color', values: colorValues(hex), rampBeats: 2, interpolate: true,
+          }));
+          break;
+        }
 
         case 'intensity':
           dimmerCues.push({
             id: cueIdStr,
             attribute: 'dimmer',
-            values: { dimmer: 255 }, // placeholder
+            values: { dimmer: intensityValue(action.value), intensity: intensityValue(action.value) },
             rampBeats: 4,
           });
           break;
@@ -154,7 +216,7 @@ export function compileLightScript(
         case 'pattern':
           positionCues.push({
             id: cueIdStr,
-            shape: 'circle', // placeholder, will be parsed from pattern name
+            shape: movementShape(action.value),
             speed: 1.0,
             phase: 0,
             radius: 64,
@@ -164,14 +226,14 @@ export function compileLightScript(
         case 'radius':
           // Modify existing position cues radius
           for (const pc of positionCues) {
-            pc.radius = parseInt(action.value, 10) || 64;
+            pc.radius = actionNumber(action.value, 64, 0, 128);
           }
           break;
 
         case 'speed':
           // Modify existing position cues speed
           for (const pc of positionCues) {
-            pc.speed = parseFloat(action.value) || 1.0;
+            pc.speed = actionNumber(action.value, 1.0, 0.01, 8);
           }
           break;
 
@@ -188,7 +250,7 @@ export function compileLightScript(
           dimmerCues.push({
             id: cueIdStr,
             attribute: 'dimmer',
-            values: { dimmer: parseInt(action.value, 10) || 255 },
+            values: { dimmer: actionNumber(action.value, 255) },
             rampBeats: 4,
           });
           break;
@@ -197,7 +259,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'wheel',
-            values: { wheel: parseInt(action.value, 10) || 128 },
+            values: { wheel: actionNumber(action.value, 128) },
           });
           break;
 
@@ -205,7 +267,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'gobo',
-            values: { gobo: parseInt(action.value, 10) || 128 },
+            values: { gobo: actionNumber(action.value, 128) },
             interpolate: false,
           });
           break;
@@ -214,7 +276,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'prism',
-            values: { prism: parseInt(action.value, 10) || 128 },
+            values: { prism: actionNumber(action.value, 128) },
           });
           break;
 
@@ -222,7 +284,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'zoom',
-            values: { zoom: parseInt(action.value, 10) || 128 },
+            values: { zoom: actionNumber(action.value, 128) },
             rampBeats: 2,
           });
           break;
@@ -231,7 +293,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'frost',
-            values: { frost: parseInt(action.value, 10) || 128 },
+            values: { frost: actionNumber(action.value, 128) },
             rampBeats: 2,
           });
           break;
@@ -240,7 +302,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'iris',
-            values: { iris: parseInt(action.value, 10) || 128 },
+            values: { iris: actionNumber(action.value, 128) },
             rampBeats: 2,
           });
           break;
@@ -249,7 +311,7 @@ export function compileLightScript(
           attributeCues.push({
             id: cueIdStr,
             attribute: 'focus',
-            values: { focus: parseInt(action.value, 10) || 128 },
+            values: { focus: actionNumber(action.value, 128) },
             rampBeats: 2,
           });
           break;

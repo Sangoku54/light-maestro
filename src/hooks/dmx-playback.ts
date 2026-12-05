@@ -537,6 +537,7 @@ import { hasSceneAim, getSceneAim, computeAimDMX } from '../utils/sceneAim';
 import { deckTopAt, type StageDeck } from '../utils/stage-decks';
 import { AutoloopPlaybackEngine } from '../engine/autoloop-engine';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { fixtureChannelFamilies, optimizedChannelAllowed, type AutoscriptChannelPriority } from '../engine/autoscript-channel-mask';
 
 /**
  * Canaux pan/tilt d'une fixture (analyse moteur) — sous-ensemble necessaire
@@ -740,7 +741,7 @@ export function useDmxPlayback(options: {
      engine.load(loop);
      engine.trigger();
      engine.onBarBeat(0, 0);
-     return { engine, frame: () => frame };
+     return { engine, frame: () => frame, universe: loop.universe };
    }), [autoloopTimelines]);
    const autoloopRuntimeRef = useRef(autoloopRuntime);
    autoloopRuntimeRef.current = autoloopRuntime;
@@ -1105,7 +1106,17 @@ export function useDmxPlayback(options: {
       let crossfadeT = 0;
       for(const cue of c){if(cue.time>ct&&(!nextCue||cue.time<nextCue.time))nextCue=cue;}
       let nextCueDmx:Array<{universe:number;channelValues:Record<number,number>}>|null=null;
-      if(nextCue&&active){const gap=nextCue.time-active.time;if(gap>0&&gap<0.3){const window=Math.min(0.15,gap*0.5);const start=nextCue.time-window;if(ct>=start){crossfadeT=Math.min(1,(ct-start)/window);}}}
+      const trackHasContent = (ref: any) => (ref?.current ?? []).some((track: any) =>
+        (track?.entries?.length ?? 0) > 0 || (track?.movementBlocks?.length ?? 0) > 0 ||
+        (track?.colorBlocks?.length ?? 0) > 0 || (track?.dimmerBlocks?.length ?? 0) > 0 ||
+        (track?.strobeBlocks?.length ?? 0) > 0 || Object.keys(track?.channelOverrides ?? {}).length > 0,
+      );
+      const optimizedOnly = autoloopRuntimeRef.current.length > 0 &&
+        (overrideCuesRef?.current?.length ?? 0) === 0 &&
+        ![fixtureTracksRef, efxTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
+          chaserTracksRef, showTracksRef, sceneTracksRef, matrixTracksRef, blackoutTracksRef]
+          .some(trackHasContent);
+      if(!optimizedOnly&&nextCue&&active){const gap=nextCue.time-active.time;if(gap>0&&gap<0.3){const window=Math.min(0.15,gap*0.5);const start=nextCue.time-window;if(ct>=start){crossfadeT=Math.min(1,(ct-start)/window);}}}
       // Pre-compute strobe overrides early so they're available for crossfade
       let strobeOverridesEarly: Map<string, { active: boolean; speed: number }> | null =
         strobeTracksRef?.current && strobeTracksRef.current.length > 0
@@ -1374,21 +1385,31 @@ export function useDmxPlayback(options: {
 
       // Évalue les timelines optimisées UNE fois par frame. Leur sortie reste
       // un simple snapshot : elle sera fusionnée fixture par fixture ci-dessous.
-      let optimizedDmx: Record<number, number> | null = null;
+      const optimizedByUniverse = new Map<number, Record<number, number>>();
       const optimizedRuntimes = autoloopRuntimeRef.current;
       if (optimizedRuntimes.length > 0) {
         const totalBeats = ct * Math.max(1, autoloopBpmRef.current) / 60;
         const bar = Math.floor(totalBeats / 4);
         const beat = totalBeats - bar * 4;
-        optimizedDmx = {};
         for (const runtime of optimizedRuntimes) {
           runtime.engine.onBarBeat(bar, beat);
-          Object.assign(optimizedDmx, runtime.frame());
+          const frame = runtime.frame();
+          // Les timelines historiques sans univers conservent leur comportement
+          // broadcast ; les nouvelles sont strictement isolées par univers.
+          const targets = runtime.universe === undefined
+            ? [...analysis.byUniverse.keys()]
+            : [runtime.universe];
+          for (const universe of targets) {
+            const target = optimizedByUniverse.get(universe) ?? {};
+            Object.assign(target, frame);
+            optimizedByUniverse.set(universe, target);
+          }
         }
       }
 
       for(const[uniIdx,fixtures]of analysis.byUniverse.entries()){
         const uid=analysis.uniIds[uniIdx];if(!uid)continue;
+        const optimizedDmx = optimizedByUniverse.get(uniIdx) ?? null;
         const chVals:Record<number,number>={};
 
         for(let fi=0;fi<fixtures.length;fi++){
@@ -2006,7 +2027,15 @@ if (fa.isLaser) {
               const zpos = fixturePositions?.[pf.id];
                 const zeroPd = zpos ? zeroDmxOffset(zpos.centerPan, 'pan') : 0;
                 const zeroTd = zpos ? zeroDmxOffset(zpos.centerTilt, 'tilt') : 0;
-              if(amplitude>0){
+              // Les axes matérialisés par la timeline sont écrits après le crossfade :
+               // ne pas recalculer leur trajectoire legacy ici.
+               const optimizedHasMovement = !trackMovement && !!optimizedDmx &&
+                 !chaserCtlFrame.has(pf.id) && !showCtlFrame.has(pf.id) && !sceneCtlFrame.has(pf.id) &&
+                 (fa.panOffsets.some((offset) => optimizedDmx[pf.startAddress + offset] !== undefined) ||
+                   fa.tiltOffsets.some((offset) => optimizedDmx[pf.startAddress + offset] !== undefined));
+               if (optimizedHasMovement) {
+                 // Écriture différée dans la fusion optimisée (avec clamps).
+               }else if(amplitude>0){
                 // Boucle de mouvement section-aware (engine/autoscript-loops) :
                 // la cue porte les bornes de sa section → la trajectoire est
                 // lue dans une vraie boucle (échantillonnage anti-aliasé,
@@ -2215,60 +2244,9 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
           }
         }
 
-        // Remplace la couche autoscript par les keys optimisées. Ce chemin
-        // n'est activé qu'en l'absence de pistes authored (voir QuickShowView).
-        // Les canaux non couverts par la timeline conservent le résultat du
-        // moteur historique (fine, auxiliaires, canaux nominaux…).
-        if (optimizedDmx) {
-          for (const fa of fixtures) {
-            const pf = fa.fixture;
-            const fp = fixturePositions?.[pf.id];
-            const targeted = manualTargetRef.has(pf.id) || hasSceneAim(pf.id);
-            const base = pf.startAddress;
-            const end = base + pf.channelCount;
-            const panAddrs = new Set(fa.panOffsets.map((offset) => base + offset));
-            const tiltAddrs = new Set(fa.tiltOffsets.map((offset) => base + offset));
-            for (const [addrText, value] of Object.entries(optimizedDmx)) {
-              const addr = Number(addrText);
-              if (addr < base || addr >= end) continue;
-              if (targeted && (panAddrs.has(addr) || tiltAddrs.has(addr))) continue;
-              chVals[addr] = value;
-            }
-            if (!targeted) {
-              const zeroPd = zeroDmxOffset(fp?.centerPan, 'pan');
-              const zeroTd = zeroDmxOffset(fp?.centerTilt, 'tilt');
-              const limits = panTiltLimits.perFixture?.[pf.id];
-              const panLimit = limits?.pan ?? panTiltLimits.pan;
-              const tiltLimit = limits?.tilt ?? panTiltLimits.tilt;
-              for (const offset of fa.panOffsets) {
-                const addr = base + offset;
-                if (optimizedDmx[addr] === undefined) continue;
-                let value = zeroPd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr]);
-                value = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, value));
-                chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan));
-              }
-              for (const offset of fa.tiltOffsets) {
-                const addr = base + offset;
-                if (optimizedDmx[addr] === undefined) continue;
-                let value = zeroTd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampTiltToStage(optimizedDmx[addr], fp.y) : optimizedDmx[addr]);
-                value = Math.max(128 + zeroTd - tiltLimit, Math.min(128 + zeroTd + tiltLimit, value));
-                chVals[addr] = Math.round(clampTiltZoneDmx(value, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt));
-              }
-              fa.panFineOffsets.forEach((offset, index) => {
-                const coarse = fa.panOffsets[index];
-                if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined) chVals[base + offset] = 0;
-              });
-              fa.tiltFineOffsets.forEach((offset, index) => {
-                const coarse = fa.tiltOffsets[index];
-                if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined) chVals[base + offset] = 0;
-              });
-            }
-          }
-        }
-
-        // Une timeline optimisée porte déjà ses propres rampes : ne pas la
-        // mélanger avec le snapshot de la cue legacy suivante.
-        if(crossfadeT>0&&nextCueDmx && !optimizedDmx && !(efxPtOverrides && efxPtOverrides.size>0)){
+        // Crossfade legacy d'abord ; les keys optimisées sont fusionnées après,
+        // uniquement sur les canaux laissés libres par les pistes authored.
+        if(crossfadeT>0&&nextCueDmx && !(efxPtOverrides && efxPtOverrides.size>0)){
           const nextUni=nextCueDmx.find(n=>n.universe===uniIdx);
           if(nextUni){
             const nextCh=nextUni.channelValues;
@@ -2279,6 +2257,81 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
                 ?Math.round(chVals[ch]*(1-crossfadeT)+nextCh[ch]*crossfadeT)
                 :Math.round(nextCh[ch]*crossfadeT);
             }
+          }
+        }
+
+        // Fusion optimisée PAR CANAL : une piste ne désactive plus tout le
+        // chemin optimisé, seulement les familles qu'elle contrôle réellement.
+        if (optimizedDmx) {
+          for (const fa of fixtures) {
+            const pf = fa.fixture;
+            const fp = fixturePositions?.[pf.id];
+            const base = pf.startAddress;
+            const end = base + pf.channelCount;
+            const targeted = manualTargetRef.has(pf.id) || hasSceneAim(pf.id);
+            const explicit = new Set<number>();
+            let movement = !!efxPtOverrides?.has(pf.id);
+            let color = colorTrackColors.has(pf.id);
+            let dimmer = !!dimmerOverrides?.get(pf.id);
+            let strobe = !!strobeOverrides?.get(pf.id);
+            for (const { ft } of fixtureTrackMap.get(pf.id) ?? []) {
+              const active = (blocks: Array<{ time: number; endTime: number }> | undefined) =>
+                blocks?.some((block) => ct >= block.time && ct < block.endTime) ?? false;
+              movement = movement || active(ft.movementBlocks);
+              color = color || active(ft.colorBlocks);
+              dimmer = dimmer || active(ft.dimmerBlocks);
+              strobe = strobe || active(ft.strobeBlocks);
+              for (const address of Object.keys(ft.channelOverrides ?? {})) explicit.add(Number(address));
+            }
+            for (const address of Object.keys(efxMap)) {
+              const numeric = Number(address);
+              if (numeric >= base && numeric < end) explicit.add(numeric);
+            }
+            const priority: AutoscriptChannelPriority = {
+              all: !!blackoutOverrides?.get(pf.id)?.active ||
+                chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id) || sceneCtlFrame.has(pf.id),
+              movement, color, dimmer, strobe, channels: explicit,
+            };
+            const families = fixtureChannelFamilies(fa, base);
+            const allowed = (address: number) => optimizedChannelAllowed(address, families, priority) &&
+              !(targeted && families.movement.has(address));
+            for (const [addrText, value] of Object.entries(optimizedDmx)) {
+              const addr = Number(addrText);
+              if (addr >= base && addr < end && allowed(addr)) chVals[addr] = value;
+            }
+            const zeroPd = zeroDmxOffset(fp?.centerPan, 'pan');
+            const zeroTd = zeroDmxOffset(fp?.centerTilt, 'tilt');
+            const limits = panTiltLimits.perFixture?.[pf.id];
+            const panLimit = limits?.pan ?? panTiltLimits.pan;
+            const tiltLimit = limits?.tilt ?? panTiltLimits.tilt;
+            for (const offset of fa.panOffsets) {
+              const addr = base + offset;
+              if (optimizedDmx[addr] === undefined || !allowed(addr)) continue;
+              let value = zeroPd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr]);
+              value = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, value));
+              chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan));
+              if (offset === fa.panOffsets[0]) chaserHoldRef.current.set(pf.id, {
+                ...(chaserHoldRef.current.get(pf.id) ?? { pan: 128, tilt: 128 }), pan: chVals[addr],
+              });
+            }
+            for (const offset of fa.tiltOffsets) {
+              const addr = base + offset;
+              if (optimizedDmx[addr] === undefined || !allowed(addr)) continue;
+              let value = zeroTd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampTiltToStage(optimizedDmx[addr], fp.y) : optimizedDmx[addr]);
+              value = Math.max(128 + zeroTd - tiltLimit, Math.min(128 + zeroTd + tiltLimit, value));
+              chVals[addr] = Math.round(clampTiltZoneDmx(value, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt));
+              if (offset === fa.tiltOffsets[0]) chaserHoldRef.current.set(pf.id, {
+                ...(chaserHoldRef.current.get(pf.id) ?? { pan: 128, tilt: 128 }), tilt: chVals[addr],
+              });
+            }
+            fa.panFineOffsets.forEach((offset, index) => {
+              const coarse = fa.panOffsets[index];
+              if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined && allowed(base + coarse)) chVals[base + offset] = 0;
+            });
+            fa.tiltFineOffsets.forEach((offset, index) => {
+              const coarse = fa.tiltOffsets[index];
+              if (offset !== null && coarse !== undefined && optimizedDmx[base + coarse] !== undefined && allowed(base + coarse)) chVals[base + offset] = 0;
+            });
           }
         }
 

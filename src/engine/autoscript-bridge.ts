@@ -13,6 +13,7 @@ import {
   PositionCue,
   AttributeCue,
   FixtureCategory,
+  MovementShape,
   BEATS_PER_BAR,
 } from './autoloop-types';
 import { generateAutoscript, type AutoscriptInput } from './autoscript-generator';
@@ -23,28 +24,35 @@ import type { PatchedFixture } from '../stores/showStore';
 import type { DmxFixtureDefinition } from '../hooks/dmx-cues';
 import type { CueInput } from '../hooks/dmx-cues';
 
+/** Durée autoscript adaptée au morceau, sur la grille supportée par Autoloop. */
+export function resolveAutoscriptTargetBars(
+  cues: CueInput[],
+  bpm: number,
+  durationSeconds?: number,
+): 8 | 16 | 32 | 64 | 128 {
+  const cueEnd = cues.reduce((end, cue) => Math.max(
+    end,
+    Number((cue as any).sectionEnd ?? (cue as any).endTime ?? cue.time ?? 0),
+  ), 0);
+  const duration = Math.max(0, Number(durationSeconds ?? 0), cueEnd);
+  const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
+  const barsNeeded = Math.max(1, Math.ceil((duration * safeBpm / 60) / BEATS_PER_BAR));
+  const choices = [8, 16, 32, 64, 128] as const;
+  return choices.find((bars) => bars >= barsNeeded) ?? 128;
+}
+
 /**
  * Mapping des patterns de mouvement genCues → PositionCue.shape
  * (effect-engine utilise les mêmes noms que MovementPattern).
  */
-function mapMovementPattern(pattern: string): 'circle' | 'figure_eight' {
-  const map: Record<string, 'circle' | 'figure_eight'> = {
-    circle: 'circle',
-    figure8: 'figure_eight',
-    sweep: 'circle',       // fallback: cercle simple
-    zigzag: 'circle',
-    bounce: 'circle',
-    wave: 'circle',
-    pulse: 'circle',
-    diamond: 'circle',
-    spiral: 'circle',
-    heartbeat: 'circle',
-    randomWalk: 'figure_eight',
-    panOnly: 'circle',
-    tiltOnly: 'circle',
-    static: 'circle',
-  };
-  return map[pattern] ?? 'circle';
+function mapMovementPattern(pattern: string): MovementShape {
+  if (pattern === 'figure8') return 'figure_eight';
+  const supported: ReadonlySet<string> = new Set<MovementShape>([
+    'circle', 'figure_eight', 'square', 'zigzag', 'sweep', 'wave', 'bounce',
+    'pulse', 'static', 'spiral', 'heartbeat', 'randomWalk', 'panOnly',
+    'tiltOnly', 'diamond', 'intro', 'verse', 'chorus', 'bridge', 'drop', 'outro',
+  ]);
+  return supported.has(pattern) ? pattern as MovementShape : 'circle';
 }
 
 /**
@@ -229,6 +237,46 @@ function hexToRgb(hex: string): [number, number, number] {
  * @param bpm — tempo pour le verrouillage beat
  * @returns Map<category, AutoloopTimeline> — une timeline par catégorie présente
  */
+export function cuesToAutoloopTimelineList(
+  cues: CueInput[],
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  bpm: number = 120,
+  positions?: Record<string, { centerPan?: number; centerTilt?: number }>,
+): import('./autoloop-types').AutoloopTimeline[] {
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes, positions);
+  const targets = [...new Set(autoloopFixtures.map((f) => `${f.category}|${f.universe}`))];
+  const energyCurve = buildEnergyCurve(cues, targetBars, bpm);
+  const positionCues = extractPositionCues(cues);
+  const colorCues = extractColorCues(cues);
+  const dimmerCues = extractDimmerCues(cues);
+  const strobeCues = extractStrobeCues(cues);
+  const result: import('./autoloop-types').AutoloopTimeline[] = [];
+
+  for (const target of targets) {
+    const [category, universeText] = target.split('|');
+    const universe = Number(universeText);
+    const targetFixtures = autoloopFixtures.filter((f) => f.category === category && f.universe === universe);
+    if (targetFixtures.length === 0) continue;
+    result.push(generateAutoscript({
+      targetBars,
+      fixtures: targetFixtures,
+      category: category as FixtureCategory,
+      universe,
+      positionCues,
+      attributeCues: colorCues,
+      dimmerCues,
+      strobeCues,
+      energyCurve,
+      rules: { minColorRepeatBars: 2, colorChangeEveryBars: 4 },
+    }));
+  }
+  return result;
+}
+
+/** API historique : une timeline par catégorie pour les banques mono-univers. */
 export function cuesToAutoloopTimelines(
   cues: CueInput[],
   patchedFixtures: PatchedFixture[],
@@ -238,46 +286,10 @@ export function cuesToAutoloopTimelines(
   bpm: number = 120,
   positions?: Record<string, { centerPan?: number; centerTilt?: number }>,
 ): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
-  // 1. Convertir fixtures patchées → AutoloopFixture (avec channelMap, caps, etc.)
-  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes, positions);
-
-  // 2. Grouper par catégorie
-  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
-
-  // 3. Construire l'energyCurve globale (une valeur par beat sur tout le loop)
-  const energyCurve = buildEnergyCurve(cues, targetBars, bpm);
-
-  // 4. Extraire les cues communes (mouvements, couleurs, dimmer, strobe)
-  const positionCues = extractPositionCues(cues);
-  const colorCues = extractColorCues(cues);
-  const dimmerCues = extractDimmerCues(cues);
-  const strobeCues = extractStrobeCues(cues);
-
-  // 5. Générer une timeline par catégorie
   const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
-
-  for (const category of categories) {
-    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
-    if (categoryFixtures.length === 0) continue;
-
-    const timeline = generateAutoscript({
-      targetBars,
-      fixtures: categoryFixtures,
-      category,
-      positionCues,
-      attributeCues: colorCues,
-      dimmerCues,
-      strobeCues,
-      energyCurve,
-      rules: {
-        minColorRepeatBars: 2,
-        colorChangeEveryBars: 4,
-      },
-    });
-
-    result.set(category, timeline);
-  }
-
+  for (const timeline of cuesToAutoloopTimelineList(
+    cues, patchedFixtures, fixtureDefs, universes, targetBars, bpm, positions,
+  )) result.set(timeline.category, timeline);
   return result;
 }
 
@@ -321,11 +333,27 @@ export async function quickShowToAutoloopTimelines(
   return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm, positions);
 }
 
+/** Variante multi-univers consommée par la lecture live et les presets. */
+export async function quickShowToAutoloopTimelineList(
+  input: QuickShowAutoscriptInput,
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  positions?: Record<string, { centerPan?: number; centerTilt?: number }>,
+): Promise<import('./autoloop-types').AutoloopTimeline[]> {
+  const { genCues } = await import('../views/QuickShowView');
+  const cues = genCues(
+    input.sections, input.bpm, input.beatDivision, input.cfg, input.manualCues,
+    input.regenSeed, input.analysis, input.scenes,
+  );
+  return cuesToAutoloopTimelineList(cues, patchedFixtures, fixtureDefs, universes, targetBars, input.bpm, positions);
+}
+
 /**
- * Les pistes authored ont une priorité que la timeline autoscript ne connaît
- * pas. Leur présence impose donc le chemin DMX historique, qui applique déjà
- * toute la chaîne de priorités (EFX < chaser < show < scène, couleur/dimmer…).
- * Une piste vide ne désactive pas le chemin optimisé.
+ * Détecte la présence de contenu authored (diagnostic et tests de priorité).
+ * La lecture utilise ensuite le masque par canal de dmx-playback : une piste
+ * ne désactive que les familles de canaux qu'elle contrôle réellement.
  */
 export function hasAuthoredTrackOverrides(source: any): boolean {
   if (!source) return false;

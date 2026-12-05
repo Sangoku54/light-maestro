@@ -82,6 +82,7 @@ export function loopThemeText(id: string): { label: string; hint: string } | nul
 export const BEATS_PER_BAR = 4;
 
 import type { DmxFixtureCapability } from '../hooks/dmx-cues';
+import { evalEffect, type EffectPattern } from './effect-engine';
 
 /** Mode de répétition d'un Autoloop. */
 export type RepeatMode = 'infinite' | 'track_duration';
@@ -103,7 +104,7 @@ export type RepeatMode = 'infinite' | 'track_duration';
 export type FixtureCategory = 'Wash_Primary' | 'Wash_Secondary' | 'Spot';
 
 /** Forme de mouvement disponible pour un cue de position. */
-export type MovementShape = 'circle' | 'figure_eight';
+export type MovementShape = 'circle' | 'figure_eight' | Exclude<EffectPattern, 'circle' | 'figure8'>;
 
 /**
  * Description DMX statique d'une fixture physique.
@@ -215,6 +216,8 @@ export interface AutoloopTimeline {
   id: string;
   bars: number;
   category: FixtureCategory;
+  /** Univers DMX ciblé (0-based). Absent sur les timelines historiques. */
+  universe?: number;
   keys: ChannelKey[];
   positionCue?: PositionCue | null;
   /**
@@ -257,10 +260,11 @@ export function timelineLengthBeats(timeline: AutoloopTimeline): number {
  */
 export function computePan(cue: PositionCue, beat: number): number {
   const center = cue.centerPan ?? 128;
-  if (cue.shape === 'circle') {
-    return clampDmx(center + cue.radius * Math.cos(cue.speed * beat + cue.phase));
-  }
-  return clampDmx(center + cue.radius * Math.sin(cue.speed * beat + cue.phase));
+  const phase = cue.speed * beat + cue.phase;
+  if (cue.shape === 'circle') return clampDmx(center + cue.radius * Math.cos(phase));
+  if (cue.shape === 'figure_eight') return clampDmx(center + cue.radius * Math.sin(phase));
+  const [pan] = evalEffect(cue.shape as EffectPattern, phase, 0);
+  return clampDmx(center + cue.radius * pan);
 }
 
 /**
@@ -274,8 +278,9 @@ export function computePan(cue: PositionCue, beat: number): number {
  */
 export function computeTilt(cue: PositionCue, beat: number): number {
   const center = cue.centerTilt ?? 128;
-  if (cue.shape === 'circle') {
-    return clampDmx(center + cue.radius * Math.sin(cue.speed * beat + cue.phase));
-  }
-  return clampDmx(center + cue.radius * Math.sin(2 * cue.speed * beat + cue.phase));
+  const phase = cue.speed * beat + cue.phase;
+  if (cue.shape === 'circle') return clampDmx(center + cue.radius * Math.sin(phase));
+  if (cue.shape === 'figure_eight') return clampDmx(center + cue.radius * Math.sin(2 * phase));
+  const [, tilt] = evalEffect(cue.shape as EffectPattern, phase, 0);
+  return clampDmx(center + cue.radius * tilt);
 }

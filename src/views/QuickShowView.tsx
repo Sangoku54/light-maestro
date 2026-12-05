@@ -32,7 +32,7 @@ import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-impo
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
-import { cuesToAutoloopTimelines, hasAuthoredTrackOverrides, quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
+import { cuesToAutoloopTimelineList, quickShowToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { deserializeSongPresetRuntime, serializeSongPresetRuntime } from '../engine/song-preset-playback';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
@@ -2625,17 +2625,17 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         const tierMultipliers = { primary: qs.tierConfig?.primary || 100, secondary: qs.tierConfig?.secondary || 70, tertiary: qs.tierConfig?.tertiary || 40 };
         
         // Generate autoloop timelines from cues (new optimized path)
-        let autoloopTimelines: Map<string, AutoloopTimeline> = new Map();
+        let autoloopTimelines: AutoloopTimeline[] = [];
         try {
           const patchedFixtures = store.patchedFixtures;
           const fixtureDefs = fixtureDefsRef.current;
           const universes = store.universes.map(u => ({ id: u.id }));
-          autoloopTimelines = await quickShowToAutoloopTimelines(
+          autoloopTimelines = await quickShowToAutoloopTimelineList(
             { sections, bpm: effectiveBpm, beatDivision: qs.beatDivision || 4, cfg: qs, manualCues, regenSeed: key, analysis: resolvedAnalysis, scenes: useShowStore.getState().scenes as any },
             patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id)),
             fixtureDefs,
             universes,
-            16,
+            resolveAutoscriptTargetBars(currentCues, effectiveBpm, resolvedAnalysis?.duration),
             store.fixturePositions,
           );
         } catch (e) {
@@ -2666,7 +2666,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           audioFileBase64: audioDataUrl || '',
           audioFileName,
           dmxCues: dmxCuesArray,
-          autoloopTimelines: Array.from(autoloopTimelines.entries()).map(([cat, tl]) => ({ category: cat, timeline: tl })),
+          autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           quickShow: { ...qs, regenSeed: key },
           trackAnalysis: resolvedAnalysis,
           sections,
@@ -2685,7 +2685,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         const data: any = {
           analysis: resolvedAnalysis,
           dmxCues: dmxCuesArray,
-          autoloopTimelines: Array.from(autoloopTimelines.entries()).map(([cat, tl]) => ({ category: cat, timeline: tl })),
+          autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           sections,
           quickShow: { ...qs, regenSeed: key },
           manualCues,
@@ -2767,18 +2767,15 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           efxTracksRef, effectsRef, fixtureGroupsRef,
           chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef,
         );
-        const exportAutoloopTimelines = hasAuthoredTrackOverrides({
-          manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
-          chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
-        }) ? [] : Array.from(cuesToAutoloopTimelines(
+        const exportAutoloopTimelines = cuesToAutoloopTimelineList(
           currentCues,
           pf.filter((fixture) => !disabledFixtures.has(fixture.id)),
           fDefs,
           uni,
-          16,
+          resolveAutoscriptTargetBars(currentCues, effectiveBpm, resolvedAnalysis?.duration),
           effectiveBpm,
           store.fixturePositions,
-        ).values()).map((timeline) => ({ category: timeline.category, timeline }));
+        ).map((timeline) => ({ category: timeline.category, timeline }));
         const exportRuntime = serializeSongPresetRuntime({
           fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
           chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
@@ -2970,25 +2967,21 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   fixtureDefsRef.current = fixtureDefs;
 
   // Chemin optimisé RÉELLEMENT consommé par la lecture live. Les pistes
-  // authored gardent le moteur historique : la timeline ne connaît pas leurs
-  // priorités. Les fixtures décochées sont exclues dès la génération.
+  // authored sont partagées par canal dans useDmxPlayback ; les fixtures
+  // décochées sont exclues dès la génération.
   const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
     if (showB || cues.length === 0 || patchedFixtures.length === 0 || fixtureDefs.size === 0) return [];
-    if (hasAuthoredTrackOverrides({
-      manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
-      chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
-    })) return [];
     try {
       const enabledFixtures = patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id));
-      return Array.from(cuesToAutoloopTimelines(
+      return cuesToAutoloopTimelineList(
         cues,
         enabledFixtures,
         fixtureDefs,
         universes,
-        16,
+        resolveAutoscriptTargetBars(cues, effectiveBpm, resolvedAnalysis?.duration),
         effectiveBpm,
         fixturePositions,
-      ).values());
+      );
     } catch (error) {
       console.warn('[autoscript] optimized live generation failed; using legacy playback', error);
       return [];

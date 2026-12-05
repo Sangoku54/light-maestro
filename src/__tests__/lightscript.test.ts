@@ -177,6 +177,31 @@ describe('LightScript — Compilation', () => {
     expect(compiled.positionCues![0].radius).toBe(120);
     expect(compiled.positionCues![0].speed).toBe(1.5);
   });
+
+  it('compile les vraies valeurs couleur, intensité et pattern', () => {
+    const compiled = compileLightScript(parseLightScript(
+      "onBeat(1) { color('#12a0ff'); intensity('low'); pattern('zigzag'); }",
+    ));
+    expect(compiled.attributeCues![0].values).toEqual({ red: 0x12, green: 0xa0, blue: 0xff });
+    expect(compiled.dimmerCues![0].values.dimmer).toBe(90);
+    expect(compiled.positionCues![0].shape).toBe('zigzag');
+  });
+
+  it('préserve les valeurs numériques zéro', () => {
+    const compiled = compileLightScript(parseLightScript(
+      'onBeat(1) { pattern(\'panOnly\'); radius(0); dimmer(0); wheel(0); }',
+    ));
+    expect(compiled.dimmerCues![0].values.dimmer).toBe(0);
+    expect(compiled.attributeCues![0].values.wheel).toBe(0);
+    expect(compiled.positionCues![0].radius).toBe(0);
+  });
+
+  it('compile une palette en plusieurs vraies couleurs', () => {
+    const compiled = compileLightScript(parseLightScript("onSection('chorus') { palette('party'); }"));
+    expect(compiled.attributeCues).toHaveLength(3);
+    expect(compiled.attributeCues![0].values).toEqual({ red: 255, green: 0, blue: 255 });
+    expect(compiled.attributeCues![1].values).toEqual({ red: 0, green: 255, blue: 255 });
+  });
 });
 
 describe('LightScript — Évaluation complète', () => {
