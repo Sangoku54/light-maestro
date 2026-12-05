@@ -89,6 +89,9 @@ export const SongPresetPlayer: React.FC<{
   const [defs, setDefs] = useState<Map<string, any>>(new Map());
   const currentTimeRef = useRef(0);
   const totalDurRef = useRef(0);
+  const [isAudioLoading, setIsAudioLoading] = useState(true);
+  const [isAudioReady, setIsAudioReady] = useState(false);
+  const [isPlaying, setIsPlaying] = useState(false);
 
   const overrideCuesRef = useRef<any[]>([]);
   // Fixtures décochées dans l'autoscript QuickShow : le widget doit les
@@ -290,18 +293,20 @@ export const SongPresetPlayer: React.FC<{
           hasAudio = true;
           audioReady = true;
         }
+        setIsAudioReady(true);
       } catch { /* keep virtual clock running */ }
       // Si pas d'audio du tout, on démarre l'horloge virtuelle maintenant
       if (!hasAudio) {
         startWall = performance.now();
         audioReady = true;
       }
+      setIsAudioReady(true);
     })();
 
     const raf = () => {
       // N'avance l'horloge QUE si l'audio est prêt (chargé + démarré, OU pas d'audio du tout)
       // Cela évite le décalage de plusieurs secondes pendant le chargement base64.
-      if (!audioReady) {
+      if (!isAudioReady) {
         rafId = requestAnimationFrame(raf);
         return;
       }
@@ -315,7 +320,11 @@ export const SongPresetPlayer: React.FC<{
       if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);
     };
-    rafId = requestAnimationFrame(raf);
+    
+    // Only start RAF loop and DMX playback when audio is ready
+    if (isAudioReady && !isAudioLoading) {
+      rafId = requestAnimationFrame(raf);
+    }
 
     return () => {
       cancelled = true;
@@ -328,8 +337,9 @@ export const SongPresetPlayer: React.FC<{
   }, [preset]);
 
   // The full live playback engine (same one QuickShow uses)
+  // Only start playback when audio is ready to avoid lag between click and audio start
   useDmxPlayback({
-    isPlaying: true,
+    isPlaying: isAudioReady && !isAudioLoading,
     currentTimeRef,
     cues,
     patchedFixtures,
