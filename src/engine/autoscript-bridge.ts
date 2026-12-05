@@ -18,6 +18,7 @@ import {
 import { generateAutoscript, type AutoscriptInput } from './autoscript-generator';
 import { toAutoloopFixtures } from './autoloop-runtime';
 import { evalLightScript, validateLightScript } from './lightscript';
+import { getSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from './serato-bridge';
 import type { PatchedFixture } from '../stores/showStore';
 import type { DmxFixtureDefinition } from '../hooks/dmx-cues';
 import type { CueInput } from '../hooks/dmx-cues';
@@ -373,6 +374,89 @@ export function lightScriptToAutoloopTimelines(
       dimmerCues: scriptInput.dimmerCues,
       strobeCues: scriptInput.strobeCues,
       rules: scriptInput.rules,
+    });
+
+    result.set(category, timeline);
+  }
+
+  return result;
+}
+
+/**
+ * Génère des timelines à partir d'une analyse Serato DJ Pro.
+ *
+ * Lit les fichiers .analysis de Serato pour extraire beatgrid, BPM, sections,
+ * puis génère des cues compatibles avec notre autoscript.
+ *
+ * @param audioFile Chemin du fichier audio à analyser
+ * @param patchedFixtures Fixtures patchées
+ * @param fixtureDefs Définitions de fixtures
+ * @param universes Univers DMX
+ * @param targetBars Durée du loop en bars
+ * @param bpm Tempo (fallback si pas de BPM Serato)
+ * @returns Map<category, AutoloopTimeline> — timelines prêtes à jouer
+ */
+export function seratoToAutoloopTimelines(
+  audioFile: string,
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  bpm: number = 120,
+): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
+  // 1. Lire l'analyse Serato
+  const analysis = getSeratoAnalysis(audioFile);
+  if (!analysis) {
+    console.warn('No Serato analysis found for', audioFile);
+    return new Map();
+  }
+
+  // 2. Convertir en sections compatibles autoscript
+  const sections = seratoToAutoscript(analysis);
+  const seratoBpm = analysis.bpm ?? bpm;
+
+  // 3. Convertir fixtures patchées → AutoloopFixture
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+
+  // 4. Grouper par catégorie
+  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
+
+  // 5. Générer une timeline par catégorie avec les sections Serato
+  const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
+
+  for (const category of categories) {
+    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
+    if (categoryFixtures.length === 0) continue;
+
+    // Utiliser les sections Serato pour générer les cues
+    const cues = sections.map((section, i) => ({
+      time: section.startTime,
+      section: section.type,
+      sectionStart: section.startTime,
+      sectionEnd: section.endTime,
+      effect: `${section.type} #${i + 1}`,
+      intensity: section.energy > 0.7 ? 'high' : section.energy > 0.4 ? 'medium' : 'low',
+      colors: ['#ff0000', '#00ff00', '#0000ff'], // palette par défaut
+      color: ['#ff0000', '#00ff00', '#0000ff'][i % 3],
+      strobe: section.type === 'drop' && section.energy > 0.7,
+      energy: section.energy,
+      movement: section.type === 'drop' ? 'spiral' : section.type === 'chorus' ? 'circle' : 'sweep',
+      movementAmplitude: 64 + section.energy * 64,
+      movementSpeed: 1.0 + section.energy,
+      bpm: seratoBpm,
+    }));
+
+    const timeline = generateAutoscript({
+      targetBars,
+      fixtures: categoryFixtures,
+      category,
+      positionCues: [],
+      attributeCues: [],
+      energyCurve: sections.map((s) => s.energy),
+      rules: {
+        minColorRepeatBars: 2,
+        colorChangeEveryBars: 4,
+      },
     });
 
     result.set(category, timeline);

@@ -35,6 +35,7 @@ import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { quickShowToAutoloopTimelines } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
+import { getSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
@@ -534,6 +535,7 @@ export function genCues(
   regenSeed?: number | string,
   analysis?: TrackAnalysis | null,
   scenes?: Array<{ id: string; name: string; channels: Record<number, number> }>,
+  audioFile?: { file?: File; path?: string },
 ): any[] {
   const cues: any[] = [];
   const interval = getBeatInterval(bpm, beatDivision);
@@ -593,6 +595,21 @@ export function genCues(
     // régulière (effet "pro DJ" plutôt que "métronome").
     const phraseGrid = cfg.phraseAware !== false ? detectPhraseGrid(analysis) : null;
     const usePhraseGrid = phraseGrid && phraseGrid.phrases.length > 0;
+
+    // ── Serato Bridge : utilisation de l'analyse Serato DJ Pro ──
+    // Si un fichier .analysis Serato existe pour l'audio, l'utiliser pour
+    // enrichir la génération de cues (beatgrid, BPM, sections).
+    let seratoAnalysis: SeratoAnalysis | null = null;
+    let useSerato = false;
+    if (audioReactive && audioFile && audioFile.file) {
+      const seratoAnalysisResult = getSeratoAnalysis(audioFile.file.path);
+      if (seratoAnalysisResult) {
+        seratoAnalysis = seratoAnalysisResult;
+        useSerato = true;
+      }
+    }
+    // Convertir l'analyse Serato en sections compatibles genCues
+    const seratoSections = useSerato ? seratoToAutoscript(seratoAnalysis!) : [];
 
     // ── Genre + atmosphere extraction for movement selection ──
     // cfg.musicStyle explicitly overrides detected genre
@@ -976,6 +993,40 @@ export function genCues(
         });
       }
     }
+
+    // ── Serato Bridge : ajouter les cues dérivées de l'analyse Serato ──
+    // Si une analyse Serato est disponible, on ajoute les cues dérivées
+    // de l'analyse Serato en plus des cues normales.
+    if (useSerato && seratoSections.length > 0) {
+      for (const seratoSection of seratoSections) {
+        // Créer une cue basée sur la section Serato
+        const seratoCue = {
+          time: seratoSection.startTime,
+          section: seratoSection.type,
+          sectionStart: seratoSection.startTime,
+          sectionEnd: seratoSection.endTime,
+          effect: `Serato ${seratoSection.type}`,
+          intensity: seratoSection.energy > 0.7 ? 'high' : seratoSection.energy > 0.4 ? 'medium' : 'low',
+          colors: basePal,
+          color: basePal[0],
+          strobe: seratoSection.type === 'drop' && seratoSection.energy > 0.7,
+          energy: seratoSection.energy,
+          movement: seratoSection.type === 'drop' ? 'spiral' : seratoSection.type === 'chorus' ? 'circle' : 'sweep',
+          movementAmplitude: 64 + seratoSection.energy * 64,
+          movementSpeed: 1.0 + seratoSection.energy,
+          spatialPattern: selectSpatialPattern(seratoSection.type, seratoSection.energy, 'sweep'),
+          colorTemp: 'neutral',
+          strobeProbability: seratoSection.type === 'drop' ? 0.9 : 0,
+          dimmerPulseOnBeat: seratoSection.type === 'drop' || seratoSection.type === 'chorus',
+          bpm: seratoAnalysis?.bpm || bpm,
+          activeTiers: ACTIVE_TIERS[seratoSection.type] || ['primary'],
+          musicStyle: genre,
+          serato: true, // marqueur pour identifier les cues Serato
+        };
+        cues.push(seratoCue);
+      }
+    }
+
   } else {
     // ═══════════════════════════════════════════════════════
     // LEGACY: cycle-based (non-audio-reactive)
@@ -2563,7 +2614,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           audioBase64Raw = commaIdx > 0 ? audioDataUrl.slice(commaIdx + 1) : audioDataUrl;
         }
         // Batch-compute DMX cues for VC playback (all track types: fixture, color, strobe, dimmer, efx)
-        const currentCues = genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, useShowStore.getState().scenes as any);
+        const currentCues = genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, useShowStore.getState().scenes as any, audioFile);
         
         const store = useShowStore.getState();
         const pf = store.patchedFixtures;
@@ -2709,7 +2760,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           const comma = exportAudioBase64.indexOf(',');
           exportAudioBase64 = exportAudioBase64.slice(comma + 1);
         }
-        const currentCues = genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, useShowStore.getState().scenes as any);
+        const currentCues = genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, useShowStore.getState().scenes as any, audioFile);
         const store = useShowStore.getState();
         const pf = store.patchedFixtures;
         const uni = store.universes;
@@ -2869,8 +2920,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   /* ─── Cues generation ────────────────────────────── */
   const cues = useMemo(() => {
     if (sections.length === 0) return [];
-    return genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, scenesForAutoscript as any);
-  }, [sections, effectiveBpm, qs.beatDivision, qs.musicStyle, qs.colorScheme, qs.intensity, qs.movement, qs.sectionAware, qs.customPalette, qs.audioReactive, manualCues, key, resolvedAnalysis, scenesForAutoscript, qs.useScenesInAutoscript, qs.scenesAutoscriptWeight]);
+    return genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, scenesForAutoscript as any, audioFile);
+  }, [sections, effectiveBpm, qs.beatDivision, qs.musicStyle, qs.colorScheme, qs.intensity, qs.movement, qs.sectionAware, qs.customPalette, qs.audioReactive, manualCues, key, resolvedAnalysis, scenesForAutoscript, qs.useScenesInAutoscript, qs.scenesAutoscriptWeight, audioFile]);
   // Keep refs in sync for save handlers
   cuesRef.current = cues;
   fixtureDefsRef.current = fixtureDefs;
@@ -4310,7 +4361,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               onClick={() => {
                 const styleB = qs.musicStyle === 'techno' ? 'house' : 'techno';
                 const qsB = { ...qs, musicStyle: styleB };
-                const b = genCues(sections, effectiveBpm, qs.beatDivision || 4, qsB, manualCues, key + '_b', resolvedAnalysis);
+                const b = genCues(sections, effectiveBpm, qs.beatDivision || 4, qsB, manualCues, key + '_b', resolvedAnalysis, undefined, audioFile);
                 setCuesB(b);
                 setCompareStyle(styleB);
               }}

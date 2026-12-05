@@ -13,3 +13,6 @@ export * from './autoloop-banks';
 export * from './autoloop-engine';
 export * from './autoloop-themes';
 export * from './autoscript-bridge';
+export * from './serato-bridge';
+export * from './ableton-link';
+export * from './lightscript';
