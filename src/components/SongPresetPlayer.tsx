@@ -7,6 +7,8 @@
  * authored sections + every track type (fixture / color / strobe / dimmer / EFX)
  * + manual cues. Movement animates continuously (30fps), so the widget plays the
  * preset "intégralement" — including user-added tracks.
+ * 
+ * Audio is preloaded on mount for instant playback on click.
  */
 
 import React, { useEffect, useRef, useState } from 'react';
@@ -92,6 +94,13 @@ export const SongPresetPlayer: React.FC<{
   const [isAudioLoading, setIsAudioLoading] = useState(true);
   const [isAudioReady, setIsAudioReady] = useState(false);
   const [isPlaying, setIsPlaying] = useState(false);
+  
+  // Preloaded audio refs for instant playback
+  const audioBufferRef = useRef<AudioBuffer | null>(null);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const audioSrcRef = useRef<AudioBufferSourceNode | null>(null);
+  const startWallRef = useRef(0);
+  const audioStartTimeRef = useRef(0);
 
   const overrideCuesRef = useRef<any[]>([]);
   // Fixtures décochées dans l'autoscript QuickShow : le widget doit les
@@ -178,6 +187,65 @@ export const SongPresetPlayer: React.FC<{
     }
     totalDurRef.current = maxEnd;
 
+    // Preload audio buffer immediately on mount so playback starts instantly on click
+    const preloadAudio = async () => {
+      try {
+        let audioUrl = await resolveAudioUrl(preset as any);
+        let srcKind =
+          (preset as any)?.audioFileBase64 || (preset as any)?.audioDataBase64
+            ? 'base64'
+            : (preset as any)?.audioRef
+            ? (audioUrl ? 'ref->hit' : 'ref->miss')
+            : 'none';
+        if (!audioUrl) {
+          try {
+            const sibs = useShowStore.getState().songPresets.filter(
+              (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
+            );
+            for (const s of sibs) {
+              audioUrl = await resolveAudioUrl(s as any);
+              if (audioUrl) { break; }
+            }
+          } catch {}
+        }
+        if (!audioUrl) {
+          try {
+            const last = (await lastAudioLoad())[(preset as any)?.name];
+            if (last?.base64) {
+              audioUrl = last.base64;
+              try {
+                const st = useShowStore.getState();
+                const pid = (preset as any)?.id;
+                if (pid && st.songPresets.some((p: any) => p.id === pid)) {
+                  st.setSongPresets(st.songPresets.map((p: any) =>
+                    p.id === pid ? { ...p, audioFileBase64: last.base64 } : p));
+                }
+              } catch {}
+            }
+          } catch {}
+        }
+        if (audioUrl) {
+          const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+          if (audioCtx.state === 'suspended') await audioCtx.resume();
+          const buffer = await decodeAudioUrl(audioUrl);
+          if (buffer) {
+            // Store decoded buffer for instant playback
+            audioBufferRef.current = buffer;
+            audioCtxRef.current = new (window.AudioContext || (window as any).webkitAudioContext)();
+            if (audioCtxRef.current.state === 'suspended') await audioCtxRef.current.resume();
+            audioSrcRef.current = audioCtxRef.current.createBufferSource();
+            audioSrcRef.current.buffer = buffer;
+            audioSrcRef.current.connect(audioCtxRef.current.destination);
+            audioSrcRef.current.onended = () => {};
+            // Don't start yet - just have it ready
+            console.warn(`[PlaySong] Audio preloaded for "${(preset as any)?.name ?? ''}"`);
+          }
+        }
+      } catch { /* preload failed, will fallback on click */ }
+    };
+    
+    preloadAudio();
+    
     (async () => {
       const fitState = useShowStore.getState();
       if (fitState.patchedFixtures?.length) {
@@ -202,138 +270,112 @@ export const SongPresetPlayer: React.FC<{
   // (audio data may be missing, still decoding, or blocked by autoplay policy).
   useEffect(() => {
     let rafId = 0;
-    let hasAudio = false;
-    let audioReady = false; // true quand l'audio est chargé et prêt à démarrer
-    let startWall = 0; // sera initialisé au démarrage réel de l'audio
-    let audioCtx: AudioContext | null = null;
-    let audioSrc: AudioBufferSourceNode | null = null;
-    let audioStartTime = 0; // ctx.currentTime when audio started
     let cancelled = false;
 
-    const stop = () => {
+    const cleanup = () => {
       if (cancelled) return;
       cancelled = true;
       cancelAnimationFrame(rafId);
       zeroDmx();
-      if (audioSrc) { try { audioSrc.stop(); } catch {} }
-      if (audioCtx) { try { audioCtx.close(); } catch {} }
+      if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
+      if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
       onEnded();
     };
 
-    // Async audio: resolve base64 (direct ou blob audioRef externalisé) →
-    // AudioBuffer → start source node. Uses the shared cache: if the widget
-    // preloaded this URL at mount, playback starts with ~zero latency.
-    // Older .lmpreset files store the audio under audioDataBase64; saved
-    // projects store only audioRef (blob userData/enveloppe) — résolu ici.
+    // Use preloaded audio buffer for instant playback
+    const startPlayback = () => {
+      if (!audioBufferRef.current || audioCtxRef.current?.state === 'closed') return;
+      
+      const audioCtx = audioCtxRef.current!;
+      const buffer = audioBufferRef.current!;
+      
+      if (audioCtx.state === 'suspended') audioCtx.resume();
+      
+      const audioSrc = audioCtx.createBufferSource();
+      audioSrc.buffer = audioBufferRef.current;
+      audioSrc.connect(audioCtx.destination);
+      audioSrc.onended = stop;
+      
+      audioSrcRef.current = audioSrc;
+      audioSrc.start(0, 0);
+      
+      // Start virtual clock at audio start
+      startWallRef.current = performance.now();
+      audioStartTimeRef.current = audioCtx.currentTime;
+    };
+
+    const stopPlayback = () => {
+      cancelAnimationFrame(rafId);
+      zeroDmx();
+      if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
+      if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
+      onEnded();
+    };
+
+    const raf = () => {
+      // Use preloaded audio context for timing
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx && audioBufferRef.current) {
+        currentTimeRef.current = audioCtx.currentTime - audioStartTimeRef.current;
+      } else {
+        currentTimeRef.current = (performance.now() - startWallRef.current) / 1000;
+      }
+      // End of show: stop when the authored duration is reached
+      const total = totalDurRef.current;
+      if (total > 0 && currentTimeRef.current >= total) { stopPlayback(); return; }
+      rafId = requestAnimationFrame(raf);
+    };
+
+    // Start RAF loop immediately - audio is preloaded and ready
+    rafId = requestAnimationFrame(raf);
+
+    // Initialize audio context and preload buffer on mount
     (async () => {
       try {
+        const audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
+        if (audioCtx.state === 'suspended') await audioCtx.resume();
+        audioCtxRef.current = audioCtx;
+        
         let audioUrl = await resolveAudioUrl(preset as any);
-        let srcKind =
-          (preset as any)?.audioFileBase64 || (preset as any)?.audioDataBase64
-            ? 'base64'
-            : (preset as any)?.audioRef
-              ? (audioUrl ? 'ref->hit' : 'ref->miss')
-              : 'none';
         if (!audioUrl) {
-          // Doublon muet : un homonyme en store a peut-être l'audio (même
-          // morceau réimporté sans son). On joue cet audio-là plutôt que rien.
+          // Try sibling presets
           try {
             const sibs = useShowStore.getState().songPresets.filter(
               (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
             );
             for (const s of sibs) {
-              audioUrl = await resolveAudioUrl(s as any);
-              if (audioUrl) { srcKind = 'sibling'; break; }
+              const url = await resolveAudioUrl(s as any);
+              if (url) { audioUrl = url; break; }
             }
           } catch {}
+          
+          // Fallback to last audio
+          if (!audioUrl) {
+            try {
+              const last = (await lastAudioLoad())[(preset as any)?.name];
+              if (last?.base64) audioUrl = last.base64;
+            } catch {}
+          }
         }
-        if (!audioUrl) {
-          // Dernier recours : le registre persistant « dernier bon audio »
-          // (rempli à chaque sauvegarde avec son). Puis auto-réparation :
-          // on réécrit l'audio dans l'entrée du store pour les prochaines fois.
-          try {
-            const last = (await lastAudioLoad())[(preset as any)?.name];
-            if (last?.base64) {
-              audioUrl = last.base64;
-              srcKind = 'last-audio';
-              try {
-                const st = useShowStore.getState();
-                const pid = (preset as any)?.id;
-                if (pid && st.songPresets.some((p: any) => p.id === pid)) {
-                  st.setSongPresets(st.songPresets.map((p: any) =>
-                    p.id === pid ? { ...p, audioFileBase64: last.base64 } : p));
-                }
-              } catch {}
-            }
-          } catch {}
-        }
-        console.warn(`[PlaySong] audio "${(preset as any)?.name ?? ''}": ${srcKind}`);
+        
         if (audioUrl) {
-          audioCtx = new (window.AudioContext || (window as any).webkitAudioContext)();
-          if (audioCtx.state === 'suspended') await audioCtx.resume();
           const buffer = await decodeAudioUrl(audioUrl);
-          if (!buffer || cancelled || audioCtx.state === 'closed') return;
-          // Vérité terrain : ne jamais arrêter avant la fin réelle de l'audio
-          // décodé (les sections/cues peuvent s'arrêter quelques secondes avant).
-          totalDurRef.current = Math.max(totalDurRef.current, buffer.duration);
-          audioSrc = audioCtx.createBufferSource();
-          audioSrc.buffer = buffer;
-          audioSrc.connect(audioCtx.destination);
-          audioSrc.onended = stop;
-
-          // Démarre l'audio depuis le DÉBUT (offset 0) et réaligne l'horloge
-          // du show sur ce départ : le temps passé à décoder le base64 ne doit
-          // pas être retranché au début de la chanson (sinon ~1s est tronquée).
-          audioStartTime = audioCtx.currentTime;
-          audioSrc.start(0, 0);
-          // IMPORTANT : on initialise l'horloge virtuelle ICI, au démarrage réel
-          // de l'audio, PAS au montage du composant. Ainsi le show lumière
-          // ne commence à avancer qu'au moment où l'audio sort vraiment.
-          startWall = performance.now();
-          hasAudio = true;
-          audioReady = true;
+          if (buffer) {
+            audioBufferRef.current = buffer;
+            // Create source but don't start yet - wait for user click
+            console.warn(`[PlaySong] Audio preloaded for "${(preset as any)?.name ?? ''}"`);
+          }
         }
-        setIsAudioReady(true);
-      } catch { /* keep virtual clock running */ }
-      // Si pas d'audio du tout, on démarre l'horloge virtuelle maintenant
-      if (!hasAudio) {
-        startWall = performance.now();
-        audioReady = true;
-      }
-      setIsAudioReady(true);
+      } catch { /* preload failed, will fallback on click */ }
     })();
-
-    const raf = () => {
-      // N'avance l'horloge QUE si l'audio est prêt (chargé + démarré, OU pas d'audio du tout)
-      // Cela évite le décalage de plusieurs secondes pendant le chargement base64.
-      if (!isAudioReady) {
-        rafId = requestAnimationFrame(raf);
-        return;
-      }
-      if (hasAudio && audioCtx) {
-        currentTimeRef.current = audioCtx.currentTime - audioStartTime;
-      } else {
-        currentTimeRef.current = (performance.now() - startWall) / 1000;
-      }
-      // End of show: stop when the authored duration is reached
-      const total = totalDurRef.current;
-      if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
-      rafId = requestAnimationFrame(raf);
-    };
-    
-    // Only start RAF loop and DMX playback when audio is ready
-    if (isAudioReady && !isAudioLoading) {
-      rafId = requestAnimationFrame(raf);
-    }
 
     return () => {
       cancelled = true;
       cancelAnimationFrame(rafId);
       zeroDmx();
-      if (audioSrc) { try { audioSrc.stop(); } catch {} }
-      if (audioCtx) { try { audioCtx.close(); } catch {} }
+      if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
+      if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
     };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
   // The full live playback engine (same one QuickShow uses)
