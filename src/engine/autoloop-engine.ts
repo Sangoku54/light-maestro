@@ -185,6 +185,20 @@ export class AutoloopPlaybackEngine {
    * avait continué à tourner (voir `resumeScript`).
    */
   overrideWith(loop: AutoloopTimeline): void {
+    if (this.state === 'override_loop') {
+      // Remplace l'override courant SANS perdre le script initial. La durée
+      // accumulée inclut l'override remplacé pour reprendre le script à la
+      // phase qu'il aurait eue pendant toute la séquence.
+      const nowBeats = this.currentBar * BEATS_PER_BAR + this.currentBeat;
+      const elapsedOverrides = nowBeats - this.overrideStartBeats;
+      this.loop = loop;
+      this.keysByChannel = AutoloopPlaybackEngine.groupKeys(loop.keys);
+      this.overrideDurationBeats = elapsedOverrides + timelineLengthBeats(loop);
+      this.overrideStartBeats = nowBeats;
+      this.startBeats = nowBeats;
+      this.state = 'override_loop';
+      return;
+    }
     // Sauvegarde du script courant (position + état DMX).
     this.savedLoop = this.loop;
     this.savedStartBeats = this.startBeats;
@@ -340,8 +354,9 @@ export class AutoloopPlaybackEngine {
     const idx = lo;
 
     if (idx <= 0) {
-      // Avant (ou sur) la première clé : valeur de départ.
-      return keys[0].value;
+      // Avant la première clé, le canal n'a pas encore d'état : ne pas jouer
+      // prématurément une valeur future (strobe/couleur d'une section suivante).
+      return beatPos < keys[0].beat ? 0 : keys[0].value;
     }
     if (idx >= keys.length) {
       // Après la dernière clé : on tient la dernière valeur.

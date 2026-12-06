@@ -73,20 +73,26 @@ function intensityToDmx(intensity: string): number {
  * Construit l'energyCurve (énergie 0-1 par beat) à partir des cues audio.
  * Utilisée par generateAutoscript pour moduler la cadence de changement de couleur.
  */
-function buildEnergyCurve(
+export function buildEnergyCurve(
   cues: CueInput[],
   targetBars: number,
   bpm: number,
 ): number[] {
   const lengthBeats = targetBars * BEATS_PER_BAR;
   const curve = new Array(lengthBeats).fill(0.5);
+  const measured = new Array(lengthBeats).fill(false);
+  const safeBpm = Number.isFinite(bpm) && bpm > 0 ? bpm : 120;
 
-  // On échantillonne l'énergie des cues sur la grille de beats
+  // On échantillonne l'énergie des cues sur la grille de beats. La baseline
+  // 0.5 ne doit pas écraser les énergies FAIBLES : seuls les beats sans donnée
+  // la conservent ; entre plusieurs cues sur un beat, on garde le pic.
   for (const cue of cues) {
-    if (typeof cue.energy !== 'number') continue;
-    const beat = Math.floor((cue.time / (60 / bpm)) * BEATS_PER_BAR);
+    if (typeof cue.energy !== 'number' || !Number.isFinite(cue.energy)) continue;
+    const beat = Math.floor(cue.time * safeBpm / 60);
     if (beat >= 0 && beat < lengthBeats) {
-      curve[beat] = Math.max(curve[beat], cue.energy);
+      const energy = Math.max(0, Math.min(1, cue.energy));
+      curve[beat] = measured[beat] ? Math.max(curve[beat], energy) : energy;
+      measured[beat] = true;
     }
   }
 
@@ -107,11 +113,11 @@ function buildEnergyCurve(
  * Extrait les PositionCue uniques par section depuis les cues genCues.
  * Une section = un pattern de mouvement cohérent.
  */
-function extractPositionCues(cues: CueInput[]): PositionCue[] {
+function extractPositionCues(cues: CueInput[], bpm: number): PositionCue[] {
   const seen = new Map<string, PositionCue>();
 
   for (const cue of cues) {
-    if (!cue.movement || !cue.movementAmplitude) continue;
+    if (!cue.movement) continue;
 
     // Clé unique par section + pattern
     const key = `${cue.sectionStart ?? 0}-${cue.movement}`;
@@ -119,7 +125,9 @@ function extractPositionCues(cues: CueInput[]): PositionCue[] {
 
     const shape = mapMovementPattern(cue.movement);
     const speed = Math.max(0.05, Math.min(2.0, (cue.movementSpeed ?? 1.0) * (Math.PI / 2)));
-    const radius = Math.max(1, Math.min(128, Math.round(cue.movementAmplitude / 2)));
+    const radius = Math.max(1, Math.min(128, Math.round(cue.movementAmplitude ?? 90)));
+    const startBeat = Math.max(0, (cue.sectionStart ?? 0) * bpm / 60);
+    const endBeat = cue.sectionEnd !== undefined ? Math.max(startBeat, cue.sectionEnd * bpm / 60) : undefined;
 
     seen.set(key, {
       id: `pos-${key}`,
@@ -129,6 +137,8 @@ function extractPositionCues(cues: CueInput[]): PositionCue[] {
       radius,
       centerPan: 128,
       centerTilt: 128,
+      startBeat,
+      endBeat,
     });
   }
 
@@ -139,7 +149,7 @@ function extractPositionCues(cues: CueInput[]): PositionCue[] {
  * Extrait les AttributeCue (couleur) depuis les cues genCues.
  * Une couleur par section (changement à la frontière de section).
  */
-function extractColorCues(cues: CueInput[]): AttributeCue[] {
+function extractColorCues(cues: CueInput[], bpm: number): AttributeCue[] {
   const seen = new Map<string, AttributeCue>();
 
   for (const cue of cues) {
@@ -155,6 +165,8 @@ function extractColorCues(cues: CueInput[]): AttributeCue[] {
       values: { red: rgb[0], green: rgb[1], blue: rgb[2] },
       rampBeats: 2, // fondu 2 beats au changement de section
       interpolate: true,
+      startBeat: Math.max(0, (cue.sectionStart ?? 0) * bpm / 60),
+      endBeat: cue.sectionEnd !== undefined ? cue.sectionEnd * bpm / 60 : undefined,
     });
   }
 
@@ -165,7 +177,7 @@ function extractColorCues(cues: CueInput[]): AttributeCue[] {
  * Extrait les dimmerCues (respiration d'intensité) depuis les cues genCues.
  * Une cue par section avec l'intensité moyenne de la section.
  */
-function extractDimmerCues(cues: CueInput[]): AttributeCue[] {
+function extractDimmerCues(cues: CueInput[], bpm: number): AttributeCue[] {
   const sectionIntensity = new Map<string, number[]>();
 
   for (const cue of cues) {
@@ -179,12 +191,15 @@ function extractDimmerCues(cues: CueInput[]): AttributeCue[] {
   let idx = 0;
   for (const [key, values] of sectionIntensity) {
     const avg = Math.round(values.reduce((a, b) => a + b, 0) / values.length);
+    const source = cues.find((cue) => `${cue.sectionStart ?? 0}-${cue.section}` === key);
     cues_out.push({
       id: `dimmer-${idx++}`,
       attribute: 'dimmer',
       values: { dimmer: avg, intensity: avg },
       rampBeats: 4, // respiration lente
       interpolate: true,
+      startBeat: Math.max(0, (source?.sectionStart ?? 0) * bpm / 60),
+      endBeat: source?.sectionEnd !== undefined ? source.sectionEnd * bpm / 60 : undefined,
     });
   }
   return cues_out;
@@ -194,7 +209,7 @@ function extractDimmerCues(cues: CueInput[]): AttributeCue[] {
  * Extrait les strobeCues depuis les cues genCues.
  * Une cue par section où strobe=true.
  */
-function extractStrobeCues(cues: CueInput[]): AttributeCue[] {
+function extractStrobeCues(cues: CueInput[], bpm: number): AttributeCue[] {
   const seen = new Set<string>();
   const cues_out: AttributeCue[] = [];
 
@@ -210,6 +225,8 @@ function extractStrobeCues(cues: CueInput[]): AttributeCue[] {
       values: { strobe: 255, shutter: 255 },
       rampBeats: 0, // snap immédiat
       interpolate: false,
+      startBeat: Math.max(0, (cue.sectionStart ?? 0) * bpm / 60),
+      endBeat: cue.sectionEnd !== undefined ? cue.sectionEnd * bpm / 60 : undefined,
     });
   }
   return cues_out;
@@ -249,10 +266,10 @@ export function cuesToAutoloopTimelineList(
   const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes, positions);
   const targets = [...new Set(autoloopFixtures.map((f) => `${f.category}|${f.universe}`))];
   const energyCurve = buildEnergyCurve(cues, targetBars, bpm);
-  const positionCues = extractPositionCues(cues);
-  const colorCues = extractColorCues(cues);
-  const dimmerCues = extractDimmerCues(cues);
-  const strobeCues = extractStrobeCues(cues);
+  const positionCues = extractPositionCues(cues, bpm);
+  const colorCues = extractColorCues(cues, bpm);
+  const dimmerCues = extractDimmerCues(cues, bpm);
+  const strobeCues = extractStrobeCues(cues, bpm);
   const result: import('./autoloop-types').AutoloopTimeline[] = [];
 
   for (const target of targets) {
@@ -265,6 +282,7 @@ export function cuesToAutoloopTimelineList(
       fixtures: targetFixtures,
       category: category as FixtureCategory,
       universe,
+      universeId: universes[universe]?.id,
       positionCues,
       attributeCues: colorCues,
       dimmerCues,
@@ -289,7 +307,12 @@ export function cuesToAutoloopTimelines(
   const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
   for (const timeline of cuesToAutoloopTimelineList(
     cues, patchedFixtures, fixtureDefs, universes, targetBars, bpm, positions,
-  )) result.set(timeline.category, timeline);
+  )) {
+    if (result.has(timeline.category) && result.get(timeline.category)?.universe !== timeline.universe) {
+      throw new Error(`Multi-univers détecté pour ${timeline.category} : utilisez cuesToAutoloopTimelineList`);
+    }
+    result.set(timeline.category, timeline);
+  }
   return result;
 }
 
@@ -391,48 +414,50 @@ export function lightScriptToAutoloopTimelines(
   targetBars: number = 16,
   bpm: number = 120,
 ): Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline> {
-  // Validation du script
-  const validation = validateLightScript(script);
-  if (!validation.valid) {
-    throw new Error(`LightScript invalid: ${validation.error}`);
-  }
-
-  // Convertir fixtures patchées → AutoloopFixture
-  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
-
-  // Grouper par catégorie
-  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
-
-  // Évaluer le script LightScript pour obtenir les cues
-  const scriptInput = evalLightScript(script, {
-    targetBars,
-    bpm,
-    fixtures: autoloopFixtures,
-    category: categories[0] || 'Wash_Primary',
-  });
-
-  // Générer une timeline par catégorie
   const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
+  for (const timeline of lightScriptToAutoloopTimelineList(
+    script, patchedFixtures, fixtureDefs, universes, targetBars, bpm,
+  )) {
+    if (result.has(timeline.category) && result.get(timeline.category)?.universe !== timeline.universe) {
+      throw new Error(`Multi-univers détecté pour ${timeline.category} : utilisez lightScriptToAutoloopTimelineList`);
+    }
+    result.set(timeline.category, timeline);
+  }
+  return result;
+}
 
-  for (const category of categories) {
-    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
-    if (categoryFixtures.length === 0) continue;
-
-    const timeline = generateAutoscript({
+export function lightScriptToAutoloopTimelineList(
+  script: string,
+  patchedFixtures: PatchedFixture[],
+  fixtureDefs: Map<string, DmxFixtureDefinition>,
+  universes: { id: string }[],
+  targetBars: number = 16,
+  bpm: number = 120,
+): import('./autoloop-types').AutoloopTimeline[] {
+  const validation = validateLightScript(script);
+  if (!validation.valid) throw new Error(`LightScript invalid: ${validation.error}`);
+  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
+  const scriptInput = evalLightScript(script, {
+    targetBars, bpm, fixtures: autoloopFixtures, category: categories[0] || 'Wash_Primary',
+  });
+  const targets = [...new Set(autoloopFixtures.map((fixture) => `${fixture.category}|${fixture.universe}`))];
+  return targets.map((target) => {
+    const [category, universeText] = target.split('|');
+    const universe = Number(universeText);
+    return generateAutoscript({
       targetBars,
-      fixtures: categoryFixtures,
-      category,
+      fixtures: autoloopFixtures.filter((fixture) => fixture.category === category && fixture.universe === universe),
+      category: category as FixtureCategory,
+      universe,
+      universeId: universes[universe]?.id,
       positionCues: scriptInput.positionCues,
       attributeCues: scriptInput.attributeCues,
       dimmerCues: scriptInput.dimmerCues,
       strobeCues: scriptInput.strobeCues,
       rules: scriptInput.rules,
     });
-
-    result.set(category, timeline);
-  }
-
-  return result;
+  });
 }
 
 /**
@@ -468,52 +493,22 @@ export function seratoToAutoloopTimelines(
   const sections = seratoToAutoscript(analysis);
   const seratoBpm = analysis.bpm ?? bpm;
 
-  // 3. Convertir fixtures patchées → AutoloopFixture
-  const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefs, universes);
+  const cues: CueInput[] = sections.map((section, i) => ({
+    time: section.startTime,
+    section: section.type,
+    sectionStart: section.startTime,
+    sectionEnd: section.endTime,
+    effect: `${section.type} #${i + 1}`,
+    intensity: section.energy > 0.7 ? 'high' : section.energy > 0.4 ? 'medium' : 'low',
+    colors: ['#ff0000', '#00ff00', '#0000ff'],
+    color: ['#ff0000', '#00ff00', '#0000ff'][i % 3],
+    strobe: section.type === 'drop' && section.energy > 0.7,
+    energy: section.energy,
+    movement: section.type === 'drop' ? 'spiral' : section.type === 'chorus' ? 'circle' : 'sweep',
+    movementAmplitude: 64 + section.energy * 64,
+    movementSpeed: 1.0 + section.energy,
+    bpm: seratoBpm,
+  }));
 
-  // 4. Grouper par catégorie
-  const categories = [...new Set(autoloopFixtures.map((f) => f.category))] as FixtureCategory[];
-
-  // 5. Générer une timeline par catégorie avec les sections Serato
-  const result = new Map<FixtureCategory, import('./autoloop-types').AutoloopTimeline>();
-
-  for (const category of categories) {
-    const categoryFixtures = autoloopFixtures.filter((f) => f.category === category);
-    if (categoryFixtures.length === 0) continue;
-
-    // Utiliser les sections Serato pour générer les cues
-    const cues = sections.map((section, i) => ({
-      time: section.startTime,
-      section: section.type,
-      sectionStart: section.startTime,
-      sectionEnd: section.endTime,
-      effect: `${section.type} #${i + 1}`,
-      intensity: section.energy > 0.7 ? 'high' : section.energy > 0.4 ? 'medium' : 'low',
-      colors: ['#ff0000', '#00ff00', '#0000ff'], // palette par défaut
-      color: ['#ff0000', '#00ff00', '#0000ff'][i % 3],
-      strobe: section.type === 'drop' && section.energy > 0.7,
-      energy: section.energy,
-      movement: section.type === 'drop' ? 'spiral' : section.type === 'chorus' ? 'circle' : 'sweep',
-      movementAmplitude: 64 + section.energy * 64,
-      movementSpeed: 1.0 + section.energy,
-      bpm: seratoBpm,
-    }));
-
-    const timeline = generateAutoscript({
-      targetBars,
-      fixtures: categoryFixtures,
-      category,
-      positionCues: [],
-      attributeCues: [],
-      energyCurve: sections.map((s) => s.energy),
-      rules: {
-        minColorRepeatBars: 2,
-        colorChangeEveryBars: 4,
-      },
-    });
-
-    result.set(category, timeline);
-  }
-
-  return result;
+  return cuesToAutoloopTimelines(cues, patchedFixtures, fixtureDefs, universes, targetBars, seratoBpm);
 }

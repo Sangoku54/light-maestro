@@ -30,6 +30,7 @@ import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/s
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { parseWidgetShowDocument } from '../utils/widget-show-import';
+import { deserializeSongPresetRuntime } from '../engine/song-preset-playback';
 import { timecodeToMs, msToTimecode, isValidTimecode } from '../engine/mtc-markers';
 import { registerMidiWidgetHandler, unregisterMidiWidgetHandler } from '../engine/midi-actions';
 import { vcPressWidget, vcStopWidget } from '../engine/virtual-console-runtime';
@@ -1278,17 +1279,17 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                           audioFileName: p.audioFileName || p.analysis?.fileName || p.trackAnalysis?.fileName || '',
                           dmxCues: p.dmxCues || [],
                           quickShow: p.quickShow || {},
+                          playbackBpm: p.playbackBpm || p.analysis?.bpm || p.trackAnalysis?.bpm || 120,
+                          seratoAnalysis: p.seratoAnalysis,
                           trackAnalysis: p.analysis || p.trackAnalysis || null,
                           sections: p.sections || [],
-                          efxTracks: p.efxTracks || [],
+                          ...deserializeSongPresetRuntime(p),
+                          autoloopTimelines: p.autoloopTimelines || [],
+                          patchedFixtures: p.patchedFixtures,
+                          universes: p.universes,
+                          fixturePositions: p.fixturePositions,
+                          customFixtures: p.customFixtures,
                           manualCues: p.manualCues || [],
-                          fixtureTracks: p.fixtureTracks || [],
-                          colorTracks: p.colorTracks || [],
-                          strobeTracks: p.strobeTracks || [],
-                          dimmerTracks: p.dimmerTracks || [],
-                          chaserTracks: p.chaserTracks || [],
-                          showTracks: p.showTracks || [],
-                          sceneTracks: p.sceneTracks || [],
                           disabledFixtures: p.disabledFixtures || [],
                           musicians: p.musicians,
                           stageScene: p.stageScene,

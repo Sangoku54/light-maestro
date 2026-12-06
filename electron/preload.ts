@@ -111,6 +111,12 @@ contextBridge.exposeInMainWorld('lightMaestro', {
     importFile: () => ipcRenderer.invoke('audio:import'),
   },
 
+  // Serato DJ Pro (.analysis lus uniquement dans le main process)
+  serato: {
+    getAnalysis: (audioFile: string) => ipcRenderer.invoke('serato:getAnalysis', audioFile),
+    isAvailable: () => ipcRenderer.invoke('serato:isAvailable'),
+  },
+
   // All-In-One structure analysis (option B, offline — python externe)
   allinone: {
     check: () => ipcRenderer.invoke('allinone:check'),

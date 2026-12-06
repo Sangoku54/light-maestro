@@ -113,4 +113,22 @@ describe('Serato Bridge — conversion autoscript', () => {
     expect(sections[0].type).toBe('verse');
     expect(sections[0].energy).toBe(0.5);
   });
+
+  it('8 bars = 32 beats en 4/4, pas 8 beats', () => {
+    const sections = seratoToAutoscript({
+      filePath: '/path/to/track.mp3', bpm: 120,
+      beatgrid: Array.from({ length: 97 }, (_, index) => index * 0.5),
+    });
+    expect(sections.map((section) => [section.startTime, section.endTime])).toEqual([
+      [0, 16], [16, 32], [32, 48],
+    ]);
+
+    const incomplete = seratoToAutoscript({
+      filePath: '/path/to/track.mp3', bpm: 120,
+      beatgrid: Array.from({ length: 65 }, (_, index) => index * 0.5),
+    });
+    expect(incomplete.map((section) => [section.startTime, section.endTime])).toEqual([
+      [0, 16], [16, 32],
+    ]);
+  });
 });

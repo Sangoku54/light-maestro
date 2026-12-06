@@ -164,6 +164,9 @@ export interface PositionCue {
   centerPan?: number;
   /** Centre tilt (défaut 128 = centre optique). */
   centerTilt?: number;
+  /** Intervalle actif optionnel dans la timeline (beats, fin exclusive). */
+  startBeat?: number;
+  endBeat?: number;
 }
 
 /**
@@ -185,6 +188,9 @@ export interface AttributeCue {
   rampBeats?: number;
   /** Autorise l'interpolation de la rampe (défaut true). */
   interpolate?: boolean;
+  /** Placement explicite optionnel (beat de début, fin d'intervalle exclusive). */
+  startBeat?: number;
+  endBeat?: number;
 }
 
 /**
@@ -216,8 +222,10 @@ export interface AutoloopTimeline {
   id: string;
   bars: number;
   category: FixtureCategory;
-  /** Univers DMX ciblé (0-based). Absent sur les timelines historiques. */
+  /** Univers DMX ciblé (index 0-based, compatibilité). */
   universe?: number;
+  /** Identifiant stable de l'univers, prioritaire sur l'index au rechargement. */
+  universeId?: string;
   keys: ChannelKey[];
   positionCue?: PositionCue | null;
   /**

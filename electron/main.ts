@@ -28,6 +28,7 @@ import { ShowStorage } from './show/storage';
 import { MidiManager, type MidiMapping, type MidiTarget } from './midi/manager';
 import type { MtcState } from './midi/mtc';
 import { AudioAnalyzer } from './audio/analyzer';
+import { getSeratoAnalysis, isSeratoAvailable } from './serato/manager';
 import { crashLogger } from './utils/crash-logger';
 import { packProject, unpackProject, packProjectStreaming, unpackProjectStreaming } from './project-envelope';
 import { LicenseStore } from './license/store';
@@ -1292,6 +1293,9 @@ midiManager.on('mtc', (state: MtcState) => {
 });
 
 // ─── IPC Handlers: Audio ─────────────────────────────────────
+ipcMain.handle('serato:getAnalysis', async (_, audioFile: string) => getSeratoAnalysis(audioFile));
+ipcMain.handle('serato:isAvailable', async () => isSeratoAvailable());
+
 ipcMain.handle('audio:getDevices', async () => audioAnalyzer.getDevices());
 ipcMain.handle('audio:startCapture', async (_, deviceId: string) => audioAnalyzer.startCapture(deviceId));
 ipcMain.handle('audio:stopCapture', async () => audioAnalyzer.stopCapture());

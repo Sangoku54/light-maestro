@@ -25,6 +25,8 @@ import { lastAudioLoad } from '../utils/last-audio';
 import { cuesToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { resolveSongPresetRuntime } from '../engine/song-preset-playback';
+import { registerAudioPlayback } from '../engine/vc-playback-runtime';
+import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 
 /**
  * Resolve the playback clock for one frame.
@@ -47,17 +49,18 @@ export function resolvePlaybackTime(
   return (nowMs - startWallMs) / 1000;
 }
 
-function zeroDmx() {
+function zeroDmx(universes?: Array<{ id: string }>) {
   try {
     const s = useShowStore.getState();
-    const uniIds = s.universes.map((u: any) => String(u.id));
+    const uniIds = (universes ?? s.universes).map((u: any) => String(u.id));
     const z: Record<number, number> = {};
     for (let i = 1; i <= 512; i++) z[i] = 0;
     // Push zeros FIRST (the hardware receives the blackout), THEN release the
     // source (other engines regain control). Releasing first would let another
     // source win the channels before the zeros are written.
-    for (const pf of s.patchedFixtures) {
-      const uniNum = uniIds.indexOf(pf.universeId) >= 0 ? uniIds.indexOf(pf.universeId) : 0;
+    // Boucle sur les univers, pas sur les fixtures : le blackout reste requis
+    // même si le patch vient d'être vidé avant l'arrêt du widget.
+    for (let uniNum = 0; uniNum < uniIds.length; uniNum++) {
       try { dmxBridge.write('song-preset', uniNum, z); } catch {}
     }
     dmxBridge.release('song-preset');
@@ -69,6 +72,7 @@ export const SongPresetPlayer: React.FC<{
   onEnded: () => void;
 }> = ({ preset, onEnded }) => {
   const app = useAppStore();
+  const dryRunMode = useAppStore((state) => state.dmxDryRun);
   // Reset audioActive to false when the song preset player mounts,
   // preventing interference from normal scene playback (which may set
   // audioActive = true). This ensures song presets always start with
@@ -77,8 +81,10 @@ export const SongPresetPlayer: React.FC<{
   useEffect(() => {
     app.setQuickShow({ audioActive: false });
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
-  const patchedFixtures = useShowStore((s) => s.patchedFixtures);
-  const fixturePositions = useShowStore((s) => s.fixturePositions);
+  const currentPatchedFixtures = useShowStore((s) => s.patchedFixtures);
+  const patchedFixtures = (preset.patchedFixtures?.length ?? 0) > 0 ? preset.patchedFixtures! : currentPatchedFixtures;
+  const currentFixturePositions = useShowStore((s) => s.fixturePositions);
+  const fixturePositions = preset.fixturePositions ?? currentFixturePositions;
   const fixturePositionsRef = useRef(fixturePositions);
   fixturePositionsRef.current = fixturePositions;
   const stageDims = useShowStore((s) => s.stageDims);
@@ -87,7 +93,8 @@ export const SongPresetPlayer: React.FC<{
   const stageDecks = useShowStore((s) => s.stageDecks);
   const stageDecksRef = useRef(stageDecks);
   stageDecksRef.current = stageDecks;
-  const universes = useShowStore((s) => s.universes);
+  const currentUniverses = useShowStore((s) => s.universes);
+  const universes = (preset.universes?.length ?? 0) > 0 ? preset.universes! : currentUniverses;
   const fixtureGroups = useShowStore((s) => s.fixtureGroups);
   const effects = useShowStore((s) => s.effects);
 
@@ -163,9 +170,9 @@ export const SongPresetPlayer: React.FC<{
   // Build the cue list (from authored sections) + load fixture defs on mount
   useEffect(() => {
     let alive = true;
-    const qs = (preset.quickShow as any) || {};
+    const qs = { ...((preset.quickShow as any) || {}), seratoAnalysis: (preset as any).seratoAnalysis };
     const analysis = (preset.trackAnalysis as any) || undefined;
-    const bpm = analysis?.bpm || 120;
+    const bpm = (preset as any).playbackBpm || analysis?.bpm || 120;
     const beatDivision = qs.beatDivision || 4;
     const key = (qs as any).regenSeed ?? 0;
 
@@ -207,11 +214,11 @@ export const SongPresetPlayer: React.FC<{
     totalDurRef.current = maxEnd;
 
     (async () => {
-      const fitState = useShowStore.getState();
-      if (fitState.patchedFixtures?.length) {
+      if (patchedFixtures.length > 0) {
         try {
+          await importCustomFixtureDefs((preset as any).customFixtures);
           const d = await loadFixtureDefinitions(
-            fitState.patchedFixtures.map((f: any) => f.fixtureDefId)
+            patchedFixtures.map((f: any) => f.fixtureDefId)
           );
           if (alive) setDefs(d);
         } catch (e) {
@@ -232,6 +239,7 @@ export const SongPresetPlayer: React.FC<{
     let cancelled = false;
     let ready = false;
     let hasAudio = false;
+    let audioWasRunning = false;
     currentTimeRef.current = 0;
     audioBufferRef.current = null;
     setIsAudioLoading(true);
@@ -241,19 +249,31 @@ export const SongPresetPlayer: React.FC<{
       if (cancelled) return;
       cancelled = true;
       cancelAnimationFrame(rafId);
-      zeroDmx();
+      zeroDmx(universes);
       if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
       if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
       onEnded();
     };
 
+    const unregisterAudio = registerAudioPlayback(`song-preset-${(preset as any).id}`, stop);
+
     const raf = () => {
       if (cancelled) return;
       if (!ready) { rafId = requestAnimationFrame(raf); return; }
       const audioCtx = audioCtxRef.current;
-      currentTimeRef.current = hasAudio && audioCtx
-        ? audioCtx.currentTime - audioStartTimeRef.current
-        : (performance.now() - startWallRef.current) / 1000;
+      const audioRunning = hasAudio && audioCtx?.state === 'running';
+      if (audioRunning && audioCtx) {
+        if (!audioWasRunning) {
+          // Reprise : conserve la progression murale au lieu de revenir en arrière.
+          audioStartTimeRef.current = audioCtx.currentTime - currentTimeRef.current;
+        }
+        const audioTime = audioCtx.currentTime - audioStartTimeRef.current;
+        startWallRef.current = performance.now() - audioTime * 1000;
+        currentTimeRef.current = resolvePlaybackTime(true, false, audioTime, startWallRef.current, performance.now());
+      } else {
+        currentTimeRef.current = resolvePlaybackTime(hasAudio, true, 0, startWallRef.current, performance.now());
+      }
+      audioWasRunning = !!audioRunning;
       const total = totalDurRef.current;
       if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);
@@ -310,9 +330,10 @@ export const SongPresetPlayer: React.FC<{
     })();
 
     return () => {
+      unregisterAudio();
       cancelled = true;
       cancelAnimationFrame(rafId);
-      zeroDmx();
+      zeroDmx(universes);
       if (audioSrcRef.current) { try { audioSrcRef.current.stop(); } catch {} }
       if (audioCtxRef.current) { try { audioCtxRef.current.close(); } catch {} }
     };
@@ -320,7 +341,7 @@ export const SongPresetPlayer: React.FC<{
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [preset]);
 
-  const presetBpm = (preset.trackAnalysis as any)?.bpm || 120;
+  const presetBpm = (preset as any).playbackBpm || (preset.trackAnalysis as any)?.bpm || 120;
   const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
     const serialized = (preset as any).autoloopTimelines;
     if (Array.isArray(serialized) && serialized.length > 0) {
@@ -355,6 +376,7 @@ export const SongPresetPlayer: React.FC<{
     fixtureDefs: defs,
     universes,
     dmxOutputEnabled: true,
+    dryRunMode,
     arbiterSource: 'song-preset',
     disabledFixturesRef,
     overrideCuesRef,

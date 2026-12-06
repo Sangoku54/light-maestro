@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  buildEnergyCurve,
   cuesToAutoloopTimelineList,
   resolveAutoscriptTargetBars,
 } from '../engine/autoscript-bridge';
@@ -55,7 +56,7 @@ describe('autoscript avancé — tous les patterns sont préservés', () => {
     const shape: MovementShape = pattern === 'figure8' ? 'figure_eight' : pattern;
     const positionCues: PositionCue[] = [{
       id: `pos-0-${pattern}`, shape, speed: Math.PI / 2, phase: 0,
-      radius: 32, centerPan: 128, centerTilt: 128,
+      radius: 64, centerPan: 128, centerTilt: 128,
     }];
     const fixtures: AutoloopFixture[] = [{
       id: 'm1', category: 'Spot', universe: 0, address: 1,
@@ -82,6 +83,21 @@ describe('autoscript avancé — tous les patterns sont préservés', () => {
   });
 });
 
+describe('autoscript avancé — grille d’énergie', () => {
+  it('place l’énergie sur le beat musical exact, sans facteur 4', () => {
+    const curve = buildEnergyCurve([{ ...cue('circle'), time: 15, energy: 1 }], 16, 120);
+    expect(curve).toHaveLength(64);
+    expect(curve[30]).toBeGreaterThan(0.5); // 15 s à 120 BPM = beat 30
+    expect(curve[60]).toBe(0.5); // ancien emplacement erroné (beat 30 × 4)
+  });
+
+  it('conserve les énergies faibles au lieu de les remonter à 0.5', () => {
+    const curve = buildEnergyCurve([{ ...cue('circle'), time: 15, energy: 0.1 }], 16, 120);
+    expect(curve[30]).toBeLessThan(0.5);
+    expect(curve[33]).toBe(0.5);
+  });
+});
+
 describe('autoscript avancé — durée et multi-univers', () => {
   it.each([
     [0, 120, 8], [16, 120, 8], [17, 120, 16], [60, 120, 32],
@@ -105,6 +121,7 @@ describe('autoscript avancé — durée et multi-univers', () => {
     );
     expect(timelines).toHaveLength(2);
     expect(timelines.map((timeline) => timeline.universe).sort()).toEqual([0, 1]);
+    expect(timelines.map((timeline) => timeline.universeId)).toEqual(['u1', 'u2']);
     expect(timelines.map((timeline) => timeline.category)).toEqual(['Spot', 'Spot']);
     for (const timeline of timelines) {
       expect(timeline.keys.some((key) => key.channel === '1')).toBe(true);

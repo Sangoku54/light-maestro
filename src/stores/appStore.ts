@@ -180,6 +180,10 @@ interface AppState {
   presetName: string;
   setPresetName: (name: string) => void;
 
+  // Sortie virtuelle globale : partagée par QuickShow, widgets et VC.
+  dmxDryRun: boolean;
+  setDmxDryRun: (dryRun: boolean) => void;
+
   // Actions
   setMode: (mode: AppMode) => void;
   setQuickSidebarTab: (tab: QuickSidebarTab) => void;
@@ -441,6 +445,9 @@ export const useAppStore = create<AppState>()(
         set((state) => ({
           quickShow: { ...state.quickShow, userPreset: colors },
         })),
+
+      dmxDryRun: false,
+      setDmxDryRun: (dryRun) => set({ dmxDryRun: dryRun }),
 
       setDMXRunning: (running) =>
         set((state) => ({ dmx: { ...state.dmx, running } })),

@@ -541,7 +541,7 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
       const sto = computeStrobeTrackOverrides(strobeTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
       const dto = computeDimmerTrackOverrides(dimmerTracks, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
       const cho = computeChaserTrackOverrides(chaserTracks, fitState.chasers, fitState.scenes, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
-      const showCtl = computeShowTrackOverrides(showTracks, fitState.shows, fitState.scenes, fitState.chasers, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
+      const showCtl = computeShowTrackOverrides(showTracks, fitState.shows, fitState.scenes, fitState.chasers, ci.time, fitState.patchedFixtures, fitState.fixtureGroups, { effects: fitState.effects, fixtureDefs: defs, matrices: preset.matrices });
       const sceneCtl = computeSceneTrackOverrides(sceneTracks, fitState.scenes, ci.time, fitState.patchedFixtures, fitState.fixtureGroups);
       // Merge show + scene into cho (same priority logic as QuickShow)
       for (const [fid, cmap] of showCtl.entries()) {

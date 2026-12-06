@@ -14,6 +14,7 @@
  */
 import { outputArbiter } from '../engine/output-arbiter';
 import { recordOutputTick } from './latency-meter';
+import { useAppStore } from '../stores/appStore';
 
 type DmxListener = (universe: number, channels: Record<number, number>) => void;
 
@@ -54,7 +55,7 @@ function pushBufferToConsumers(universe: number, buffer: Record<number, number>)
 }
 
 function flushToHardware(universe: number, buffer: Record<number, number>) {
-  if (_dryRun) return;
+  if (_dryRun || useAppStore.getState().dmxDryRun) return;
   const api = getDmxApi();
   if (!api) return;
   api.setChannels(universe, buffer).catch(() => {});

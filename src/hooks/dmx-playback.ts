@@ -238,6 +238,24 @@ function prioLog(...args: any[]) {
   }
 }
 
+type SceneChannelSnapshot = { id?: string; channels: Record<number, number>; universeId?: string };
+
+/** Propriétaire déterministe d'une scène : explicite, sinon premier match DMX. */
+function sceneUniverseId(scene: SceneChannelSnapshot, fixtures: PatchedFixture[]): string | undefined {
+  if (scene.universeId) return scene.universeId;
+  const addresses = new Set(Object.keys(scene.channels).map(Number));
+  return fixtures.find((fixture) => {
+    for (let address = fixture.startAddress; address < fixture.startAddress + fixture.channelCount; address++) {
+      if (addresses.has(address)) return true;
+    }
+    return false;
+  })?.universeId;
+}
+
+function sceneOwnsFixture(scene: SceneChannelSnapshot, fixture: PatchedFixture, fixtures: PatchedFixture[]): boolean {
+  return sceneUniverseId(scene, fixtures) === fixture.universeId;
+}
+
 /**
  * Resolve chaser playback at an absolute time inside a block.
  * The chaser loops its steps (fadeIn → hold → fadeOut, exact ms) while the block is active,
@@ -311,7 +329,10 @@ export function computeChaserTrackOverrides(
       const val = Number(scene.channels[addrStr]);
       addrMap[addr] = Math.max(0, Math.min(255, Math.round(Number.isFinite(val) ? val * scale : 0)));
     }
-    for (const fid of targets) controlled.set(fid, addrMap);
+    for (const fid of targets) {
+      const fixture = patchedFixtures.find((candidate) => candidate.id === fid);
+      if (fixture && sceneOwnsFixture(scene, fixture, patchedFixtures)) controlled.set(fid, addrMap);
+    }
   }
   return controlled;
 }
@@ -324,6 +345,7 @@ export function computeShowTrackOverrides(
   currentTime: number,
   patchedFixtures: PatchedFixture[],
   fixtureGroups: { id: string; fixtureIds: string[] }[],
+  resources: { effects?: any[]; fixtureDefs?: Map<string, DmxFixtureDefinition>; matrices?: any[] } = {},
 ): Map<string, Record<number, number>> {
   const controlled = new Map<string, Record<number, number>>();
   if (!showTracks || showTracks.length === 0 || !shows || shows.length === 0) return controlled;
@@ -334,57 +356,15 @@ export function computeShowTrackOverrides(
     const show = shows.find(s => s.id === entry.showId);
     if (!show || !show.tracks) { prioLog('show-track: show introuvable', entry.showId, 'lib=', shows.length, 'ct=', currentTime.toFixed(2)); continue; }
     const elapsed = (currentTime - entry.time) * 1000; // show time in ms
-    const merged: Record<number, number> = {};
-    const mergeShow = (vals: Record<number, number>) => {
-      for (const [k,v] of Object.entries(vals)) {
-        const a = Number(k);
-        const prev = merged[a];
-        if (prev === undefined || v > prev) merged[a] = v;
-      }
-    };
-    for (const st of show.tracks) {
-      if ((st as any).muted) continue;
-      for (const item of (st as any).items as Array<{ startTime: number; duration: number; resourceId: string; fadeIn?: number; fadeOut?: number }>) {
-        if (elapsed < item.startTime || elapsed >= item.startTime + item.duration) continue;
-        const itemElapsed = elapsed - item.startTime;
-        let intensity = 1;
-        const fi = item.fadeIn ?? 0, fo = item.fadeOut ?? 0;
-        if (itemElapsed < fi && fi>0) intensity = itemElapsed/fi;
-        else if (itemElapsed > item.duration - fo && fo>0) intensity = 1 - (itemElapsed - (item.duration - fo))/fo;
-        if ((st as any).type === 'scene') {
-          const sc = scenes.find(s => s.id === item.resourceId);
-          if (!sc || !sc.channels) continue;
-          const faded: Record<number, number> = {};
-          for (const [addrStr,val] of Object.entries(sc.channels)) faded[Number(addrStr)] = Math.round(Number(val)*intensity);
-          mergeShow(faded);
-        } else if ((st as any).type === 'chaser') {
-          const chaser = chasers.find(c => c.id === item.resourceId);
-          if (!chaser || !chaser.steps.length) continue;
-          const total = chaser.steps.reduce((a,s)=>a+Math.max(1,(s.fadeIn||0)+(s.hold||0)+(s.fadeOut||0)),0);
-          if (total<=0) continue;
-          const cyclePos = itemElapsed % total;
-          let acc=0;
-          for (const step of chaser.steps) {
-            const sd = Math.max(1,(step.fadeIn||0)+(step.hold||0)+(step.fadeOut||0));
-            if (cyclePos>=acc && cyclePos<acc+sd) {
-              const stepElapsed = cyclePos-acc;
-              let si=1;
-              if (stepElapsed < (step.fadeIn||0) && (step.fadeIn||0)>0) si=stepElapsed/(step.fadeIn||0);
-              else if (stepElapsed > sd-(step.fadeOut||0) && (step.fadeOut||0)>0) si=1-(stepElapsed-(sd-(step.fadeOut||0)))/(step.fadeOut||0);
-              const sc = scenes.find(s=>s.id===step.sceneId);
-              if (sc && sc.channels) {
-                const faded: Record<number, number> = {};
-                for (const [addrStr,val] of Object.entries(sc.channels)) faded[Number(addrStr)] = Math.round(Number(val)*si*intensity);
-                mergeShow(faded);
-              }
-              break;
-            }
-            acc+=sd;
-          }
-        }
-      }
-    }
-    if (Object.keys(merged).length===0) continue;
+    const frame = computeShowFrame(show.tracks as any, {
+      scenes: scenes as any,
+      chasers: chasers as any,
+      effects: resources.effects ?? [],
+      patchedFixtures: patchedFixtures as any,
+      fixtureDefs: resources.fixtureDefs,
+    }, elapsed);
+    const merged = frame.merged;
+    if (Object.keys(merged).length===0 && frame.activeMatrixIds.size===0) continue;
     // Determine fixtures touched by this show entry (HTP map to fixtures)
     const addrs = new Set<number>(Object.keys(merged).map(Number));
     const targets: string[] = [];
@@ -401,7 +381,40 @@ export function computeShowTrackOverrides(
       const perFix: Record<number, number> = {};
       for (const [addrStr,val] of Object.entries(merged)) {
         const a = Number(addrStr);
+        const owner = scenes.find((scene) => scene.channels[a] !== undefined &&
+          sceneUniverseId(scene, patchedFixtures) === pf.universeId);
+        const effectOwner = (resources.effects ?? []).some((effect) => effect.fixtureIds?.includes(fid));
+        if (!owner && !effectOwner) continue;
         if (a>=pf.startAddress && a<pf.startAddress+pf.channelCount) perFix[a]=val;
+      }
+      // Matrices du show : couleurs et strobe résolus avec les ressources du preset.
+      if (frame.activeMatrixIds.size > 0 && resources.matrices) {
+        const analysis = analyzeChannels(pf, resources.fixtureDefs?.get(pf.fixtureDefId));
+        for (const matrixId of frame.activeMatrixIds) {
+          const matrix = computeMatrixTrackColors(
+            [{ id: `show-${matrixId}`, entries: [{ time: -1e9, endTime: 1e9, matrixId }] } as any],
+            currentTime, fixtureGroups, resources.matrices,
+          );
+          const hex = matrix.colors.get(fid);
+          if (hex) {
+            const [red, green, blue] = hexToRgb(hex);
+            if (analysis.rgbSegments.length > 0) {
+              for (const segment of analysis.rgbSegments) {
+                perFix[pf.startAddress + segment.r] = red;
+                perFix[pf.startAddress + segment.g] = green;
+                if (segment.b !== null) perFix[pf.startAddress + segment.b] = blue;
+              }
+            } else if (analysis.rgbOffsets) {
+              analysis.rgbOffsets.forEach((offset, index) => {
+                perFix[pf.startAddress + offset] = [red, green, blue][index];
+              });
+            }
+          }
+          const strobe = matrix.strobe.get(fid);
+          if (strobe?.active && analysis.strobeOffset !== null) {
+            perFix[pf.startAddress + analysis.strobeOffset] = (currentTime * strobe.speed) % 1 < 0.5 ? 255 : 0;
+          }
+        }
       }
       if (Object.keys(perFix).length>0) controlled.set(fid, perFix);
     }
@@ -444,7 +457,7 @@ export function computeSceneTrackOverrides(
     }
     for (const fid of targets) {
       const pf = patchedFixtures.find(p => p.id === fid);
-      if (!pf) continue;
+      if (!pf || !sceneOwnsFixture(scene, pf, patchedFixtures)) continue;
       const perFix: Record<number, number> = {};
       for (const [addrStr, raw] of Object.entries(scene.channels)) {
         const a = Number(addrStr);
@@ -538,6 +551,8 @@ import { deckTopAt, type StageDeck } from '../utils/stage-decks';
 import { AutoloopPlaybackEngine } from '../engine/autoloop-engine';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { fixtureChannelFamilies, optimizedChannelAllowed, type AutoscriptChannelPriority } from '../engine/autoscript-channel-mask';
+import { activeBlackoutIds, applyEmissionFade, applyFinalBlackout, clampFramePanTilt } from '../engine/dmx-frame-safety';
+import { computeShowFrame } from '../engine/show-playback';
 
 /**
  * Canaux pan/tilt d'une fixture (analyse moteur) — sous-ensemble necessaire
@@ -671,6 +686,31 @@ export interface UniversePlayback {
   channels?: number;
 }
 
+export function fixtureAnalysisCacheKey(
+  fixtures: PatchedFixture[],
+  defs: Map<string, DmxFixtureDefinition>,
+  universes: UniversePlayback[],
+  analyses: ChannelAnalysis[],
+): string {
+  const uniIds = universes.map((universe) => String(universe.id));
+  const defsSig = fixtures.map((fixture) => {
+    const def = defs.get(fixture.fixtureDefId);
+    const channels = def?.modes?.[fixture.modeIndex]?.channels?.map((channel) =>
+      `${channel.offset}:${channel.name}:${channel.type}`,
+    ).join(',');
+    return def ? `${def.id}|${def.modes?.length ?? -1}|${channels ?? ''}` : '-';
+  });
+  const patchSig = analyses.map((analysis) => ({
+    id: analysis.fixture.id,
+    universeIndex: analysis.universeIndex,
+    startAddress: analysis.fixture.startAddress,
+    channelCount: analysis.fixture.channelCount,
+    modeIndex: analysis.fixture.modeIndex,
+    fixtureDefId: analysis.fixture.fixtureDefId,
+  }));
+  return JSON.stringify({ uniIds, patchSig, defsSig });
+}
+
 export function useDmxPlayback(options: {
   isPlaying: boolean; currentTimeRef: React.MutableRefObject<number>;
   cues: CuePlayback[]; patchedFixtures: PatchedFixture[];
@@ -734,6 +774,8 @@ export function useDmxPlayback(options: {
    const colorFadeMsRef = useRef(colorFadeMs);
    colorFadeMsRef.current = colorFadeMs;
   const arbSource = arbiterSource ?? 'quickshow';
+  const globalDryRun = useAppStore((state) => state.dmxDryRun);
+  const effectiveDryRun = dryRunMode || globalDryRun;
   const cuesRef=useRef(cues);cuesRef.current=cues;
    const autoloopRuntime = useMemo(() => (autoloopTimelines ?? []).map((loop) => {
      let frame: Record<number, number> = {};
@@ -741,16 +783,16 @@ export function useDmxPlayback(options: {
      engine.load(loop);
      engine.trigger();
      engine.onBarBeat(0, 0);
-     return { engine, frame: () => frame, universe: loop.universe };
+     return { engine, frame: () => frame, universe: loop.universe, universeId: loop.universeId };
    }), [autoloopTimelines]);
    const autoloopRuntimeRef = useRef(autoloopRuntime);
    autoloopRuntimeRef.current = autoloopRuntime;
    const autoloopBpmRef = useRef(autoloopBpm);
    autoloopBpmRef.current = autoloopBpm;
   const dmxEnabledRef=useRef(dmxOutputEnabled);dmxEnabledRef.current=dmxOutputEnabled;
-  const dryRunRef=useRef(dryRunMode);dryRunRef.current=dryRunMode;
+  const dryRunRef=useRef(effectiveDryRun);dryRunRef.current=effectiveDryRun;
   // Keep the bridge dry-run flag in sync (hardware flush happens in the bridge)
-  useEffect(()=>{ dmxBridge.setDryRun(dryRunMode); },[dryRunMode]);
+  // DRY RUN est lu globalement par dmxBridge : aucun hook ne le réinitialise.
   // When dry-run is enabled, stop the hardware engine so it stops retrying a
   // missing USB port (e.g. COM6) while the user previews in 3D. Turning dry-run
   // off lets the tick loop's engine re-check start it again on next play.
@@ -836,11 +878,7 @@ export function useDmxPlayback(options: {
     // fallback), le key change et l'analyse est recalculée — sinon une analyse
     // figée en fallback rendrait les fixtures muettes pour toute la lecture.
     const prev=analysisRef.current;
-    const defsSig=patchedFixtures.map(pf=>{
-      const d=fixtureDefs.get(pf.fixtureDefId);
-      return d?`${d.id}|${d.modes?.length ?? -1}|${(d.modes[pf.modeIndex]?.channels?.length ?? -1)}`:'-';
-    });
-    const newKey=JSON.stringify({uniIds,counts:analyses.map(a=>a.fixture.id),defsSig});
+    const newKey=fixtureAnalysisCacheKey(patchedFixtures, fixtureDefs, universes, analyses);
     if(prev?._key!==newKey){
       analysisRef.current={byUniverse,uniIds,_key:newKey};
     }
@@ -873,10 +911,21 @@ export function useDmxPlayback(options: {
 
   // Main playback RAF loop
   const rafRef=useRef<number>(0);
+  const fadeRafRef=useRef<number>(0);
+  const fadeGenerationRef=useRef(0);
   const hasPlayedRef=useRef(false);
 
+  useEffect(() => () => {
+    fadeGenerationRef.current++;
+    cancelAnimationFrame(fadeRafRef.current);
+    markMatrixPresetDriven([]);
+  }, []);
+
   useEffect(()=>{
+    const fadeGeneration = ++fadeGenerationRef.current;
+    cancelAnimationFrame(fadeRafRef.current);
     if(!isPlaying){
+      markMatrixPresetDriven([]);
       if(hasPlayedRef.current&&dmxEnabledRef.current){
         hasPlayedRef.current=false;
         const api=(typeof window!=='undefined'?(window as any).lightMaestro?.dmx:null);
@@ -886,6 +935,7 @@ export function useDmxPlayback(options: {
           const fadeStart = performance.now() / 1000;
           const fadeDuration = 0.2;
           const tickFade = (now: number) => {
+            if (fadeGeneration !== fadeGenerationRef.current) return;
             const elapsed = (now / 1000) - fadeStart;
             if(elapsed >= fadeDuration){
               // Final zero
@@ -909,9 +959,9 @@ export function useDmxPlayback(options: {
               dmxBridge.push(uniIdx, faded, arbSource);
               if(onVirtualDmx)onVirtualDmx(uniIdx,faded);
             }
-            requestAnimationFrame(tickFade);
+            fadeRafRef.current = requestAnimationFrame(tickFade);
           };
-          requestAnimationFrame(tickFade);
+          fadeRafRef.current = requestAnimationFrame(tickFade);
         }else{
           // No saved channels: zero immediately (fallback)
           for(let uniIdx=0;uniIdx<universes.length;uniIdx++){
@@ -985,7 +1035,7 @@ export function useDmxPlayback(options: {
       const ct=currentTimeRef.current;
       const c=cuesRef.current;
       const analysis=analysisRef.current;
-      if(!analysis||c.length===0){rafRef.current=requestAnimationFrame(tick);return;}
+      if(!analysis){rafRef.current=requestAnimationFrame(tick);return;}
       // Re-arm the engine if the watchdog stopped/blacked it out mid-session
       // (checked ~every 2s at 60fps). The engine's start() now lifts
       // fail-safe blackouts, so output resumes without an app restart.
@@ -1051,9 +1101,32 @@ export function useDmxPlayback(options: {
       );
       // (diag colorTrack retiré prod — gardé seulement si __DEBUG__)
 
+      // Une piste reste jouable avant la première cue, après la dernière ou
+      // sans aucune cue : on lui fournit alors une base autoscript neutre.
+      const hasActiveEntries = (ref: any) => (ref?.current ?? []).some((track: any) =>
+        (track?.entries ?? []).some((entry: any) => ct >= entry.time && ct < entry.endTime),
+      );
+      const hasActiveBlocks = (ref: any) => (ref?.current ?? []).some((track: any) =>
+        ['movementBlocks', 'colorBlocks', 'dimmerBlocks', 'strobeBlocks'].some((field) =>
+          (track?.[field] ?? []).some((entry: any) => ct >= entry.time && ct < entry.endTime),
+        ) || Object.keys(track?.channelOverrides ?? {}).length > 0,
+      );
+      const hasTrackWork = autoloopRuntimeRef.current.length > 0 ||
+        (overrideCuesRef?.current ?? []).some((cue: any) => cue.time <= ct) ||
+        [efxTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
+          chaserTracksRef, showTracksRef, sceneTracksRef, matrixTracksRef, blackoutTracksRef]
+          .some(hasActiveEntries) || hasActiveBlocks(fixtureTracksRef);
+
       // Find active cue: direct latest-before-ct, NO section grouping
       let active:CuePlayback|null=null;
       for(const cue of c){if(cue.time<=ct&&(!active||cue.time>active.time))active=cue;}
+      if (!active && hasTrackWork) {
+        active = {
+          time: ct, section: 'verse', effect: 'tracks-only', intensity: 'very-low',
+          colors: ['#000000'], color: '#000000', strobe: false,
+          movement: 'static', movementAmplitude: 0, energy: 0,
+        };
+      }
       // Pre-compute section for use throughout tick (isDrop, isChorus, strobe sectionMult, movement fallback)
       const sec:string = active?.section?.toLowerCase() ?? 'verse';
       // Standby / blackout at boundaries
@@ -1074,7 +1147,7 @@ export function useDmxPlayback(options: {
         return;
       }
       // 3) End fade-out: fade to black over 1.0s after last cue (quadratic ease-out)
-      if(c.length>0 && ct > c[c.length-1].time){
+      if(!hasTrackWork && c.length>0 && ct > c[c.length-1].time){
         const fadeDuration = 1.0;
         const elapsed = ct - c[c.length-1].time;
         if(elapsed >= fadeDuration){
@@ -1191,6 +1264,7 @@ export function useDmxPlayback(options: {
                 ct,
                 patchedFixturesRef.current,
                 fixtureGroupsRef?.current || [],
+                { effects: effectsRef?.current, fixtureDefs, matrices: matricesRef?.current },
               );
               mergeSnapCtl(showSnap);
             } catch (e) { /* show snapshot failed; keep the previous snapshot */ }
@@ -1394,11 +1468,12 @@ export function useDmxPlayback(options: {
         for (const runtime of optimizedRuntimes) {
           runtime.engine.onBarBeat(bar, beat);
           const frame = runtime.frame();
-          // Les timelines historiques sans univers conservent leur comportement
-          // broadcast ; les nouvelles sont strictement isolées par univers.
-          const targets = runtime.universe === undefined
-            ? [...analysis.byUniverse.keys()]
-            : [runtime.universe];
+          // universeId stable prioritaire (réordonnancement des univers). Une
+          // ancienne timeline sans univers reste sur l'univers 0, jamais broadcast.
+          const resolvedUniverse = runtime.universeId
+            ? analysis.uniIds.indexOf(runtime.universeId)
+            : (runtime.universe ?? 0);
+          const targets = resolvedUniverse >= 0 ? [resolvedUniverse] : [];
           for (const universe of targets) {
             const target = optimizedByUniverse.get(universe) ?? {};
             Object.assign(target, frame);
@@ -2287,12 +2362,20 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               const numeric = Number(address);
               if (numeric >= base && numeric < end) explicit.add(numeric);
             }
+            const families = fixtureChannelFamilies(fa, base);
+            // RGB-only : dimmer et strobe sont simulés par les canaux couleur.
+            // Empêche la timeline de réallumer ces canaux après le legacy.
+            if (dimmer && families.dimmer.size === 0) {
+              for (const address of families.color) explicit.add(address);
+            }
+            if (strobe && families.strobe.size === 0) {
+              for (const address of families.color) explicit.add(address);
+            }
             const priority: AutoscriptChannelPriority = {
               all: !!blackoutOverrides?.get(pf.id)?.active ||
                 chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id) || sceneCtlFrame.has(pf.id),
               movement, color, dimmer, strobe, channels: explicit,
             };
-            const families = fixtureChannelFamilies(fa, base);
             const allowed = (address: number) => optimizedChannelAllowed(address, families, priority) &&
               !(targeted && families.movement.has(address));
             for (const [addrText, value] of Object.entries(optimizedDmx)) {
@@ -2372,11 +2455,7 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
         }
 
         // Apply master fade factor for end fade-out
-        if (fadeFactor < 1.0) {
-          for (const chStr in chVals) {
-            chVals[Number(chStr)] = Math.round(chVals[Number(chStr)] * fadeFactor);
-          }
-        }
+        if (fadeFactor < 1.0) applyEmissionFade(chVals, fixtures, fadeFactor);
 
         // ── Takeover final (dernière écriture, après blend + fade) ──
         // Les sections (chaser < show < scene) reçoivent leurs canaux en dernier :
@@ -2394,6 +2473,19 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
             }
           }
         };
+        // Overrides statiques des Fixture Tracks : réellement écrits, puis
+        // seulement masqués contre la timeline optimisée.
+        for (const fa of fixtures) {
+          const base = fa.fixture.startAddress;
+          for (const { ft } of fixtureTrackMap.get(fa.fixture.id) ?? []) {
+            for (const [address, value] of Object.entries(ft.channelOverrides ?? {})) {
+              const numeric = Number(address);
+              if (numeric >= base && numeric < base + fa.fixture.channelCount) {
+                chVals[numeric] = Math.max(0, Math.min(255, Math.round(value)));
+              }
+            }
+          }
+        }
         mergeFrame(chaserCtlFrame);
         mergeFrame(showCtlFrame);
         mergeFrame(sceneCtlFrame);
@@ -2518,7 +2610,25 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
           }
         }
 
+        // Sécurité finale : EFX/shows/scènes ne contournent plus les zones
+        // mécaniques. Les visées manuelles restent l'exception documentée.
+        const aimExempt = new Set<string>();
+        for (const fa of fixtures) {
+          if (manualTargetRef.has(fa.fixture.id) || hasSceneAim(fa.fixture.id)) aimExempt.add(fa.fixture.id);
+        }
+        clampFramePanTilt(chVals, fixtures, fixturePositions ?? {}, aimExempt);
+        applyFinalBlackout(chVals, fixtures, activeBlackoutIds(patchedFixturesRef.current, blackoutOverrides));
+
         {
+          // Un canal qui disparaît (fixture décochée, mode changé, piste
+          // terminée) doit être explicitement ramené à 0 : setChannels ne
+          // modifie que les adresses présentes dans le paquet.
+          const previous = lastChannelsRef.current.get(uniIdx);
+          if (previous) {
+            for (const channel of Object.keys(previous)) {
+              if (!(channel in chVals)) chVals[Number(channel)] = 0;
+            }
+          }
           let hasVals=false;
           for(const _ in chVals){hasVals=true;break;}
           if(hasVals){
@@ -2541,6 +2651,16 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
           }
           }
         }
+      }
+      // Univers retiré du patch : flush final à zéro puis oubli de la frame.
+      for (const [uniIdx, previous] of [...lastChannelsRef.current.entries()]) {
+        if (analysis.byUniverse.has(uniIdx)) continue;
+        const zeros: Record<number, number> = {};
+        for (const channel of Object.keys(previous)) zeros[Number(channel)] = 0;
+        useAppStore.getState().setUniverseData(uniIdx, zeros);
+        dmxBridge.push(uniIdx, zeros, arbSource);
+        if (onVirtualDmx) onVirtualDmx(uniIdx, zeros);
+        lastChannelsRef.current.delete(uniIdx);
       }
       rafRef.current=requestAnimationFrame(tick);
     };

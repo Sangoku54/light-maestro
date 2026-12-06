@@ -68,6 +68,9 @@ export interface ShowPlaybackChaser {
   id: string;
   name: string;
   steps: ShowPlaybackChaserStep[];
+  direction?: 'forward' | 'backward' | 'bounce';
+  /** Tempo du chaser en BPM (120 = vitesse nominale). */
+  speed?: number;
 }
 
 export interface ShowPlaybackEffect {
@@ -186,7 +189,10 @@ export function computeShowFrame(
   const patchedFixtures = ctx.patchedFixtures || [];
   const fixtureDefs = ctx.fixtureDefs;
 
-  for (const track of tracks || []) {
+  const activeTracks = (tracks || []).some((track) => track.solo && !track.muted)
+    ? (tracks || []).filter((track) => track.solo && !track.muted)
+    : (tracks || []);
+  for (const track of activeTracks) {
     if (track.muted) continue;
     for (const item of track.items || []) {
       const itemStart = item.startTime;
@@ -234,7 +240,17 @@ export function computeShowFrame(
           const durs = chaser.steps.map((s) => s.fadeIn + s.hold + s.fadeOut);
           const totalCycle = durs.reduce((a, b) => a + b, 0);
           if (totalCycle <= 0) continue;
-          const cyclePos = elapsed % totalCycle;
+          const speedRatio = Math.max(0.01, (chaser.speed ?? 120) / 120);
+          const forward = (elapsed * speedRatio) % totalCycle;
+          const direction = chaser.direction ?? 'forward';
+          const cyclePos = direction === 'backward'
+            ? (totalCycle - forward) % totalCycle
+            : direction === 'bounce'
+              ? (() => {
+                  const period = (elapsed * speedRatio) % (2 * totalCycle);
+                  return period <= totalCycle ? period : 2 * totalCycle - period;
+                })()
+              : forward;
           let accumulated = 0;
           let stepIdx = 0;
           for (let i = 0; i < durs.length; i++) {

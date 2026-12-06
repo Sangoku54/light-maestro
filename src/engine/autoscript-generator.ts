@@ -40,13 +40,12 @@ import {
   FixtureCategory,
   PositionCue,
   BEATS_PER_BAR,
-  computePan,
-  computeTilt,
   clampDmx,
 } from './autoloop-types';
 import { findBestWheelCap } from './dmx-color';
 import { capMid } from './fixture-analyzer';
 import type { DmxFixtureCapability } from '../hooks/dmx-cues';
+import { evalEffect, type EffectPattern } from './effect-engine';
 
 // ---------------------------------------------------------------------------
 // Constantes publiques
@@ -75,6 +74,8 @@ export interface AutoscriptInput {
   category: FixtureCategory;
   /** Univers optionnel : évite les collisions d'adresses entre univers. */
   universe?: number;
+  /** Identifiant stable sérialisé avec la timeline. */
+  universeId?: string;
   /** Mouvements pan/tilt à matérialiser en keyframes. */
   positionCues: PositionCue[];
   /** Cues d'attribut (couleur, gobo, focus, zoom, …). */
@@ -181,6 +182,11 @@ function scheduleColors(
 ): Placement[] {
   if (colorCues.length === 0) return [];
 
+  const explicit = colorCues.filter((cue) => Number.isFinite(cue.startBeat));
+  const periodic = colorCues.filter((cue) => !Number.isFinite(cue.startBeat));
+  const explicitPlacements: Placement[] = explicit.map((cue) => [Math.max(0, cue.startBeat!), cue]);
+  if (periodic.length === 0) return explicitPlacements.sort((a, b) => a[0] - b[0]);
+
   const placements: Placement[] = [];
   // Dernier beat où chaque couleur (par id) a été posée — contrainte de répétition.
   const lastUsed = new Map<string, number>();
@@ -201,11 +207,11 @@ function scheduleColors(
   const localEnergy = (blockBeat: number, blockLen: number): number => {
     if (!energyCurve || energyCurve.length === 0) return 0.5;
     const start = Math.min(energyCurve.length - 1, Math.floor(blockBeat));
-    const end = Math.min(energyCurve.length - 1, Math.floor(blockBeat + blockLen));
+    const end = Math.min(energyCurve.length, Math.floor(blockBeat + blockLen));
     if (end <= start) return energyCurve[start] ?? 0.5;
     let sum = 0;
-    for (let i = start; i <= end; i++) sum += energyCurve[i] ?? 0;
-    return sum / (end - start + 1);
+    for (let i = start; i < end; i++) sum += energyCurve[i] ?? 0;
+    return sum / (end - start);
   };
 
   let blockBeat = 0;
@@ -220,7 +226,7 @@ function scheduleColors(
     }
     blockBeats = Math.min(blockBeats, lengthBeats - blockBeat);
     // 1) candidates strictes : légales sur les deux contraintes.
-    const candidates = colorCues.filter(
+    const candidates = periodic.filter(
       (c) =>
         c.id !== previousId &&
         blockBeat - (lastUsed.get(c.id) ?? Number.NEGATIVE_INFINITY) >= minGapBeats,
@@ -231,12 +237,12 @@ function scheduleColors(
       chosen = oldest(candidates); // lookahead LRU
     } else {
       // 2) relaxe de la contrainte de répétition : juste « ≠ précédente ».
-      const relaxed = colorCues.filter((c) => c.id !== previousId);
+      const relaxed = periodic.filter((c) => c.id !== previousId);
       if (relaxed.length > 0) {
         chosen = oldest(relaxed);
       } else {
         // 3) une seule couleur effective : réutilisation (dégradation).
-        chosen = colorCues[0];
+        chosen = periodic[0];
       }
     }
 
@@ -246,7 +252,7 @@ function scheduleColors(
     blockBeat += blockBeats;
   }
 
-  return placements;
+  return [...explicitPlacements, ...placements].sort((a, b) => a[0] - b[0]);
 }
 
 /**
@@ -268,19 +274,10 @@ function scheduleAttributes(
   if (attributeCues.length === 0) return [];
 
   const n = attributeCues.length;
-  const minGap = minSpacingBars * BEATS_PER_BAR;
-
-  let beats: number[];
-  if (n * minGap <= lengthBeats) {
-    // Assez d'espace : répartition uniforme (gap ≥ minGap).
-    const spacing = lengthBeats / n;
-    beats = Array.from({ length: n }, (_, i) => i * spacing);
-  } else {
-    // Trop de cues : espacement minimal + wraparound (dégradation documentée).
-    beats = Array.from({ length: n }, (_, i) => (i * minGap) % lengthBeats);
-  }
-
-  return attributeCues.map((cue, i): Placement => [beats[i], cue]);
+  // Toujours répartir uniformément : quand minSpacingBars est impossible, on
+  // relaxe cette contrainte au lieu de fusionner plusieurs cues au même beat.
+  const spacing = lengthBeats / n;
+  return attributeCues.map((cue, i): Placement => [i * spacing, cue]);
 }
 
 /**
@@ -302,14 +299,18 @@ function scheduleStrobes(
   if (strobeCues.length === 0) return [];
 
   const placements: Placement[] = [];
-  // Bar actuelles disponibles : frontières `0, BEATS_PER_BAR, 2*BEATS_PER_BAR, …`.
-  const barCount = Math.floor(lengthBeats / BEATS_PER_BAR);
-  for (let b = 0; b < barCount; b++) {
-    const beat = b * BEATS_PER_BAR;
-    // Cycle les cues de strobe (plusieurs vitesses/patterns → alternance).
-    placements.push([beat, strobeCues[b % strobeCues.length]]);
+  const explicit = strobeCues.filter((cue) => Number.isFinite(cue.startBeat));
+  const periodic = strobeCues.filter((cue) => !Number.isFinite(cue.startBeat));
+  if (periodic.length > 0) {
+    const barCount = Math.floor(lengthBeats / BEATS_PER_BAR);
+    for (let b = 0; b < barCount; b++) placements.push([b * BEATS_PER_BAR, periodic[b % periodic.length]]);
   }
-  return placements;
+  for (const cue of explicit) {
+    const start = Math.max(0, Math.ceil(cue.startBeat! / BEATS_PER_BAR) * BEATS_PER_BAR);
+    const end = Math.min(lengthBeats, cue.endBeat ?? lengthBeats);
+    for (let beat = start; beat < end; beat += BEATS_PER_BAR) placements.push([beat, cue]);
+  }
+  return placements.sort((a, b) => a[0] - b[0]);
 }
 
 /**
@@ -334,9 +335,12 @@ function scheduleDimmers(
 ): Placement[] {
   if (dimmerCues.length === 0) return [];
 
-  const n = dimmerCues.length;
-  const spacing = lengthBeats / n;
-  return dimmerCues.map((cue, i): Placement => [i * spacing, cue]);
+  const explicit = dimmerCues.filter((cue) => Number.isFinite(cue.startBeat));
+  const periodic = dimmerCues.filter((cue) => !Number.isFinite(cue.startBeat));
+  const placements: Placement[] = explicit.map((cue) => [Math.max(0, cue.startBeat!), cue]);
+  const spacing = periodic.length > 0 ? lengthBeats / periodic.length : 0;
+  periodic.forEach((cue, i) => placements.push([i * spacing, cue]));
+  return placements.sort((a, b) => a[0] - b[0]);
 }
 
 /**
@@ -480,14 +484,19 @@ function emitControlTrackKeys(
     }
   }
 
-  // ── Intensité (pulse) : fondu via rampBeats. ──
+  // ── Intensité : cible RÉELLE du cue puis retour à la baseline. Une cue
+  // seule produit donc aussi une respiration au lieu d'un canal figé à 255.
   for (const [beat, cue] of dimmerPlacements) {
     const ramp = Math.max(0, cue.rampBeats ?? 1);
+    const rawTarget = cue.values.dimmer ?? cue.values.intensity ?? 255;
     for (const fixture of fixtures) {
       const target = pulseTargetOf(fixture, 'pulse');
       if (target === null) continue;
       for (let i = 0; i < target.addrs.length; i++) {
-        keys.push({ channel: String(target.addrs[i]), beat, value: target.hi[i], rampBeats: ramp });
+        const span = target.hi[i] - target.lo[i];
+        const value = clampDmx(target.lo[i] + span * Math.max(0, Math.min(255, rawTarget)) / 255);
+        keys.push({ channel: String(target.addrs[i]), beat, value, rampBeats: 0 });
+        if (ramp > 0) keys.push({ channel: String(target.addrs[i]), beat: beat + ramp, value: target.lo[i], rampBeats: ramp });
       }
     }
   }
@@ -500,6 +509,16 @@ function colorSegmentKeys(fixture: AutoloopFixture, logical: string): string[] {
   return Object.keys(fixture.channelMap)
     .filter((key) => key === logical || new RegExp(`^${logical}\\d+$`).test(key))
     .sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
+}
+
+function closestCap(caps: DmxFixtureCapability[], target: number): DmxFixtureCapability {
+  const containing = caps.find((cap) => target >= cap.min && target <= cap.max);
+  if (containing) return containing;
+  return caps.reduce((best, cap) => {
+    const distance = target < cap.min ? cap.min - target : target > cap.max ? target - cap.max : 0;
+    const bestDistance = target < best.min ? best.min - target : target > best.max ? target - best.max : 0;
+    return distance < bestDistance ? cap : best;
+  }, caps[0]);
 }
 
 /** Récupère la valeur DMX caps-aware pour un attribut logique. */
@@ -517,24 +536,23 @@ function getCapsAwareValue(
     let hex: string | undefined;
     if (typeof paletteHex === 'string') hex = paletteHex;
     else if (typeof paletteHex === 'number') hex = '#' + paletteHex.toString(16).padStart(6, '0');
-    else if (typeof targetValue === 'number') hex = '#' + targetValue.toString(16).padStart(6, '0');
-    
+
     if (hex) {
       const best = findBestWheelCap(caps, hex);
-      return best ? capMid(best) : capMid(caps[0]);
+      return best ? capMid(best) : capMid(closestCap(caps, targetValue));
     }
-    return capMid(caps[0]);
+    return capMid(closestCap(caps, targetValue));
   }
 
   // Gobo : privilégie les gobos statiques (pas d'animation)
   if (logical === 'gobo') {
     const staticCaps = caps.filter((c) => !/spin|rotate|animation|scroll/i.test(c.name ?? ''));
     const pool = staticCaps.length > 0 ? staticCaps : caps;
-    return capMid(pool[0]);
+    return capMid(closestCap(pool, targetValue));
   }
 
-  // Prism, focus, zoom, frost, iris, effect, etc. : milieu de plage
-  return capMid(caps[0]);
+  // Prism, focus, zoom, frost, iris, effect : cap contenant le plus proche.
+  return capMid(closestCap(caps, targetValue));
 }
 
 /** Écrit la teinte sur chaque segment RGB, avec ses propres canaux W/A/UV. */
@@ -542,10 +560,12 @@ function putRgbOnAllSegments(
   keys: ChannelKey[],
   current: Map<string, number>,
   fixture: AutoloopFixture,
-  rgb: [number, number, number],
+  values: AttributeCue['values'],
   beat: number,
   ramp: number,
+  currentBeat: Map<string, number>,
 ): void {
+  const rgb: [number, number, number] = [values.red ?? 0, values.green ?? 0, values.blue ?? 0];
   const reds = colorSegmentKeys(fixture, 'red');
   const greens = colorSegmentKeys(fixture, 'green');
   const blues = colorSegmentKeys(fixture, 'blue');
@@ -553,74 +573,40 @@ function putRgbOnAllSegments(
   const ambers = colorSegmentKeys(fixture, 'amber');
   const uvs = colorSegmentKeys(fixture, 'uv');
   const count = Math.max(reds.length, greens.length, blues.length, whites.length, ambers.length, uvs.length);
+  const emit = (address: number, value: number): void => {
+    const channel = String(address);
+    const previousBeat = currentBeat.get(channel);
+    const effectiveRamp = ramp > 0 && current.has(channel) && previousBeat !== undefined
+      ? Math.min(ramp, Math.max(0, beat - previousBeat))
+      : 0;
+    keys.push({ channel, beat, value: clampDmx(value), rampBeats: effectiveRamp });
+    current.set(channel, clampDmx(value));
+    currentBeat.set(channel, beat);
+  };
 
   for (let i = 0; i < count; i++) {
     const r = reds[i] ? channelAddress(fixture, reds[i]) : null;
     const g = greens[i] ? channelAddress(fixture, greens[i]) : null;
     const b = blues[i] ? channelAddress(fixture, blues[i]) : null;
     if (r !== null && g !== null && b !== null) {
-      const chR = String(r), chG = String(g), chB = String(b);
-      const prevR = current.get(chR), prevG = current.get(chG), prevB = current.get(chB);
-      if (ramp > 0 && prevR !== undefined && prevG !== undefined && prevB !== undefined) {
-        const anchorBeat = Math.max(0, beat - ramp);
-        if (anchorBeat < beat) {
-          keys.push({ channel: chR, beat: anchorBeat, value: prevR, rampBeats: 0 });
-          keys.push({ channel: chG, beat: anchorBeat, value: prevG, rampBeats: 0 });
-          keys.push({ channel: chB, beat: anchorBeat, value: prevB, rampBeats: 0 });
-        }
-        keys.push({ channel: chR, beat, value: rgb[0], rampBeats: ramp });
-        keys.push({ channel: chG, beat, value: rgb[1], rampBeats: ramp });
-        keys.push({ channel: chB, beat, value: rgb[2], rampBeats: ramp });
-      } else {
-        keys.push({ channel: chR, beat, value: rgb[0], rampBeats: 0 });
-        keys.push({ channel: chG, beat, value: rgb[1], rampBeats: 0 });
-        keys.push({ channel: chB, beat, value: rgb[2], rampBeats: 0 });
-      }
-      current.set(String(r), rgb[0]);
-      current.set(String(g), rgb[1]);
-      current.set(String(b), rgb[2]);
+      emit(r, rgb[0]);
+      emit(g, rgb[1]);
+      emit(b, rgb[2]);
     }
     const w = whites[i] ? channelAddress(fixture, whites[i]) : null;
     if (w !== null) {
-      const chW = String(w);
-      const val = (rgb[0] > 200 && rgb[1] > 200 && rgb[2] > 200) ? 255 : 0;
-      const prev = current.get(chW);
-      if (ramp > 0 && prev !== undefined) {
-        const anchorBeat = Math.max(0, beat - ramp);
-        if (anchorBeat < beat) keys.push({ channel: chW, beat: anchorBeat, value: prev, rampBeats: 0 });
-        keys.push({ channel: chW, beat, value: val, rampBeats: ramp });
-      } else {
-        keys.push({ channel: chW, beat, value: val, rampBeats: 0 });
-      }
-      current.set(chW, val);
+      const val = values.white ?? ((rgb[0] > 200 && rgb[1] > 200 && rgb[2] > 200) ? 255 : 0);
+      emit(w, val);
     }
     const a = ambers[i] ? channelAddress(fixture, ambers[i]) : null;
     if (a !== null) {
-      const chA = String(a);
-      const val = (rgb[0] >= 200 && rgb[1] >= 110 && rgb[2] <= 90 && rgb[0] - rgb[2] > 70) ? Math.round((rgb[0] - rgb[2]) * 0.5) : 0;
-      const prev = current.get(chA);
-      if (ramp > 0 && prev !== undefined) {
-        const anchorBeat = Math.max(0, beat - ramp);
-        if (anchorBeat < beat) keys.push({ channel: chA, beat: anchorBeat, value: prev, rampBeats: 0 });
-        keys.push({ channel: chA, beat, value: val, rampBeats: ramp });
-      } else {
-        keys.push({ channel: chA, beat, value: val, rampBeats: 0 });
-      }
-      current.set(chA, val);
+      const val = values.amber ?? ((rgb[0] >= 200 && rgb[1] >= 110 && rgb[2] <= 90 && rgb[0] - rgb[2] > 70) ? Math.round((rgb[0] - rgb[2]) * 0.5) : 0);
+      emit(a, val);
     }
     const u = uvs[i] ? channelAddress(fixture, uvs[i]) : null;
     if (u !== null) {
-      const chU = String(u);
-      const val = (rgb[2] >= 170 && rgb[0] <= 150 && rgb[1] <= 100) ? Math.round(rgb[2] * 0.6) : 0;
-      const prev = current.get(chU);
-      if (ramp > 0 && prev !== undefined) {
-        const anchorBeat = Math.max(0, beat - ramp);
-        if (anchorBeat < beat) keys.push({ channel: chU, beat: anchorBeat, value: prev, rampBeats: 0 });
-        keys.push({ channel: chU, beat, value: val, rampBeats: ramp });
-      } else {
-        keys.push({ channel: chU, beat, value: val, rampBeats: 0 });
-      }
-      current.set(chU, val);
+      const val = values.uv ?? ((rgb[2] >= 170 && rgb[0] <= 150 && rgb[1] <= 100) ? Math.round(rgb[2] * 0.6) : 0);
+      emit(u, val);
     }
   }
 }
@@ -658,6 +644,7 @@ function emitAttributeKeys(
 ): ChannelKey[] {
   const keys: ChannelKey[] = [];
   const current = new Map<string, number>(); // adresse DMX (str) → dernière valeur posée
+  const currentBeat = new Map<string, number>();
 
   const sorted = [...placements].sort((a, b) => a[0] - b[0]);
 
@@ -666,7 +653,8 @@ function emitAttributeKeys(
     const ramp = rawRamp > 0 && cue.interpolate !== false ? rawRamp : 0;
 
     // Détecter si c'est un cue couleur (a red/green/blue)
-    const isColorCue = 'red' in cue.values || 'green' in cue.values || 'blue' in cue.values;
+    const isColorCue = ['red', 'green', 'blue', 'white', 'amber', 'uv']
+      .some((logical) => logical in cue.values);
 
     // Pour wheel : extraire la teinte hex si fournie dans le cue
     const paletteHex = cue.values.wheelHex ?? cue.values.paletteHex;
@@ -674,12 +662,7 @@ function emitAttributeKeys(
     for (const fixture of fixtures) {
       if (isColorCue) {
         // Couleur RGB → propage sur TOUS les segments (multi-pixel) — UNE SEULE FOIS par cue.
-        const rgb: [number, number, number] = [
-          cue.values.red ?? 0,
-          cue.values.green ?? 0,
-          cue.values.blue ?? 0,
-        ];
-        putRgbOnAllSegments(keys, current, fixture, rgb, beat, ramp);
+        putRgbOnAllSegments(keys, current, fixture, cue.values, beat, ramp, currentBeat);
         // Ne pas traiter red/green/blue individuellement
       } else {
         // Attributs non-couleur (gobo, dimmer, wheel, etc.)
@@ -701,21 +684,13 @@ function emitAttributeKeys(
               ? getCapsAwareValue(fixture, tgt, value, paletteHex)
               : value;
 
-            const prev = current.get(ch);
-            if (ramp > 0 && prev !== undefined) {
-              // Début de rampe : ancre la valeur précédente (snap).
-              const anchorBeat = Math.max(0, beat - ramp);
-              if (anchorBeat < beat) {
-                keys.push({ channel: ch, beat: anchorBeat, value: prev, rampBeats: 0 });
-              }
-              // Fin de rampe : valeur cible (caps-aware), interpolation sur `ramp`.
-              keys.push({ channel: ch, beat, value: capsAwareValue, rampBeats: ramp });
-            } else {
-              // Snap (rampe nulle ou première occurrence du canal).
-              keys.push({ channel: ch, beat, value: capsAwareValue, rampBeats: 0 });
-            }
-
+            const previousBeat = currentBeat.get(ch);
+            const effectiveRamp = ramp > 0 && current.has(ch) && previousBeat !== undefined
+              ? Math.min(ramp, Math.max(0, beat - previousBeat))
+              : 0;
+            keys.push({ channel: ch, beat, value: capsAwareValue, rampBeats: effectiveRamp });
             current.set(ch, capsAwareValue);
+            currentBeat.set(ch, beat);
           }
         }
       }
@@ -747,9 +722,28 @@ function emitPositionKeys(
   lengthBeats: number,
 ): ChannelKey[] {
   const keys: ChannelKey[] = [];
+  const unbounded = positionCues.filter((cue) => !Number.isFinite(cue.startBeat));
+  const expanded = positionCues.map((cue) => {
+    if (Number.isFinite(cue.startBeat)) return { ...cue };
+    const index = unbounded.indexOf(cue);
+    return {
+      ...cue,
+      startBeat: unbounded.length > 0 ? index * lengthBeats / unbounded.length : 0,
+      endBeat: unbounded.length > 0 ? (index + 1) * lengthBeats / unbounded.length : lengthBeats,
+    };
+  }).sort((a, b) => (a.startBeat ?? 0) - (b.startBeat ?? 0));
+  const scheduled: PositionCue[] = [];
+  for (const cue of expanded) {
+    const start = Math.max(0, cue.startBeat ?? 0);
+    const end = Math.min(lengthBeats, cue.endBeat ?? lengthBeats);
+    const previous = scheduled[scheduled.length - 1];
+    if (previous && (previous.endBeat ?? lengthBeats) > start) previous.endBeat = start;
+    if (end > start) scheduled.push({ ...cue, startBeat: start, endBeat: end });
+  }
 
-  for (const cue of positionCues) {
-    // beatsPerCycle par défaut (peut être surchargé par cue.speed si nécessaire)
+  for (const cue of scheduled) {
+    const cueStart = cue.startBeat ?? 0;
+    const cueDuration = Math.max(0, (cue.endBeat ?? lengthBeats) - cueStart);
     const beatsPerCycle = Math.max(0.5, (2 * Math.PI) / Math.max(0.01, cue.speed));
     for (const fixture of fixtures) {
       // Noms logiques pan/tilt (multi-bras) : pan, pan2, pan3… / tilt, tilt2…
@@ -769,8 +763,8 @@ function emitPositionKeys(
       const phaseStep = (2 * Math.PI) / motorCount;
 
       // ≥ 8 échantillons par cycle (borné à 128 clés par axe).
-      const samples = Math.min(128, Math.max(8, Math.round((lengthBeats * 8) / beatsPerCycle)));
-      const step = lengthBeats / samples;
+      const samples = Math.min(128, Math.max(8, Math.round((cueDuration * 8) / beatsPerCycle)));
+      const step = cueDuration / samples;
 
       // Centres (tare capture) — décalage DMX du centre optique.
       const centerPan = fixture.centerPanDmx ?? cue.centerPan ?? 128;
@@ -816,7 +810,7 @@ function emitPositionKeys(
         for (let a = 0; a < addrs.length; a++) {
           const addr = addrs[a];
           if (amp <= 0) {
-            keys.push({ channel: String(addr), beat: 0, value: center, rampBeats: 0 });
+            keys.push({ channel: String(addr), beat: cueStart, value: center, rampBeats: 0 });
             continue;
           }
           const points: Array<{ beat: number; value: number }> = [];
@@ -824,7 +818,7 @@ function emitPositionKeys(
           for (let i = 0; i < samples; i++) {
             const phase = ((i * step) / beatsPerCycle) * Math.PI * 2;
             const [px, py] = computePanTiltAtPhase(cue, phase, spread);
-            points.push({ beat: i * step, value: rescale(pick(px, py), min, max, center, amp) });
+            points.push({ beat: cueStart + i * step, value: rescale(pick(px, py), min, max, center, amp) });
           }
           // Écriture dense avec rampe = écart réel entre points (interpolation fidèle).
           for (let i = 0; i < points.length; i++) {
@@ -839,7 +833,7 @@ function emitPositionKeys(
       const tiltAddrs = tiltKeys.map(k => channelAddress(fixture, k)!).filter((v): v is number => v !== null);
 
       // Pan : si un seul pan (master partagé), phase = 0 pour tous les tilts.
-      const panPhaseBase = panCount === 1 ? 0 : cue.phase;
+      const panPhaseBase = cue.phase;
       emitAxis(panAddrs, (px) => px, pMin, pMax, centerPan, panAmp, panPhaseBase);
       emitAxis(tiltAddrs, (_px, py) => py, tMin, tMax, centerTilt, tiltAmp, cue.phase);
     }
@@ -853,16 +847,12 @@ function emitPositionKeys(
  * soit exacte pour TOUS les patterns (circle, figure8, sweep, wave, zigzag…),
  * pas seulement une approximation cos/sin. */
 function computePanTiltAtPhase(cue: PositionCue, phase: number, spread: number): [number, number] {
-  // On évalue computePan/computeTilt au "beat" correspondant à la phase.
-  // La phase est en radians : phase = speed * beat + spread.
-  // Donc beat = phase / speed (speed > 0 garanti par l'appelant).
-  const speed = Math.max(0.01, cue.speed);
-  const beat = phase / speed;
-  // computePan/computeTilt incluent déjà le spread via cue.phase
-  const cueWithPhase = { ...cue, phase: spread };
-  const pan = computePan(cueWithPhase, beat);
-  const tilt = computeTilt(cueWithPhase, beat);
-  return [pan, tilt];
+  // Évalue le pattern BRUT normalisé (-1..1), sans centre, rayon ni clamp.
+  // Mesurer après clamp déformait les trajectoires excentrées près d'une butée.
+  const angle = phase + spread;
+  if (cue.shape === 'circle') return [Math.cos(angle), Math.sin(angle)];
+  if (cue.shape === 'figure_eight') return [Math.sin(angle), Math.sin(2 * angle)];
+  return evalEffect(cue.shape as EffectPattern, angle, 0);
 }
 
 // ---------------------------------------------------------------------------
@@ -924,7 +914,10 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
   const lengthBeats = targetBars * BEATS_PER_BAR;
 
   const colorCues = attributeCues.filter((c) => c.attribute === 'color');
-  const otherCues = attributeCues.filter((c) => c.attribute !== 'color');
+  const otherCues = attributeCues.filter((c) =>
+    c.attribute !== 'color' && c.attribute !== 'dimmer' &&
+    c.attribute !== 'intensity' && c.attribute !== 'strobe',
+  );
 
   // ── Pistes de contrôle (intensité + strobe) : ──
   // Extraites de `attributeCues` si elles portent l'attribut dédié, sinon des
@@ -978,6 +971,7 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
     bars: targetBars,
     category,
     universe: input.universe,
+    universeId: input.universeId,
     keys,
     positionCue: null,
   };

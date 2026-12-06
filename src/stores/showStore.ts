@@ -71,6 +71,8 @@ export interface SavedScene {
   id: string;
   name: string;
   channels: Record<number, number>; // DMX address â†’ value (0-255)
+  /** Univers propriétaire optionnel ; anciennes scènes = premier match DMX. */
+  universeId?: string;
   fadeIn: number;   // ms
   fadeOut: number;  // ms
   duration: number; // ms (0 = infinite/hold)
@@ -232,6 +234,9 @@ export interface SongPreset {
   /** Timelines optimisées sérialisées (Map → tableau pour JSON/IPC). */
   autoloopTimelines?: Array<{ category: FixtureCategory; timeline: AutoloopTimeline }>;
   quickShow: any;
+  /** BPM réellement utilisé à la sauvegarde (manuel/tap/master/analyse). */
+  playbackBpm?: number;
+  seratoAnalysis?: any;
   trackAnalysis: any;
   sections: any[];
   efxTracks?: any[];
@@ -252,6 +257,11 @@ export interface SongPreset {
   chasers?: any[];
   shows?: any[];
   matrices?: any[];
+  /** Rig de référence embarqué pour une lecture autonome dans le widget. */
+  patchedFixtures?: PatchedFixture[];
+  universes?: ShowUniverse[];
+  fixturePositions?: Record<string, FixturePos>;
+  customFixtures?: any[];
   disabledFixtures?: string[];
   /** Vue 3D associée au preset (pont + musiciens). */
   musicians?: MusicianRoster;

@@ -184,3 +184,49 @@ describe('Track override production (the layer that wins over AutoScript)', () =
     expect(merged2.get('fx-1')?.[6]).toBe(250);
   });
 });
+
+describe('isolation des scènes multi-univers', () => {
+  const sameAddress = [
+    { id: 'u1-fx', startAddress: 1, channelCount: 10, universeId: 'u1', tier: 'primary' },
+    { id: 'u2-fx', startAddress: 1, channelCount: 10, universeId: 'u2', tier: 'primary' },
+  ];
+  const scene = { id: 'scene-u1', channels: { 5: 180 } };
+  const chaser = [{ id: 'chaser-u1', steps: [{ sceneId: 'scene-u1', fadeIn: 0, hold: 10000, fadeOut: 0 }] }];
+  const show = [{
+    id: 'show-u1', duration: 10,
+    tracks: [{ type: 'scene', items: [{ startTime: 0, duration: 10000, resourceId: 'scene-u1', fadeIn: 0, fadeOut: 0 }] }],
+  }];
+
+  it('scene/chaser/show ne dupliquent pas les adresses sur l’autre univers', () => {
+    const sceneMap = computeSceneTrackOverrides(
+      [{ id: 'st', entries: [{ id: 'e', time: 0, endTime: 10, sceneId: 'scene-u1' }] }],
+      [scene], 5, sameAddress as any, [],
+    );
+    expect(sceneMap.get('u1-fx')?.[5]).toBe(180);
+    expect(sceneMap.has('u2-fx')).toBe(false);
+
+    const chaserMap = computeChaserTrackOverrides(
+      [{ id: 'ct', entries: [{ id: 'e', time: 0, endTime: 10, chaserId: 'chaser-u1' }], targetFixtures: { type: 'all' } }],
+      chaser, [scene], 5, sameAddress as any, [],
+    );
+    expect(chaserMap.get('u1-fx')?.[5]).toBe(180);
+    expect(chaserMap.has('u2-fx')).toBe(false);
+
+    const showMap = computeShowTrackOverrides(
+      [{ id: 'sht', entries: [{ id: 'e', time: 0, endTime: 10, showId: 'show-u1' }] }],
+      show, [scene], chaser, 5, sameAddress as any, [],
+    );
+    expect(showMap.get('u1-fx')?.[5]).toBe(180);
+    expect(showMap.has('u2-fx')).toBe(false);
+  });
+
+  it('universeId explicite permet de viser le second univers', () => {
+    const qualified = { ...scene, universeId: 'u2' };
+    const map = computeSceneTrackOverrides(
+      [{ id: 'st', entries: [{ id: 'e', time: 0, endTime: 10, sceneId: 'scene-u1' }] }],
+      [qualified], 5, sameAddress as any, [],
+    );
+    expect(map.has('u1-fx')).toBe(false);
+    expect(map.get('u2-fx')?.[5]).toBe(180);
+  });
+});

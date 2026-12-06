@@ -26,7 +26,7 @@ import { setSectionChain } from '../engine/autoscript-loops';
 import { buildSectionEnvelope, setSectionEnvelopes, median, type SectionEnvelope } from '../engine/autoscript-envelopes';
 import { intensityBand } from '../engine/dmx-color';
 import { normalizeRoster, type MusicianRoster } from '../utils/musicians';
-import { importCustomFixtureDefs } from '../utils/custom-fixtures';
+import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
@@ -36,7 +36,7 @@ import { cuesToAutoloopTimelineList, quickShowToAutoloopTimelineList, resolveAut
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { deserializeSongPresetRuntime, serializeSongPresetRuntime } from '../engine/song-preset-playback';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
-import { getSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
+import { getSeratoAnalysis, loadSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
@@ -186,6 +186,7 @@ function buildPresetDmxCues(
   showTracksRef: React.MutableRefObject<any[]>,
   showsRef: React.MutableRefObject<any[]>,
   sceneTracksRef: React.MutableRefObject<any[]>,
+  matricesRef?: React.MutableRefObject<any[]>,
 ): DmxCue[] {
   const out: DmxCue[] = [];
   if (!(currentCues.length > 0 && pf.length > 0 && fDefs.size > 0)) return out;
@@ -215,7 +216,7 @@ function buildPresetDmxCues(
           cho.set(fid, out);
         }
       };
-      const showCtl = computeShowTrackOverrides(showTracksRef.current as any, showsRef.current as any, scenesRef.current as any, chasersRef.current as any, cue.time, pf, fg);
+      const showCtl = computeShowTrackOverrides(showTracksRef.current as any, showsRef.current as any, scenesRef.current as any, chasersRef.current as any, cue.time, pf, fg, { effects: effectsRef.current, fixtureDefs: fDefs, matrices: matricesRef?.current });
       mergeCtl(showCtl);
       const sceneCtl = computeSceneTrackOverrides(sceneTracksRef.current as any, scenesRef.current as any, cue.time, pf, fg);
       mergeCtl(sceneCtl);
@@ -600,9 +601,9 @@ export function genCues(
     // ── Serato Bridge : utilisation de l'analyse Serato DJ Pro ──
     // Si un fichier .analysis Serato existe pour l'audio, l'utiliser pour
     // enrichir la génération de cues (beatgrid, BPM, sections).
-    let seratoAnalysis: SeratoAnalysis | null = null;
-    let useSerato = false;
-    if (audioReactive && audioFile && audioFile.file) {
+    let seratoAnalysis: SeratoAnalysis | null = (cfg as any)?.seratoAnalysis ?? null;
+    let useSerato = !!seratoAnalysis;
+    if (!useSerato && audioReactive && audioFile && audioFile.file) {
       const seratoAnalysisResult = getSeratoAnalysis(audioFile.file.path);
       if (seratoAnalysisResult) {
         seratoAnalysis = seratoAnalysisResult;
@@ -1105,16 +1106,15 @@ export function genCues(
   // Injecte les scènes utilisateur si activé (30% pondération par défaut)
   if (cfg?.useScenesInAutoscript && Array.isArray(scenes) && scenes.length > 0) {
     const weight = Math.max(0, Math.min(100, cfg.scenesAutoscriptWeight ?? 30)) / 100;
+    const sceneRng = mulberry32(hash(`scenes|${regenSeed ?? ''}|${scenes.map((scene) => scene.id).join(',')}`));
     for (const cue of cues) {
-      if (Math.random() < weight) {
-        const sc = scenes[Math.floor(Math.random() * scenes.length)];
+      if (sceneRng() < weight) {
+        const sc = scenes[Math.floor(sceneRng() * scenes.length)];
         if (sc && sc.channels && Object.keys(sc.channels).length > 0) {
           // Extrait une couleur dominante de la scène (moyenne des canaux RGB si >3 canaux, sinon couleur brute)
           const vals = Object.values(sc.channels) as number[];
           const avg = vals.reduce((a,b)=>a+b,0)/vals.length;
           const isBright = avg > 80;
-          // Si la scène a beaucoup de canaux allumés (>6), on la considère comme 'scène complexe' et on l'injecte en forcedColor
-          const hex = `rgb(${Math.round(80+Math.random()*175)},${Math.round(40+Math.random()*120)},${Math.round(120+Math.random()*135)})`;
           // Heuristique simple : si la scène a un nom, on l'utilise comme effet
           (cue as any).forcedSceneId = sc.id;
           (cue as any).forcedSceneName = sc.name;
@@ -1129,7 +1129,7 @@ export function genCues(
     }
   }
 
-  const sorted = cues.sort((a, b) => a.time - b.time);
+  const sorted = cues.sort((a, b) => a.time - b.time || Number((a as any).manual) - Number((b as any).manual));
   const deduped: typeof sorted = [];
   for (const cue of sorted) {
     const last = deduped[deduped.length - 1];
@@ -1210,24 +1210,30 @@ async function saveProject(
   chaserTracks: ChaserTrack[],
   showTracks: ShowTrack[],
   sceneTracks: SceneTrack[],
+  matrixTracks: MatrixTrack[],
   blackoutTracks: BlackoutTrack[],
   disabledFixtures: Set<string>,
 ): Promise<void> {
   if (!analysis) return;
+  const store = useShowStore.getState();
+  const runtime = serializeSongPresetRuntime({
+    fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
+    chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks,
+    effects: store.effects, fixtureGroups: store.fixtureGroups,
+    scenes: store.scenes, chasers: store.chasers, shows: store.shows,
+    matrices: useRgbMatrixStore.getState().matrices,
+  });
   const data: any = {
     analysis,
     sections,
     quickShow: { ...qs, regenSeed: (qs as any).regenSeed ?? 0 },
+    playbackBpm: (qs as any).playbackBpm ?? analysis.bpm ?? 120,
+    ...runtime,
+    patchedFixtures: [...store.patchedFixtures],
+    universes: [...store.universes],
+    fixturePositions: { ...store.fixturePositions },
+    customFixtures: await collectCustomFixtureDefs(store.patchedFixtures),
     manualCues,
-    efxTracks,
-    colorTracks,
-    strobeTracks,
-    dimmerTracks,
-    chaserTracks,
-    showTracks,
-    sceneTracks,
-    blackoutTracks,
-    fixtureTracks,
     disabledFixtures: [...disabledFixtures],
     audioFileName: analysis.fileName,
     timestamp: new Date().toISOString(),
@@ -1300,6 +1306,7 @@ async function loadProject(
   setChaserTracks: (tracks: ChaserTrack[]) => void,
   setShowTracks: (tracks: ShowTrack[]) => void,
   setSceneTracks: (tracks: SceneTrack[]) => void,
+  setMatrixTracks: (tracks: MatrixTrack[]) => void,
   setBlackoutTracks: (tracks: BlackoutTrack[]) => void,
   setDisabledFixtures?: (ids: Set<string>) => void,
   setFixtureDefsRef?: React.Dispatch<React.SetStateAction<Map<string, DmxFixtureDefinition>>>,
@@ -1307,7 +1314,7 @@ async function loadProject(
   return new Promise((resolve) => {
     const inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.lmpreset,.lmshow,.lmproj';
+    inp.accept = '.lmpreset,.lmshow';
     inp.onchange = async () => {
       const file = inp.files?.[0];
       if (!file) { resolve(); return; }
@@ -1324,10 +1331,30 @@ async function loadProject(
         } catch (e3) {
           console.warn('importCustomFixtureDefs failed in loadProject:', e3);
         }
-        // Rafraîchir les définitions : l'import custom ci-dessus (addCustom)
-        // vient d'enrichir la bibliothèque. Le useEffect de preload tourné au
-        // mount ne capturerait pas ces defs → fixtures en fallback (analyses
-        // vides). On invalide le cache et on re-résout proprement.
+        // Le preset chargé est la référence : live et widget doivent utiliser
+        // les MÊMES ressources, y compris lorsqu'un id existe déjà.
+        const store = useShowStore.getState();
+        const presetWins = <T extends { id: string }>(current: T[], incoming: any): T[] => {
+          if (!Array.isArray(incoming)) return current;
+          const byId = new Map(current.map((item) => [item.id, item]));
+          for (const item of incoming) if (item?.id) byId.set(item.id, item);
+          return [...byId.values()];
+        };
+        store.setScenes(presetWins(store.scenes, data.scenes));
+        store.setChasers(presetWins(store.chasers, data.chasers));
+        store.setShows(presetWins(store.shows, data.shows));
+        store.setEffects(presetWins(store.effects, data.effects));
+        store.setFixtureGroups(presetWins(store.fixtureGroups, data.fixtureGroups));
+        if (Array.isArray(data.matrices)) {
+          const matrixStore = useRgbMatrixStore.getState();
+          useRgbMatrixStore.setState({ matrices: presetWins(matrixStore.matrices, data.matrices) });
+        }
+        if (Array.isArray(data.patchedFixtures)) store.setPatchedFixtures(data.patchedFixtures);
+        if (Array.isArray(data.universes)) store.setShowUniverses(data.universes);
+        if (data.fixturePositions && typeof data.fixturePositions === 'object') {
+          store.setFixturePositions(data.fixturePositions);
+        }
+        // Rafraîchir les définitions après restauration du rig.
         if (setFixtureDefsRef) {
           try {
             clearFixtureDefCache();
@@ -1351,6 +1378,7 @@ async function loadProject(
         if (data.chaserTracks) setChaserTracks(data.chaserTracks);
         if (data.showTracks) setShowTracks(data.showTracks);
         if (data.sceneTracks) setSceneTracks(data.sceneTracks);
+        setMatrixTracks(data.matrixTracks ?? []);
         if (data.blackoutTracks) {
           // Migrate legacy blackout data: ensure every entry has fixtureIds,
           // and every track has targetFixtureIds (fallback for engine).
@@ -1826,6 +1854,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const setQs = useAppStore(s => s.setQuickShow);
   const [sections, setSections] = useState<TrackSection[]>([]);
   const [key, setKey] = useState(0);
+  const [seratoRefresh, setSeratoRefresh] = useState(0);
   const [picker, setPicker] = useState<{ idx: number; x: number; y: number } | null>(null);
 
   const [gradientPicker, setGradientPicker] = useState(null);  const a = audioFile.analysis;
@@ -1834,6 +1863,16 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const stableAnalysis = useRef(a);
   if (a) stableAnalysis.current = a;
   const resolvedAnalysis = a || stableAnalysis.current;
+
+  useEffect(() => {
+    const filePath = (audioFile.file as any)?.path as string | undefined;
+    if (!filePath) return;
+    let alive = true;
+    void loadSeratoAnalysis(filePath).then(() => {
+      if (alive) setSeratoRefresh((value) => value + 1);
+    });
+    return () => { alive = false; };
+  }, [audioFile.file]);
 
   // Sync detected genre from audio analysis to musicStyle
   useEffect(() => {
@@ -1853,7 +1892,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const fixturePositions = useShowStore(s => s.fixturePositions);
   const [selectedGroupId, setSelectedGroupId] = useState<string>('');
   const [dmxOutputEnabled, setDmxOutputEnabled] = useState(true);
-  const [dryRunMode, setDryRunMode] = useState(false);
+  const dryRunMode = useAppStore((state) => state.dmxDryRun);
+  const setDryRunMode = useAppStore((state) => state.setDmxDryRun);
   const [frozen, setFrozen] = useState(false);
   const frozenRef = useRef(false);
   const forceDropRef = useRef(false);
@@ -2469,6 +2509,11 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           if (data.strobeTracks) setStrobeTracks(data.strobeTracks);
           if (data.dimmerTracks) setDimmerTracks(data.dimmerTracks);
           if (data.fixtureTracks) setFixtureTracks(data.fixtureTracks);
+          setChaserTracks(data.chaserTracks ?? []);
+          setShowTracks(data.showTracks ?? []);
+          setSceneTracks(data.sceneTracks ?? []);
+          setMatrixTracks(data.matrixTracks ?? []);
+          setBlackoutTracks(data.blackoutTracks ?? []);
           if (data.disabledFixtures) setDisabledFixtures(new Set(data.disabledFixtures)); else setDisabledFixtures(new Set());
           if (data.musicians) setQsMusicians(normalizeRoster(data.musicians));
           if (data.stageScene) setQsStageScene(data.stageScene as StageScene);
@@ -2544,16 +2589,16 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
             audioFileName: data.analysis?.fileName || presetName,
             dmxCues: data.dmxCues || [],
             quickShow: data.quickShow,
+            playbackBpm: data.playbackBpm || data.analysis?.bpm || 120,
+            seratoAnalysis: data.seratoAnalysis,
             trackAnalysis: data.analysis,
             sections: data.sections || [],
-            efxTracks: data.efxTracks || [],
-            colorTracks: data.colorTracks || [],
-            strobeTracks: data.strobeTracks || [],
-            dimmerTracks: data.dimmerTracks || [],
-            fixtureTracks: data.fixtureTracks || [],
-            chaserTracks: data.chaserTracks || [],
-            showTracks: data.showTracks || [],
-            sceneTracks: data.sceneTracks || [],
+            ...deserializeSongPresetRuntime(data),
+            autoloopTimelines: data.autoloopTimelines || [],
+            patchedFixtures: data.patchedFixtures,
+            universes: data.universes,
+            fixturePositions: data.fixturePositions,
+            customFixtures: data.customFixtures,
             manualCues: data.manualCues || [],
             disabledFixtures: data.disabledFixtures || [],
             musicians: data.musicians ? normalizeRoster(data.musicians) : undefined,
@@ -2646,7 +2691,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           currentCues, pf, uni, fDefs, tierMultipliers,
           fixtureTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
           efxTracksRef, effectsRef, fixtureGroupsRef,
-          chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef,
+          chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef, matricesRef,
         );
 
         // Sync to showStore.songPresets (for VC widget) — update in place on re-save
@@ -2668,11 +2713,16 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           dmxCues: dmxCuesArray,
           autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           quickShow: { ...qs, regenSeed: key },
+          playbackBpm: effectiveBpm,
+          seratoAnalysis: (file as any)?.path ? getSeratoAnalysis((file as any).path) : null,
           trackAnalysis: resolvedAnalysis,
           sections,
           manualCues,
           ...presetRuntime,
           patchedFixtures: [...store.patchedFixtures],
+          universes: [...store.universes],
+          fixturePositions: { ...store.fixturePositions },
+          customFixtures: await collectCustomFixtureDefs(store.patchedFixtures),
           disabledFixtures: [...disabledFixtures],
           musicians: normalizeRoster(qsMusicians),
           stageScene: qsStageScene,
@@ -2688,9 +2738,14 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           sections,
           quickShow: { ...qs, regenSeed: key },
+          playbackBpm: effectiveBpm,
+          seratoAnalysis: (file as any)?.path ? getSeratoAnalysis((file as any).path) : null,
           manualCues,
           ...presetRuntime,
           patchedFixtures: [...store.patchedFixtures],
+          universes: [...store.universes],
+          fixturePositions: { ...store.fixturePositions },
+          customFixtures: await collectCustomFixtureDefs(store.patchedFixtures),
           disabledFixtures: [...disabledFixtures],
           musicians: normalizeRoster(qsMusicians),
           stageScene: qsStageScene,
@@ -2765,7 +2820,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           currentCues, pf, uni, fDefs, tierMultipliers,
           fixtureTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
           efxTracksRef, effectsRef, fixtureGroupsRef,
-          chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef,
+          chaserTracksRef, chasersRef, scenesRef, showTracksRef, showsRef, sceneTracksRef, matricesRef,
         );
         const exportAutoloopTimelines = cuesToAutoloopTimelineList(
           currentCues,
@@ -2783,7 +2838,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           scenes: store.scenes, chasers: store.chasers, shows: store.shows,
           matrices: useRgbMatrixStore.getState().matrices,
         });
-        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, ...exportRuntime, dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
+        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, playbackBpm: effectiveBpm, seratoAnalysis: (file as any)?.path ? getSeratoAnalysis((file as any).path) : null, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, ...exportRuntime, patchedFixtures: [...store.patchedFixtures], universes: [...store.universes], fixturePositions: { ...store.fixturePositions }, customFixtures: await collectCustomFixtureDefs(store.patchedFixtures), dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -2799,6 +2854,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     // Support both legacy format {data:{quickShow,analysis,...}} and flat SongPreset format
     const qsData = preset?.data?.quickShow || preset?.quickShow;
     const analysisData = preset?.data?.analysis || preset?.trackAnalysis;
+    const playbackBpmData = preset?.data?.playbackBpm || (preset as any)?.playbackBpm;
+    const seratoAnalysisData = preset?.data?.seratoAnalysis || (preset as any)?.seratoAnalysis;
     const sectionsData = preset?.data?.sections || preset?.sections;
     const manualCuesData = preset?.data?.manualCues || preset?.manualCues;
     const efxTracksData = preset?.data?.efxTracks || preset?.efxTracks;
@@ -2860,16 +2917,22 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     const patchedFixturesPreset = (preset as any)?.patchedFixtures || preset?.data?.patchedFixtures;
     if (patchedFixturesPreset && Array.isArray(patchedFixturesPreset)) {
       const store = useShowStore.getState();
-      // Merge fixtures par id (évite doublons)
-      const toAdd = patchedFixturesPreset.filter((pf: any) => !store.patchedFixtures.some((ex) => ex.id === pf.id));
-      if (toAdd.length > 0) store.setPatchedFixtures([...store.patchedFixtures, ...toAdd]);
+      store.setPatchedFixtures(patchedFixturesPreset);
+    }
+    const universesPreset = (preset as any)?.universes || preset?.data?.universes;
+    if (Array.isArray(universesPreset)) useShowStore.getState().setShowUniverses(universesPreset);
+    const positionsPreset = (preset as any)?.fixturePositions || preset?.data?.fixturePositions;
+    if (positionsPreset && typeof positionsPreset === 'object') {
+      useShowStore.getState().setFixturePositions(positionsPreset);
     }
     // Ressources des pistes additionnelles : fusion par id, sans écraser les
     // éditions du projet courant. Le widget lit prioritairement les copies
     // embarquées dans le preset, donc la lecture reste autonome même sans merge.
     const mergeResources = <T extends { id: string }>(current: T[], incoming: any): T[] => {
       if (!Array.isArray(incoming)) return current;
-      return [...current, ...incoming.filter((item) => item && !current.some((existing) => existing.id === item.id))];
+      const byId = new Map(current.map((item) => [item.id, item]));
+      for (const item of incoming) if (item?.id) byId.set(item.id, item);
+      return [...byId.values()];
     };
     const resourceStore = useShowStore.getState();
     resourceStore.setScenes(mergeResources(resourceStore.scenes, scenesPreset));
@@ -2924,9 +2987,15 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       dmxCues: dmxCuesData || [],
       autoloopTimelines: autoloopTimelinesData || [],
       quickShow: qsData,
+      playbackBpm: playbackBpmData || analysisData?.bpm || 120,
+      seratoAnalysis: seratoAnalysisData,
       trackAnalysis: analysisData,
       sections: sectionsData || [],
       ...loadedRuntime,
+      patchedFixtures: (preset as any)?.patchedFixtures || preset?.data?.patchedFixtures,
+      universes: (preset as any)?.universes || preset?.data?.universes,
+      fixturePositions: (preset as any)?.fixturePositions || preset?.data?.fixturePositions,
+      customFixtures: (preset as any)?.customFixtures || preset?.data?.customFixtures,
       manualCues: manualCuesData || [],
       disabledFixtures: disabledFixturesData ? [...disabledFixturesData] : [],
       musicians: (preset?.data?.musicians || (preset as any)?.musicians) ? normalizeRoster(preset?.data?.musicians || (preset as any)?.musicians) : normalizeRoster(qsMusicians),
@@ -2961,7 +3030,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const cues = useMemo(() => {
     if (sections.length === 0) return [];
     return genCues(sections, effectiveBpm, qs.beatDivision || 4, qs, manualCues, key, resolvedAnalysis, scenesForAutoscript as any, audioFile);
-  }, [sections, effectiveBpm, qs.beatDivision, qs.musicStyle, qs.colorScheme, qs.intensity, qs.movement, qs.sectionAware, qs.customPalette, qs.audioReactive, manualCues, key, resolvedAnalysis, scenesForAutoscript, qs.useScenesInAutoscript, qs.scenesAutoscriptWeight, audioFile]);
+  }, [sections, effectiveBpm, qs.beatDivision, qs.musicStyle, qs.colorScheme, qs.intensity, qs.movement, qs.sectionAware, qs.customPalette, qs.audioReactive, manualCues, key, resolvedAnalysis, scenesForAutoscript, qs.useScenesInAutoscript, qs.scenesAutoscriptWeight, audioFile, seratoRefresh]);
   // Keep refs in sync for save handlers
   cuesRef.current = cues;
   fixtureDefsRef.current = fixtureDefs;
@@ -4378,7 +4447,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <RichTooltip content={{ title: t('quickshow.ttDryTitle'), text: t('quickshow.ttDryText'), example: t('quickshow.ttDryEx'), tone: 'info' }} placement="bottom">
           <button
             title={t('quickshow.dryRunTitle')}
-            onClick={() => setDryRunMode(v => !v)}
+            onClick={() => setDryRunMode(!dryRunMode)}
             className={`p-1.5 rounded text-[10px] font-mono font-bold ${dryRunMode ? 'text-amber-400 bg-amber-400/10' : 'text-gray-600 bg-gray-800/50'}`}
           >
             DRY
@@ -4501,12 +4570,12 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
 
         {/* Save / Load */}
         <RichTooltip content={{ title: t('quickshow.ttSaveTitle'), text: t('quickshow.ttSaveText'), example: t('quickshow.ttSaveEx'), tone: 'success' }} placement="bottom">
-          <button title={t('save') || 'Save'} onClick={() => saveProject(resolvedAnalysis, sections, qs, audioFile, manualCues, efxTracks, fixtureTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, blackoutTracks, disabledFixtures)} className="p-1 rounded text-gray-400 hover:text-white">
+          <button title={t('save') || 'Save'} onClick={() => saveProject(resolvedAnalysis, sections, qs, audioFile, manualCues, efxTracks, fixtureTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks, disabledFixtures)} className="p-1 rounded text-gray-400 hover:text-white">
             <Save className="w-3.5 h-3.5" />
           </button>
         </RichTooltip>
         <RichTooltip content={{ title: t('quickshow.ttOpenTitle'), text: t('quickshow.ttOpenText'), tone: 'info' }} placement="bottom">
-          <button title={t('open') || 'Open'} onClick={() => loadProject(setQs, audioFile, setSections, setManualCues, setEfxTracks, setFixtureTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setChaserTracks, setShowTracks, setSceneTracks, setBlackoutTracks, setDisabledFixtures, setFixtureDefs)} className="p-1 rounded text-gray-400 hover:text-white">
+          <button title={t('open') || 'Open'} onClick={() => loadProject(setQs, audioFile, setSections, setManualCues, setEfxTracks, setFixtureTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setChaserTracks, setShowTracks, setSceneTracks, setMatrixTracks, setBlackoutTracks, setDisabledFixtures, setFixtureDefs)} className="p-1 rounded text-gray-400 hover:text-white">
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
         </RichTooltip>

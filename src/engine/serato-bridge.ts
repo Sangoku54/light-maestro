@@ -17,6 +17,25 @@
 import fs from 'fs';
 import path from 'path';
 
+const analysisCache = new Map<string, SeratoAnalysis | null>();
+
+function hasRendererSeratoApi(): boolean {
+  return typeof window !== 'undefined' && !!(window as any).lightMaestro?.serato;
+}
+
+/** Précharge une analyse via le main Electron (aucun fs dans le renderer). */
+export async function loadSeratoAnalysis(audioFile: string): Promise<SeratoAnalysis | null> {
+  if (!hasRendererSeratoApi() || !audioFile) return null;
+  try {
+    const analysis = await (window as any).lightMaestro.serato.getAnalysis(audioFile);
+    analysisCache.set(audioFile, analysis ?? null);
+    return analysis ?? null;
+  } catch {
+    analysisCache.set(audioFile, null);
+    return null;
+  }
+}
+
 /** Informations extraites d'un fichier .analysis Serato. */
 export interface SeratoAnalysis {
   /** Chemin du fichier audio. */
@@ -61,6 +80,7 @@ export interface SeratoAnalysisResult {
  * Détecte le dossier d'analyse Serato DJ Pro.
  */
 export function detectSeratoAnalysisDir(): string | null {
+  if (hasRendererSeratoApi()) return null; // lecture déportée dans le main
   const possiblePaths = [
     path.join(process.env.APPDATA || '', 'Serato DJ Pro', 'Analysis'),
     path.join(process.env.APPDATA || '', 'Serato DJ', 'Analysis'),
@@ -198,14 +218,11 @@ export function seratoToAutoscript(analysis: SeratoAnalysis): Array<{
   // Sinon, on génère des sections basées sur le beatgrid
   if (analysis.beatgrid && analysis.beatgrid.length > 0) {
     const beatgrid = analysis.beatgrid;
-    const duration = beatgrid[beatgrid.length - 1] || 0;
-    const barDur = 60 / (analysis.bpm || 120) * 4;
-
-    // Génère des blocs de 8 bars
-    for (let i = 0; i < beatgrid.length; i += 8) {
+    // Génère des blocs de 8 bars = 32 beats en 4/4.
+    for (let i = 0; i < beatgrid.length; i += 32) {
       const start = beatgrid[i];
-      const end = beatgrid[Math.min(i + 8, beatgrid.length - 1)];
-      const bars = Math.round((end - start) / barDur);
+      const end = beatgrid[Math.min(i + 32, beatgrid.length - 1)];
+      if (end <= start) continue; // beat isolé en fin de grille : pas de section vide
 
       sections.push({
         type: 'verse',
@@ -290,6 +307,7 @@ export function scanSeratoLibrary(options: SeratoBridgeOptions = {}): Map<string
  * @returns Analyse Serato ou null
  */
 export function getSeratoAnalysis(audioFile: string, options: SeratoBridgeOptions = {}): SeratoAnalysis | null {
+  if (hasRendererSeratoApi()) return analysisCache.get(audioFile) ?? null;
   const analysisFile = findAnalysisFile(audioFile, options);
   if (!analysisFile) return null;
 
