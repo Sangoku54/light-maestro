@@ -493,6 +493,7 @@ export function crossfadeSceneChannels(
   k: number,
   intensity = 1,
   held?: Record<number, number>,
+  axisChannels?: ReadonlySet<number>,
 ): Record<number, number> {
   const out: Record<number, number> = {};
   const addrs = new Set<number>();
@@ -504,7 +505,9 @@ export function crossfadeSceneChannels(
   for (const addr of addrs) {
     const a = fromCh?.[addr] ?? held?.[addr] ?? toCh?.[addr] ?? 0;
     const b = toCh?.[addr] ?? held?.[addr] ?? a;
-    out[addr] = Math.round((a * (1 - kk) + b * kk) * intensity);
+    out[addr] = axisChannels?.has(addr)
+      ? Math.round(a * (1 - kk) + b * kk)
+      : Math.round((a * (1 - kk) + b * kk) * intensity);
   }
   return out;
 }

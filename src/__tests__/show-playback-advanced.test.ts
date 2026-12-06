@@ -44,6 +44,32 @@ describe('show-playback — solo, direction et vitesse', () => {
     const fast = [{ ...chasers[0], speed: 240 }];
     expect(computeShowFrame([tracks('chaser', 'ch') as any], { ...ctx, chasers: fast } as any, 500).merged[1]).toBe(20);
   });
+
+  it('le fade ne réduit pas pan/tilt comme un dimmer', () => {
+    const fadeScenes = [
+      { id: 'a', name: 'A', channels: { 1: 100, 2: 100 } },
+      { id: 'b', name: 'B', channels: { 1: 200, 2: 200 } },
+    ];
+    const fadeChasers = [{
+      id: 'ch', name: 'CH', steps: [
+        { sceneId: 'a', fadeIn: 1000, hold: 1000, fadeOut: 1000 },
+        { sceneId: 'b', fadeIn: 1000, hold: 1000, fadeOut: 1000 },
+      ],
+    }];
+    const track = tracks('chaser', 'ch');
+    track.items[0].fadeIn = 1000;
+    const frame = computeShowFrame([track as any], {
+      scenes: fadeScenes, chasers: fadeChasers, effects: [],
+      patchedFixtures: [{ id: 'fx', fixtureDefId: 'mh', startAddress: 1, channelCount: 2, modeIndex: 0 }],
+      fixtureDefs: new Map([['mh', {
+        modes: [{ channels: [
+          { name: 'Pan', type: 'Pan' }, { name: 'Dimmer', type: 'Intensity' },
+        ] }],
+      }]]),
+    } as any, 500);
+    expect(frame.merged[1]).toBe(150); // interpolation 200 → 100, sans × 0.5
+    expect(frame.merged[2]).toBe(75);  // dimmer, lui, tient compte du fade
+  });
 });
 
 describe('Show track QuickShow/widget — EFX + matrice', () => {

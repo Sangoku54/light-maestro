@@ -188,6 +188,14 @@ export function computeShowFrame(
   const effects = ctx.effects || [];
   const patchedFixtures = ctx.patchedFixtures || [];
   const fixtureDefs = ctx.fixtureDefs;
+  const axisChannels = new Set<number>();
+  for (const fixture of patchedFixtures) {
+    const channels = fixtureDefs?.get(fixture.fixtureDefId)?.modes?.[fixture.modeIndex]?.channels ?? [];
+    channels.forEach((channel: any, offset: number) => {
+      const type = String(channel.type || '').toLowerCase();
+      if (type === 'pan' || type === 'tilt') axisChannels.add(fixture.startAddress + offset);
+    });
+  }
 
   const activeTracks = (tracks || []).some((track) => track.solo && !track.muted)
     ? (tracks || []).filter((track) => track.solo && !track.muted)
@@ -278,12 +286,12 @@ export function computeShowFrame(
             const rawPrev = holdMissingChannels(scPrev.channels, heldVals);
             const rawCur = holdMissingChannels(sc.channels, heldVals);
             rememberRaw(rawCur);
-            merge(crossfadeSceneChannels(rawPrev, rawCur, stepElapsed / tIn, intensity, heldVals));
+            merge(crossfadeSceneChannels(rawPrev, rawCur, stepElapsed / tIn, intensity, heldVals, axisChannels));
           } else if (sc?.channels && tOut > 0 && stepElapsed > stepDur - tOut && scNext?.channels) {
             const rawCur = holdMissingChannels(sc.channels, heldVals);
             const rawNext = holdMissingChannels(scNext.channels, heldVals);
             rememberRaw(rawCur);
-            merge(crossfadeSceneChannels(rawCur, rawNext, (stepElapsed - (stepDur - tOut)) / tOut, intensity, heldVals));
+            merge(crossfadeSceneChannels(rawCur, rawNext, (stepElapsed - (stepDur - tOut)) / tOut, intensity, heldVals, axisChannels));
           } else {
             let si = 1;
             if (stepElapsed < step.fadeIn && step.fadeIn > 0) si = stepElapsed / step.fadeIn;
