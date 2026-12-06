@@ -159,7 +159,7 @@ export const SongPresetPlayer: React.FC<{
     const analysis = (preset.trackAnalysis as any) || undefined;
     const bpm = (preset as any).playbackBpm || analysis?.bpm || 120;
     presetBpmRef.current = bpm;
-    syncClock.selectSource('audio', bpm, 0);
+    if (syncClock.getState().source !== 'virtual-dj') syncClock.selectSource('audio', bpm, 0);
     const beatDivision = qs.beatDivision || 4;
     const key = (qs as any).regenSeed ?? 0;
 
@@ -263,11 +263,13 @@ export const SongPresetPlayer: React.FC<{
       audioStartTimeRef.current = clock.audioStartTime;
       startWallRef.current = clock.startWallMs;
       audioWasRunning = clock.audioWasRunning;
-      currentTimeRef.current = syncClock.update({
-        sourceTime: clock.currentTime,
-        wallTime: performance.now() / 1000,
-        sourceBpm: presetBpmRef.current,
-      }).currentTime;
+      if (syncClock.getState().source !== 'virtual-dj') {
+        currentTimeRef.current = syncClock.update({
+          sourceTime: clock.currentTime,
+          wallTime: performance.now() / 1000,
+          sourceBpm: presetBpmRef.current,
+        }).currentTime;
+      }
       const total = totalDurRef.current;
       if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);

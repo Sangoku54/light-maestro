@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { cuesToAutoloopTimelineList } from '../engine/autoscript-bridge';
-import { autoscriptCacheKey, generateAutoscriptWithCache, type AutoscriptWorkInput } from '../engine/autoscript-worker-client';
+import { autoscriptCacheKey, generateAutoscriptIncrementalWithCache, type AutoscriptWorkInput } from '../engine/autoscript-worker-client';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 
 /** Génère les timelines en Worker, avec cache et fallback synchrone. */
@@ -14,14 +14,14 @@ export function useAutoscriptTimelines(input: AutoscriptWorkInput, enabled = tru
       return;
     }
     let cancelled = false;
-    void generateAutoscriptWithCache(input, () => cuesToAutoloopTimelineList(
-      input.cues,
-      input.patchedFixtures,
-      input.fixtureDefs,
-      input.universes,
-      input.targetBars,
-      input.bpm,
-      input.positions,
+    void generateAutoscriptIncrementalWithCache(input, (workInput) => cuesToAutoloopTimelineList(
+      workInput.cues,
+      workInput.patchedFixtures,
+      workInput.fixtureDefs,
+      workInput.universes,
+      workInput.targetBars,
+      workInput.bpm,
+      workInput.positions,
     )).then((result) => {
       if (!cancelled) setTimelines(result);
     }).catch((error) => {

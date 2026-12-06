@@ -1,4 +1,5 @@
 import AutoscriptWorker from '../workers/autoscript-worker?worker&inline';
+import { closeAutoloopLoop } from './autoscript-generator';
 import type { AutoloopTimeline } from './autoloop-types';
 import type { CueInput, DmxFixtureDefinition } from '../hooks/dmx-cues';
 import type { PatchedFixture } from '../stores/showStore';
@@ -100,4 +101,124 @@ export function generateAutoscriptWithCache(
 export function clearAutoscriptCache(): void {
   cache.clear();
   pending.clear();
+  incrementalCache.clear();
+}
+
+interface IncrementalEntry {
+  input: AutoscriptWorkInput;
+  timelines: AutoloopTimeline[];
+}
+
+const incrementalCache = new Map<string, IncrementalEntry>();
+
+function sectionRanges(input: AutoscriptWorkInput): Array<{ start: number; end: number }> | null {
+  if (input.cues.length === 0) return null;
+  const ranges = input.cues.map((cue) => {
+    if (!Number.isFinite(cue.sectionStart) || !Number.isFinite(cue.sectionEnd)) return null;
+    return { start: cue.sectionStart!, end: cue.sectionEnd! };
+  }).filter((range): range is { start: number; end: number } => range !== null);
+  if (ranges.length === 0) return null;
+  return [...new Map(ranges.map((range) => [`${range.start}:${range.end}`, range])).values()]
+    .sort((a, b) => a.start - b.start);
+}
+
+function timelineTarget(timeline: AutoloopTimeline): string {
+  return `${timeline.category}|${timeline.universeId ?? timeline.universe ?? 0}`;
+}
+
+function dedupeTimelineKeys(keys: AutoloopTimeline['keys']): AutoloopTimeline['keys'] {
+  const byAddress = new Map<string, AutoloopTimeline['keys'][number]>();
+  for (const key of keys) byAddress.set(`${key.channel}@${key.beat.toFixed(8)}`, key);
+  return [...byAddress.values()].sort((a, b) => a.beat - b.beat);
+}
+
+/** Génération incrémentale : sections changées + leur frontière suivante. */
+function incrementalBaseKey(input: AutoscriptWorkInput): string {
+  return JSON.stringify(stableValue({
+    ...input,
+    cues: input.cues.map((cue) => ({ sectionStart: cue.sectionStart, sectionEnd: cue.sectionEnd })),
+  }));
+}
+
+export async function generateAutoscriptIncrementalWithCache(
+  input: AutoscriptWorkInput,
+  fallback: (input: AutoscriptWorkInput) => AutoloopTimeline[],
+): Promise<AutoloopTimeline[]> {
+  const key = incrementalBaseKey(input);
+  const ranges = sectionRanges(input);
+  const previous = incrementalCache.get(key);
+  if (!previous || !ranges) {
+    const timelines = await generateAutoscriptWithCache(input, () => fallback(input));
+    if (ranges) incrementalCache.set(key, { input, timelines });
+    return timelines;
+  }
+
+  const oldRanges = sectionRanges(previous.input);
+  if (!oldRanges || oldRanges.length !== ranges.length) {
+    const timelines = await generateAutoscriptWithCache(input, () => fallback(input));
+    incrementalCache.set(key, { input, timelines });
+    return timelines;
+  }
+
+  const patchChanged = JSON.stringify(stableValue({ ...input, cues: [] })) !==
+    JSON.stringify(stableValue({ ...previous.input, cues: [] }));
+  if (patchChanged) {
+    const timelines = await generateAutoscriptWithCache(input, () => fallback(input));
+    incrementalCache.set(key, { input, timelines });
+    return timelines;
+  }
+
+  const oldCuesBySection = new Map<number, CueInput[]>();
+  for (const cue of previous.input.cues) oldCuesBySection.set(cue.sectionStart!, [
+    ...(oldCuesBySection.get(cue.sectionStart!) ?? []), cue,
+  ]);
+  const currentCuesBySection = new Map<number, CueInput[]>();
+  for (const cue of input.cues) currentCuesBySection.set(cue.sectionStart!, [
+    ...(currentCuesBySection.get(cue.sectionStart!) ?? []), cue,
+  ]);
+  const changed = new Set<number>();
+  for (let index = 0; index < ranges.length; index++) {
+    const oldCues = oldCuesBySection.get(ranges[index].start) ?? [];
+    const currentCues = currentCuesBySection.get(ranges[index].start) ?? [];
+    if (JSON.stringify(stableValue(oldCues)) !== JSON.stringify(stableValue(currentCues))) changed.add(index);
+  }
+  if (changed.size === 0) return previous.timelines;
+
+  // Inclut la section suivante : sa rampe de départ dépend de la précédente.
+  const boundaries = new Set<number>();
+  for (const index of changed) {
+    boundaries.add(index);
+    if (index + 1 < ranges.length) boundaries.add(index + 1);
+  }
+
+  const replacements = new Map<string, AutoloopTimeline>();
+  for (const index of boundaries) {
+    const sectionInput: AutoscriptWorkInput = {
+      ...input,
+      cues: currentCuesBySection.get(ranges[index].start) ?? [],
+    };
+    const sectionTimelines = await generateAutoscriptWithCache(sectionInput, () => fallback(sectionInput));
+    for (const timeline of sectionTimelines) {
+      const target = timelineTarget(timeline);
+      const previousReplacement = replacements.get(target);
+      if (previousReplacement) {
+        previousReplacement.keys.push(...timeline.keys);
+      } else {
+        replacements.set(target, { ...timeline, keys: [...timeline.keys] });
+      }
+    }
+  }
+
+  const changedRanges = [...boundaries].map((index) => ranges[index]);
+  return previous.timelines.map((oldTimeline) => {
+    const replacement = replacements.get(timelineTarget(oldTimeline));
+    const retained = oldTimeline.keys.filter((key) =>
+      !changedRanges.some((range) => key.beat >= range.start && key.beat < range.end),
+    );
+    const keys = dedupeTimelineKeys([...retained, ...(replacement?.keys ?? [])]);
+    closeAutoloopLoop(keys, oldTimeline.bars * 4);
+    const deduped = dedupeTimelineKeys(keys);
+    keys.splice(0, keys.length, ...deduped);
+    return replacement ? { ...replacement, keys } : { ...oldTimeline, keys };
+  });
 }

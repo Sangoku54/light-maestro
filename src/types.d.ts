@@ -11,6 +11,7 @@ export {};
 import type { MidiDevice, MidiMapping, MidiTarget } from '@electron/midi/manager';
 import type { MtcRate, MtcState } from '@electron/midi/mtc';
 import type { LinkState } from '@electron/link/manager';
+import type { DjBridgeConfigInput, DjBridgeState } from '@electron/dj/manager';
 
 /** One external sACN source seen on a monitored universe. */
 export interface SacnNetworkSource {
@@ -396,6 +397,13 @@ interface LightMaestroAPI {
     pushBuffer: (buffer: Float32Array) => void;
     onAnalysis: (callback: (analysis: any) => void) => void;
     importFile: () => Promise<{ fileName: string; filePath: string; dataUrl: string } | null>;
+  };
+  // VirtualDJ : état OSC reçu par electron/dj/manager.ts.
+  dj: {
+    getState: () => Promise<DjBridgeState>;
+    configure: (config: DjBridgeConfigInput) => Promise<DjBridgeState>;
+    selectMasterDeck: (deck: number) => Promise<DjBridgeState>;
+    onState: (callback: (state: DjBridgeState) => void) => () => void;
   };
   dialog: {
     openFile: (filters: any[]) => Promise<{ filePath: string; content: string; name: string } | null>;

@@ -7,6 +7,8 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { syncClock, type SyncClockState } from '../engine/sync-clock';
 import { dmxRecorder, downloadDmxRecording, type DmxRecording } from '../engine/dmx-recorder';
 import { fixtureChannelValues, fixtureDiagnosticIssues, fixtureUniverseIndex } from '../engine/diagnostics';
+import { djBridge } from '../engine/dj-bridge';
+import type { DjBridgeState } from '@electron/dj/manager';
 
 export const DiagnosticsPanel: React.FC<{ onClose: () => void }> = ({ onClose }) => {
   const fixtures = useShowStore((state) => state.patchedFixtures);
@@ -21,6 +23,11 @@ export const DiagnosticsPanel: React.FC<{ onClose: () => void }> = ({ onClose })
   const [recording, setRecording] = useState(dmxRecorder.isRecording());
   const [lastRecording, setLastRecording] = useState<DmxRecording | null>(null);
   const [frameCount, setFrameCount] = useState(0);
+  const [dj, setDj] = useState<DjBridgeState | null>(djBridge.getState());
+  const [djHost, setDjHost] = useState('127.0.0.1');
+  const [djPort, setDjPort] = useState(9000);
+  const [djListen, setDjListen] = useState(9001);
+  const [djError, setDjError] = useState('');
 
   const fixture = fixtures.find((candidate) => candidate.id === selectedId) ?? fixtures[0];
   const universeIndex = fixture ? fixtureUniverseIndex(fixture, universes) : -1;
@@ -58,6 +65,14 @@ export const DiagnosticsPanel: React.FC<{ onClose: () => void }> = ({ onClose })
     const timer = window.setInterval(() => setFrameCount(dmxRecorder.frameCount()), 250);
     return () => window.clearInterval(timer);
   }, [recording]);
+
+  useEffect(() => djBridge.subscribe((state) => {
+    setDj(state);
+    setDjHost(state.config.host);
+    setDjPort(state.config.port);
+    setDjListen(state.config.listen);
+    setDjError(state.lastError ?? '');
+  }), []);
 
   const values = useMemo(() => fixture ? fixtureChannelValues(fixture, channelData as any, universeIndex) : {}, [fixture, channelData, universeIndex]);
   const issues = fixture ? fixtureDiagnosticIssues({ fixture, definition, universes, dryRun, outputRunning }) : [];
@@ -120,6 +135,34 @@ export const DiagnosticsPanel: React.FC<{ onClose: () => void }> = ({ onClose })
             </div>
           </section>
         </div>
+
+        <section className="mx-4 mb-4 bg-black/30 rounded-lg p-3 border border-gray-800">
+          <div className="flex items-center justify-between mb-3">
+            <h3 className="text-xs font-semibold text-gray-200">VirtualDJ Bridge</h3>
+            <button className={`px-2 py-1 rounded text-[10px] ${dj?.config.enabled ? 'bg-green-700/30 text-green-200' : 'bg-gray-700 text-gray-300'}`} onClick={() => {
+              if (!dj) return;
+              void djBridge.configure({ enabled: !dj.config.enabled }).catch((error) => setDjError(String(error)));
+            }}>
+              {dj?.config.enabled ? 'Activé' : 'Désactivé'}
+            </button>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-4 gap-2 text-[11px]">
+            <label className="text-gray-500">Hôte<input value={djHost} onChange={(event) => setDjHost(event.target.value)} className="mt-1 w-full px-2 py-1 bg-gray-800 border border-gray-700 rounded text-gray-200" /></label>
+            <label className="text-gray-500">Port DJ<input type="number" value={djPort} onChange={(event) => setDjPort(Number(event.target.value))} className="mt-1 w-full px-2 py-1 bg-gray-800 border border-gray-700 rounded text-gray-200" /></label>
+            <label className="text-gray-500">Port écoute<input type="number" value={djListen} onChange={(event) => setDjListen(Number(event.target.value))} className="mt-1 w-full px-2 py-1 bg-gray-800 border border-gray-700 rounded text-gray-200" /></label>
+            <label className="text-gray-500">Deck maître<select value={dj?.masterDeck ?? 1} onChange={(event) => { void djBridge.selectMasterDeck(Number(event.target.value)).catch((error) => setDjError(String(error))); }} className="mt-1 w-full px-2 py-1 bg-gray-800 border border-gray-700 rounded text-gray-200">
+              {[1, 2, 3, 4].map((deck) => <option key={deck} value={deck}>Deck {deck}</option>)}
+            </select></label>
+          </div>
+          <div className="mt-2 flex items-center gap-2">
+            <button className="px-3 py-1.5 rounded bg-purple-600/30 text-purple-200 text-[11px]" onClick={() => {
+              void djBridge.configure({ host: djHost, port: djPort, listen: djListen, enabled: true }).catch((error) => setDjError(String(error)));
+            }}>Appliquer</button>
+            <span className={`text-[11px] ${dj?.connected ? 'text-green-300' : 'text-gray-400'}`}>{dj?.connected ? 'Connecté' : 'En attente de messages OSC'}</span>
+            {dj?.master.title && <span className="text-[11px] text-gray-300 truncate">· {dj.master.title} · {dj.master.bpm.toFixed(2)} BPM · {dj.master.elapsed.toFixed(1)} s</span>}
+          </div>
+          {djError && <p className="mt-2 text-[11px] text-amber-300">⚠ {djError}</p>}
+        </section>
 
         <section className="mx-4 mb-4 bg-black/30 rounded-lg p-3 border border-gray-800">
           <h3 className="text-xs font-semibold text-gray-200 mb-2">Canaux de la fixture</h3>

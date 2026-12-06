@@ -20,6 +20,7 @@ import {
   type RemoteLanInterface,
 } from './remote/interfaces';
 import { OscServer } from './osc/server';
+import { DjManager, type DjBridgeConfigInput } from './dj/manager';
 import { LinkManager } from './link/manager';
 import { DMXEngine } from './dmx/engine';
 import { FixtureLibrary } from './fixtures/library';
@@ -180,6 +181,10 @@ void midiManager.loadMapping();
 const audioAnalyzer = new AudioAnalyzer();
 const remoteServer = new RemoteServer();
 const oscServer = new OscServer();
+const djManager = new DjManager();
+djManager.on('state', (state) => {
+  try { mainWindow?.webContents.send('dj:state', state); } catch { /* fenêtre fermée */ }
+});
 
 /**
  * Localise le helper Ableton Link (programme séparé, GPL-3.0-or-later).
@@ -773,6 +778,11 @@ ipcMain.handle('osc:stop', () => {
   return oscServer.getStatus();
 });
 ipcMain.handle('osc:getStatus', () => oscServer.getStatus());
+
+// ─── VirtualDJ OSC (état des decks et master, aucun contrôle DMX direct) ───
+ipcMain.handle('dj:getState', () => djManager.getState());
+ipcMain.handle('dj:configure', (_event, config: DjBridgeConfigInput) => djManager.configure(config));
+ipcMain.handle('dj:selectMasterDeck', (_event, deck: number) => djManager.selectMasterDeck(deck));
 
 // ████████ IPC Handlers: Ableton Link █████████████████████████████████████
 // Le rendu ne parle JAMAIS au SDK Link (GPL) : il parle au helper GPL via le
@@ -1690,6 +1700,7 @@ app.whenReady().then(async () => {
   const splashElapsed = Date.now() - splashShownAt;
   if (splashElapsed < MIN_SPLASH_MS) await sleepMs(MIN_SPLASH_MS - splashElapsed);
   createWindow();
+  djManager.start();
   createTray();
   setupAutoUpdater();
   try {
@@ -1738,6 +1749,7 @@ app.on('window-all-closed', async () => {
   audioAnalyzer.stopCapture();
   remoteServer.stop();
   oscServer.stop();
+  djManager.dispose();
   if (process.platform !== 'darwin') app.quit();
 });
 

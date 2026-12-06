@@ -862,7 +862,7 @@ function computePanTiltAtPhase(cue: PositionCue, phase: number, spread: number):
 const CLOSE_MAX = 2; // beats max pour le raccord fin→début
 
 /** Ajoute à chaque canal une clé de raccord à `lengthBeats` (valeur initiale). */
-function closeLoop(keys: ChannelKey[], lengthBeats: number): void {
+export function closeAutoloopLoop(keys: ChannelKey[], lengthBeats: number): void {
   const byChannel = new Map<string, ChannelKey[]>();
   for (const key of keys) {
     const arr = byChannel.get(key.channel);
@@ -955,7 +955,7 @@ export function generateAutoscript(input: AutoscriptInput): AutoloopTimeline {
   keys.sort((a, b) => a.beat - b.beat);
 
   // --- 6. Raccord de fin de boucle (closeLoop) : dernier → premier sans saut. ---
-  closeLoop(keys, lengthBeats);
+  closeAutoloopLoop(keys, lengthBeats);
 
   // Re-tri après closeLoop (les clés de raccord sont ajoutées à la fin).
   keys.sort((a, b) => a.beat - b.beat);

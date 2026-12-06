@@ -28,6 +28,7 @@ import { useMidiFeedback } from './hooks/use-midi-feedback';
 import { useRemoteTriggers } from './hooks/remote-trigger';
 import { useMtcTriggers } from './hooks/mtc-trigger';
 import { useOscTriggers } from './hooks/osc-trigger';
+import { useDjSync } from './hooks/use-dj-sync';
 
 // Test helpers exposed globally
 import { computeShowFrame } from './engine/show-playback';
@@ -306,6 +307,7 @@ const App: React.FC = () => {
   const safetyAccepted = useAppStore((s) => s.safetyAccepted);
   const disclaimerAccepted = useAppStore((s) => s.disclaimerAccepted);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  useDjSync();
 
   // ─── Licence : charger l'état au démarrage (édition + limites) ────
   // + pousser la langue au main (tray + dialogues natifs localisés).

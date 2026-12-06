@@ -1,4 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
+import type { DjBridgeConfigInput, DjBridgeState } from './dj/manager';
 
 contextBridge.exposeInMainWorld('lightMaestro', {
   // DMX
@@ -115,6 +116,18 @@ contextBridge.exposeInMainWorld('lightMaestro', {
   serato: {
     getAnalysis: (audioFile: string) => ipcRenderer.invoke('serato:getAnalysis', audioFile),
     isAvailable: () => ipcRenderer.invoke('serato:isAvailable'),
+  },
+
+  // VirtualDJ (OSC reçu dans le main, dernier état partagé au renderer)
+  dj: {
+    getState: () => ipcRenderer.invoke('dj:getState'),
+    configure: (config: DjBridgeConfigInput) => ipcRenderer.invoke('dj:configure', config),
+    selectMasterDeck: (deck: number) => ipcRenderer.invoke('dj:selectMasterDeck', deck),
+    onState: (callback: (state: DjBridgeState) => void) => {
+      const handler = (_: any, state: DjBridgeState) => callback(state);
+      ipcRenderer.on('dj:state', handler);
+      return () => { ipcRenderer.removeListener('dj:state', handler); };
+    },
   },
 
   // All-In-One structure analysis (option B, offline — python externe)
