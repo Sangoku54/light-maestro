@@ -28,26 +28,8 @@ import { resolveSongPresetRuntime } from '../engine/song-preset-playback';
 import { registerAudioPlayback } from '../engine/vc-playback-runtime';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 
-/**
- * Resolve the playback clock for one frame.
- *
- * Rule: a playback clock must NEVER depend on a single unguaranteed source
- * (an audio element may be missing, still decoding, or blocked by autoplay
- * policy). When the audio does not actually play, the virtual wall-clock
- * takes over so the show ALWAYS advances.
- */
-export function resolvePlaybackTime(
-  hasAudio: boolean,
-  audioPaused: boolean,
-  audioCurrentTime: number,
-  startWallMs: number,
-  nowMs: number,
-): number {
-  if (hasAudio && !audioPaused) {
-    return audioCurrentTime;
-  }
-  return (nowMs - startWallMs) / 1000;
-}
+export { resolvePlaybackTime } from '../engine/playback-clock';
+import { advanceSongAudioClock } from '../engine/playback-clock';
 
 function zeroDmx(universes?: Array<{ id: string }>) {
   try {
@@ -261,19 +243,21 @@ export const SongPresetPlayer: React.FC<{
       if (cancelled) return;
       if (!ready) { rafId = requestAnimationFrame(raf); return; }
       const audioCtx = audioCtxRef.current;
-      const audioRunning = hasAudio && audioCtx?.state === 'running';
-      if (audioRunning && audioCtx) {
-        if (!audioWasRunning) {
-          // Reprise : conserve la progression murale au lieu de revenir en arrière.
-          audioStartTimeRef.current = audioCtx.currentTime - currentTimeRef.current;
-        }
-        const audioTime = audioCtx.currentTime - audioStartTimeRef.current;
-        startWallRef.current = performance.now() - audioTime * 1000;
-        currentTimeRef.current = resolvePlaybackTime(true, false, audioTime, startWallRef.current, performance.now());
-      } else {
-        currentTimeRef.current = resolvePlaybackTime(hasAudio, true, 0, startWallRef.current, performance.now());
-      }
-      audioWasRunning = !!audioRunning;
+      const clock = advanceSongAudioClock({
+        currentTime: currentTimeRef.current,
+        audioStartTime: audioStartTimeRef.current,
+        startWallMs: startWallRef.current,
+        audioWasRunning,
+      }, {
+        hasAudio,
+        audioState: audioCtx?.state ?? 'suspended',
+        audioCurrentTime: audioCtx?.currentTime ?? 0,
+        nowMs: performance.now(),
+      });
+      currentTimeRef.current = clock.currentTime;
+      audioStartTimeRef.current = clock.audioStartTime;
+      startWallRef.current = clock.startWallMs;
+      audioWasRunning = clock.audioWasRunning;
       const total = totalDurRef.current;
       if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);

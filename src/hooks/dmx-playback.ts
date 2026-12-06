@@ -553,9 +553,10 @@ import { hasSceneAim, getSceneAim, computeAimDMX } from '../utils/sceneAim';
 import { deckTopAt, type StageDeck } from '../utils/stage-decks';
 import { AutoloopPlaybackEngine } from '../engine/autoloop-engine';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
-import { fixtureChannelFamilies, optimizedChannelAllowed, type AutoscriptChannelPriority } from '../engine/autoscript-channel-mask';
+import { fixtureChannelFamilies, optimizedChannelAllowed, applyEmissionFallbackMask, type AutoscriptChannelPriority } from '../engine/autoscript-channel-mask';
 import { activeBlackoutIds, applyEmissionFade, applyFinalBlackout, clampFramePanTilt } from '../engine/dmx-frame-safety';
 import { computeShowFrame } from '../engine/show-playback';
+import { hasTrackActivityAt } from '../engine/track-activity';
 
 /**
  * Canaux pan/tilt d'une fixture (analyse moteur) — sous-ensemble necessaire
@@ -1106,19 +1107,15 @@ export function useDmxPlayback(options: {
 
       // Une piste reste jouable avant la première cue, après la dernière ou
       // sans aucune cue : on lui fournit alors une base autoscript neutre.
-      const hasActiveEntries = (ref: any) => (ref?.current ?? []).some((track: any) =>
-        (track?.entries ?? []).some((entry: any) => ct >= entry.time && ct < entry.endTime),
-      );
-      const hasActiveBlocks = (ref: any) => (ref?.current ?? []).some((track: any) =>
-        ['movementBlocks', 'colorBlocks', 'dimmerBlocks', 'strobeBlocks'].some((field) =>
-          (track?.[field] ?? []).some((entry: any) => ct >= entry.time && ct < entry.endTime),
-        ) || Object.keys(track?.channelOverrides ?? {}).length > 0,
-      );
-      const hasTrackWork = autoloopRuntimeRef.current.length > 0 ||
-        (overrideCuesRef?.current ?? []).some((cue: any) => cue.time <= ct) ||
-        [efxTracksRef, colorTracksRef, strobeTracksRef, dimmerTracksRef,
-          chaserTracksRef, showTracksRef, sceneTracksRef, matrixTracksRef, blackoutTracksRef]
-          .some(hasActiveEntries) || hasActiveBlocks(fixtureTracksRef);
+      const hasTrackWork = hasTrackActivityAt({
+        currentTime: ct,
+        timelineCount: autoloopRuntimeRef.current.length,
+        overrideCues: overrideCuesRef?.current,
+        fixtureTracks: fixtureTracksRef?.current,
+        entryTracks: [efxTracksRef?.current, colorTracksRef?.current, strobeTracksRef?.current,
+          dimmerTracksRef?.current, chaserTracksRef?.current, showTracksRef?.current,
+          sceneTracksRef?.current, matrixTracksRef?.current, blackoutTracksRef?.current],
+      });
 
       // Find active cue: direct latest-before-ct, NO section grouping
       let active:CuePlayback|null=null;
@@ -2367,13 +2364,7 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
             }
             const families = fixtureChannelFamilies(fa, base);
             // RGB-only : dimmer et strobe sont simulés par les canaux couleur.
-            // Empêche la timeline de réallumer ces canaux après le legacy.
-            if (dimmer && families.dimmer.size === 0) {
-              for (const address of families.color) explicit.add(address);
-            }
-            if (strobe && families.strobe.size === 0) {
-              for (const address of families.color) explicit.add(address);
-            }
+            applyEmissionFallbackMask(families, { dimmer, strobe }, explicit);
             const priority: AutoscriptChannelPriority = {
               all: !!blackoutOverrides?.get(pf.id)?.active ||
                 chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id) || sceneCtlFrame.has(pf.id),

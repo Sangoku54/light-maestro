@@ -44,6 +44,20 @@ export function fixtureChannelFamilies(fa: FixtureChannelAnalysis, base = fa.fix
   return { movement, color, dimmer, strobe };
 }
 
+/** RGB-only : dimmer/strobe simulés doivent masquer les canaux d'émission. */
+export function applyEmissionFallbackMask(
+  families: ReturnType<typeof fixtureChannelFamilies>,
+  priority: AutoscriptChannelPriority,
+  explicit: Set<number>,
+): void {
+  if (priority.dimmer && families.dimmer.size === 0) {
+    for (const address of families.color) explicit.add(address);
+  }
+  if (priority.strobe && families.strobe.size === 0) {
+    for (const address of families.color) explicit.add(address);
+  }
+}
+
 /** true = la timeline optimisée peut écrire ce canal dans cette frame. */
 export function optimizedChannelAllowed(
   address: number,
