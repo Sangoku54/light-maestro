@@ -34,7 +34,8 @@ import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { cuesToAutoloopTimelineList, quickShowToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
-import { deserializeSongPresetRuntime, serializeSongPresetRuntime } from '../engine/song-preset-playback';
+import { AUTOSCRIPT_TIMELINE_VERSION, deserializeSongPresetRuntime, SONG_PRESET_SCHEMA_VERSION, serializeSongPresetRuntime } from '../engine/song-preset-playback';
+import { useAutoscriptTimelines } from '../hooks/use-autoscript-timelines';
 import { detectPhraseGrid, phraseAtTime, isNearPhraseBoundary } from '../engine/phrase-grid';
 import { getSeratoAnalysis, loadSeratoAnalysis, seratoToAutoscript, type SeratoAnalysis } from '../engine/serato-bridge';
 import { MasterClockBar } from '../components/MasterClockBar';
@@ -1228,6 +1229,8 @@ async function saveProject(
     sections,
     quickShow: { ...qs, regenSeed: (qs as any).regenSeed ?? 0 },
     playbackBpm: (qs as any).playbackBpm ?? analysis.bpm ?? 120,
+    schemaVersion: SONG_PRESET_SCHEMA_VERSION,
+    timelineVersion: AUTOSCRIPT_TIMELINE_VERSION,
     ...runtime,
     patchedFixtures: [...store.patchedFixtures],
     universes: [...store.universes],
@@ -2595,6 +2598,10 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
             sections: data.sections || [],
             ...deserializeSongPresetRuntime(data),
             autoloopTimelines: data.autoloopTimelines || [],
+            schemaVersion: data.schemaVersion || 1,
+            timelineVersion: Array.isArray(data.autoloopTimelines) && data.autoloopTimelines.length > 0
+              ? (data.timelineVersion || 0)
+              : AUTOSCRIPT_TIMELINE_VERSION,
             patchedFixtures: data.patchedFixtures,
             universes: data.universes,
             fixturePositions: data.fixturePositions,
@@ -2711,6 +2718,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           audioFileBase64: audioDataUrl || '',
           audioFileName,
           dmxCues: dmxCuesArray,
+          schemaVersion: SONG_PRESET_SCHEMA_VERSION,
+          timelineVersion: AUTOSCRIPT_TIMELINE_VERSION,
           autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           quickShow: { ...qs, regenSeed: key },
           playbackBpm: effectiveBpm,
@@ -2735,6 +2744,8 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         const data: any = {
           analysis: resolvedAnalysis,
           dmxCues: dmxCuesArray,
+          schemaVersion: SONG_PRESET_SCHEMA_VERSION,
+          timelineVersion: AUTOSCRIPT_TIMELINE_VERSION,
           autoloopTimelines: autoloopTimelines.map((timeline) => ({ category: timeline.category, timeline })),
           sections,
           quickShow: { ...qs, regenSeed: key },
@@ -2838,7 +2849,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
           scenes: store.scenes, chasers: store.chasers, shows: store.shows,
           matrices: useRgbMatrixStore.getState().matrices,
         });
-        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, playbackBpm: effectiveBpm, seratoAnalysis: (file as any)?.path ? getSeratoAnalysis((file as any).path) : null, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, ...exportRuntime, patchedFixtures: [...store.patchedFixtures], universes: [...store.universes], fixturePositions: { ...store.fixturePositions }, customFixtures: await collectCustomFixtureDefs(store.patchedFixtures), dmxCues: dmxCuesArray, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
+        const exportData = { version: 1, name, createdAt: new Date().toISOString(), quickShow: { ...qs, regenSeed: key }, playbackBpm: effectiveBpm, seratoAnalysis: (file as any)?.path ? getSeratoAnalysis((file as any).path) : null, analysis: resolvedAnalysis, sections, manualCues, efxTracks, colorTracks, strobeTracks, dimmerTracks, ...exportRuntime, patchedFixtures: [...store.patchedFixtures], universes: [...store.universes], fixturePositions: { ...store.fixturePositions }, customFixtures: await collectCustomFixtureDefs(store.patchedFixtures), dmxCues: dmxCuesArray, schemaVersion: SONG_PRESET_SCHEMA_VERSION, timelineVersion: AUTOSCRIPT_TIMELINE_VERSION, autoloopTimelines: exportAutoloopTimelines, disabledFixtures: [...disabledFixtures], musicians: normalizeRoster(qsMusicians), stageScene: qsStageScene, view3D: qsView3D, audioDataBase64: exportAudioBase64 };
         const blob = new Blob([JSON.stringify(exportData, null, 2)], { type: 'application/json' });
         const url = URL.createObjectURL(blob);
         const a = document.createElement('a');
@@ -2986,6 +2997,10 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
       audioFileName: analysisData?.fileName || presetName,
       dmxCues: dmxCuesData || [],
       autoloopTimelines: autoloopTimelinesData || [],
+      schemaVersion: (preset as any)?.schemaVersion || preset?.data?.schemaVersion || 1,
+      timelineVersion: Array.isArray(autoloopTimelinesData) && autoloopTimelinesData.length > 0
+        ? ((preset as any)?.timelineVersion || preset?.data?.timelineVersion || 0)
+        : AUTOSCRIPT_TIMELINE_VERSION,
       quickShow: qsData,
       playbackBpm: playbackBpmData || analysisData?.bpm || 120,
       seratoAnalysis: seratoAnalysisData,
@@ -3035,31 +3050,23 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   cuesRef.current = cues;
   fixtureDefsRef.current = fixtureDefs;
 
-  // Chemin optimisé RÉELLEMENT consommé par la lecture live. Les pistes
-  // authored sont partagées par canal dans useDmxPlayback ; les fixtures
-  // décochées sont exclues dès la génération.
-  const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
-    if (showB || cues.length === 0 || patchedFixtures.length === 0 || fixtureDefs.size === 0) return [];
-    try {
-      const enabledFixtures = patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id));
-      return cuesToAutoloopTimelineList(
-        cues,
-        enabledFixtures,
-        fixtureDefs,
-        universes,
-        resolveAutoscriptTargetBars(cues, effectiveBpm, resolvedAnalysis?.duration),
-        effectiveBpm,
-        fixturePositions,
-      );
-    } catch (error) {
-      console.warn('[autoscript] optimized live generation failed; using legacy playback', error);
-      return [];
-    }
-  }, [
-    cues, showB, patchedFixtures, fixtureDefs, universes, effectiveBpm, fixturePositions,
-    manualCues, fixtureTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks,
-    chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks, disabledFixtures,
+  // Génération en Worker, avec cache et fallback synchrone si nécessaire.
+  const autoscriptInput = useMemo(() => ({
+    cues,
+    patchedFixtures: patchedFixtures.filter((fixture) => !disabledFixtures.has(fixture.id)),
+    fixtureDefs,
+    universes,
+    targetBars: resolveAutoscriptTargetBars(cues, effectiveBpm, resolvedAnalysis?.duration),
+    bpm: effectiveBpm,
+    positions: fixturePositions,
+  }), [
+    cues, patchedFixtures, fixtureDefs, universes, effectiveBpm, resolvedAnalysis,
+    fixturePositions, disabledFixtures,
   ]);
+  const autoloopTimelines = useAutoscriptTimelines(
+    autoscriptInput,
+    !showB && cues.length > 0 && patchedFixtures.length > 0 && fixtureDefs.size > 0,
+  );
 
   /* ─── DMX compute ────────────────────────────────── */
   const dmxComputeStabilizationKey = useMemo(

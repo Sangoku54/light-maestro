@@ -30,7 +30,7 @@ import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/s
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { parseWidgetShowDocument } from '../utils/widget-show-import';
-import { deserializeSongPresetRuntime } from '../engine/song-preset-playback';
+import { AUTOSCRIPT_TIMELINE_VERSION, deserializeSongPresetRuntime } from '../engine/song-preset-playback';
 import { timecodeToMs, msToTimecode, isValidTimecode } from '../engine/mtc-markers';
 import { registerMidiWidgetHandler, unregisterMidiWidgetHandler } from '../engine/midi-actions';
 import { vcPressWidget, vcStopWidget } from '../engine/virtual-console-runtime';
@@ -1285,6 +1285,10 @@ const WidgetConfigModal: React.FC<{ widget: ConsoleWidget; onClose: () => void }
                           sections: p.sections || [],
                           ...deserializeSongPresetRuntime(p),
                           autoloopTimelines: p.autoloopTimelines || [],
+                          schemaVersion: p.schemaVersion || 1,
+                          timelineVersion: Array.isArray(p.autoloopTimelines) && p.autoloopTimelines.length > 0
+                            ? (p.timelineVersion || 0)
+                            : AUTOSCRIPT_TIMELINE_VERSION,
                           patchedFixtures: p.patchedFixtures,
                           universes: p.universes,
                           fixturePositions: p.fixturePositions,

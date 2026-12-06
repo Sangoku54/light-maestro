@@ -1,0 +1,103 @@
+import AutoscriptWorker from '../workers/autoscript-worker?worker&inline';
+import type { AutoloopTimeline } from './autoloop-types';
+import type { CueInput, DmxFixtureDefinition } from '../hooks/dmx-cues';
+import type { PatchedFixture } from '../stores/showStore';
+
+export interface AutoscriptWorkInput {
+  cues: CueInput[];
+  patchedFixtures: PatchedFixture[];
+  fixtureDefs: Map<string, DmxFixtureDefinition>;
+  universes: { id: string }[];
+  targetBars: number;
+  bpm: number;
+  positions?: Record<string, { centerPan?: number; centerTilt?: number }>;
+}
+
+function stableValue(value: any): any {
+  if (value instanceof Map) {
+    return [...value.entries()]
+      .map(([key, entry]) => [String(key), stableValue(entry)])
+      .sort(([a], [b]) => String(a).localeCompare(String(b)));
+  }
+  if (value instanceof Set) return [...value].map(stableValue).sort();
+  if (Array.isArray(value)) return value.map(stableValue);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, stableValue(value[key])]));
+  }
+  return value;
+}
+
+export function autoscriptCacheKey(input: AutoscriptWorkInput): string {
+  return JSON.stringify(stableValue(input));
+}
+
+const CACHE_LIMIT = 48;
+const cache = new Map<string, AutoloopTimeline[]>();
+const pending = new Map<string, Promise<AutoloopTimeline[]>>();
+let worker: Worker | null = null;
+let requestId = 0;
+
+function getWorker(): Worker | null {
+  if (typeof Worker === 'undefined') return null;
+  if (!worker) {
+    worker = new AutoscriptWorker();
+  }
+  return worker;
+}
+
+function remember(key: string, timelines: AutoloopTimeline[]): AutoloopTimeline[] {
+  cache.delete(key);
+  cache.set(key, timelines);
+  while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+  return timelines;
+}
+
+function runInWorker(input: AutoscriptWorkInput): Promise<AutoloopTimeline[]> {
+  const engine = getWorker();
+  if (!engine) return Promise.reject(new Error('Worker indisponible'));
+  return new Promise((resolve, reject) => {
+    const id = ++requestId;
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.id !== id) return;
+      engine.removeEventListener('message', onMessage);
+      engine.removeEventListener('error', onError);
+      if (event.data.error) reject(new Error(event.data.error));
+      else resolve(event.data.timelines);
+    };
+    const onError = (event: ErrorEvent) => {
+      engine.removeEventListener('message', onMessage);
+      engine.removeEventListener('error', onError);
+      reject(event.error ?? new Error(event.message));
+    };
+    engine.addEventListener('message', onMessage);
+    engine.addEventListener('error', onError);
+    engine.postMessage({ id, input: { ...input, fixtureDefs: [...input.fixtureDefs.entries()] } });
+  });
+}
+
+/** Cache + déduplication, avec repli synchrone si le Worker ne peut pas démarrer. */
+export function generateAutoscriptWithCache(
+  input: AutoscriptWorkInput,
+  fallback: () => AutoloopTimeline[],
+): Promise<AutoloopTimeline[]> {
+  const key = autoscriptCacheKey(input);
+  const cached = cache.get(key);
+  if (cached) {
+    cache.delete(key);
+    cache.set(key, cached);
+    return Promise.resolve(cached);
+  }
+  const current = pending.get(key);
+  if (current) return current;
+  const job = runInWorker(input)
+    .catch(() => fallback())
+    .then((timelines) => remember(key, timelines))
+    .finally(() => { pending.delete(key); });
+  pending.set(key, job);
+  return job;
+}
+
+export function clearAutoscriptCache(): void {
+  cache.clear();
+  pending.clear();
+}

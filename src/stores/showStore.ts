@@ -231,6 +231,8 @@ export interface SongPreset {
   audioRef?: string; // blob audio externalisé (userData/audio-<hash>.json)
   audioFileName: string;
   dmxCues: DmxCue[];
+  schemaVersion?: number;
+  timelineVersion?: number;
   /** Timelines optimisées sérialisées (Map → tableau pour JSON/IPC). */
   autoloopTimelines?: Array<{ category: FixtureCategory; timeline: AutoloopTimeline }>;
   quickShow: any;

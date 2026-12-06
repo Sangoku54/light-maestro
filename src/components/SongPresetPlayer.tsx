@@ -22,11 +22,12 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { resolveAudioUrl } from '../utils/project-audio';
 import { lastAudioLoad } from '../utils/last-audio';
-import { cuesToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
+import { resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
-import { resolveSongPresetRuntime } from '../engine/song-preset-playback';
+import { resolveSongPresetRuntime, shouldUseSerializedTimelines } from '../engine/song-preset-playback';
 import { registerAudioPlayback } from '../engine/vc-playback-runtime';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
+import { useAutoscriptTimelines } from '../hooks/use-autoscript-timelines';
 
 export { resolvePlaybackTime } from '../engine/playback-clock';
 import { advanceSongAudioClock } from '../engine/playback-clock';
@@ -326,30 +327,26 @@ export const SongPresetPlayer: React.FC<{
   }, [preset]);
 
   const presetBpm = (preset as any).playbackBpm || (preset.trackAnalysis as any)?.bpm || 120;
-  const autoloopTimelines = useMemo<AutoloopTimeline[]>(() => {
-    const serialized = (preset as any).autoloopTimelines;
-    if (Array.isArray(serialized) && serialized.length > 0) {
-      return serialized
-        .map((entry: any) => entry?.timeline)
-        .filter((timeline: any) => timeline && Array.isArray(timeline.keys));
-    }
-    if (cues.length === 0 || defs.size === 0 || patchedFixtures.length === 0) return [];
-    try {
-      const enabled = patchedFixtures.filter((fixture) => !disabledFixturesRef.current.has(fixture.id));
-      return cuesToAutoloopTimelineList(
-        cues,
-        enabled,
-        defs,
-        universes,
-        resolveAutoscriptTargetBars(cues, presetBpm, (preset.trackAnalysis as any)?.duration),
-        presetBpm,
-        fixturePositions,
-      );
-    } catch (error) {
-      console.warn('[PlaySong] optimized timeline generation failed; using legacy playback', error);
-      return [];
-    }
-  }, [preset, cues, defs, patchedFixtures, universes, presetBpm, fixturePositions]);
+  const serializedTimelines = useMemo<AutoloopTimeline[]>(() => {
+    if (!shouldUseSerializedTimelines(preset)) return [];
+    return (preset as any).autoloopTimelines
+      .map((entry: any) => entry?.timeline)
+      .filter((timeline: any) => timeline && Array.isArray(timeline.keys));
+  }, [preset]);
+  const autoscriptInput = useMemo(() => ({
+    cues,
+    patchedFixtures: patchedFixtures.filter((fixture) => !disabledFixturesRef.current.has(fixture.id)),
+    fixtureDefs: defs,
+    universes,
+    targetBars: resolveAutoscriptTargetBars(cues, presetBpm, (preset.trackAnalysis as any)?.duration),
+    bpm: presetBpm,
+    positions: fixturePositions,
+  }), [cues, defs, patchedFixtures, universes, presetBpm, fixturePositions]);
+  const generatedTimelines = useAutoscriptTimelines(
+    autoscriptInput,
+    !shouldUseSerializedTimelines(preset) && cues.length > 0 && defs.size > 0 && patchedFixtures.length > 0,
+  );
+  const autoloopTimelines = shouldUseSerializedTimelines(preset) ? serializedTimelines : generatedTimelines;
 
   // The full live playback engine (same one QuickShow uses)
   useDmxPlayback({

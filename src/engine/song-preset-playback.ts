@@ -5,6 +5,16 @@
 // une ressource explicitement sérialisée (même vide) ne doit jamais être remplacée
 // par une ressource homonyme ou sans rapport du projet actuellement ouvert.
 
+export const SONG_PRESET_SCHEMA_VERSION = 2;
+export const AUTOSCRIPT_TIMELINE_VERSION = 2;
+
+/** Seules les timelines du moteur actuel sont réutilisées sans régénération. */
+export function shouldUseSerializedTimelines(preset: any): boolean {
+  return Array.isArray(preset?.autoloopTimelines) &&
+    preset.autoloopTimelines.length > 0 &&
+    preset.timelineVersion === AUTOSCRIPT_TIMELINE_VERSION;
+}
+
 export interface SongPresetRuntimeResources {
   effects?: any[];
   fixtureGroups?: any[];
