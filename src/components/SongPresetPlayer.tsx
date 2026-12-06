@@ -31,6 +31,7 @@ import { useAutoscriptTimelines } from '../hooks/use-autoscript-timelines';
 
 export { resolvePlaybackTime } from '../engine/playback-clock';
 import { advanceSongAudioClock } from '../engine/playback-clock';
+import { syncClock } from '../engine/sync-clock';
 
 function zeroDmx(universes?: Array<{ id: string }>) {
   try {
@@ -84,6 +85,7 @@ export const SongPresetPlayer: React.FC<{
   const [cues, setCues] = useState<any[]>([]);
   const [defs, setDefs] = useState<Map<string, any>>(new Map());
   const currentTimeRef = useRef(0);
+  const presetBpmRef = useRef(120);
   const totalDurRef = useRef(0);
   const [isAudioLoading, setIsAudioLoading] = useState(true);
   const [isAudioReady, setIsAudioReady] = useState(false);
@@ -156,6 +158,8 @@ export const SongPresetPlayer: React.FC<{
     const qs = { ...((preset.quickShow as any) || {}), seratoAnalysis: (preset as any).seratoAnalysis };
     const analysis = (preset.trackAnalysis as any) || undefined;
     const bpm = (preset as any).playbackBpm || analysis?.bpm || 120;
+    presetBpmRef.current = bpm;
+    syncClock.selectSource('audio', bpm, 0);
     const beatDivision = qs.beatDivision || 4;
     const key = (qs as any).regenSeed ?? 0;
 
@@ -259,6 +263,11 @@ export const SongPresetPlayer: React.FC<{
       audioStartTimeRef.current = clock.audioStartTime;
       startWallRef.current = clock.startWallMs;
       audioWasRunning = clock.audioWasRunning;
+      currentTimeRef.current = syncClock.update({
+        sourceTime: clock.currentTime,
+        wallTime: performance.now() / 1000,
+        sourceBpm: presetBpmRef.current,
+      }).currentTime;
       const total = totalDurRef.current;
       if (total > 0 && currentTimeRef.current >= total) { stop(); return; }
       rafId = requestAnimationFrame(raf);
@@ -327,6 +336,7 @@ export const SongPresetPlayer: React.FC<{
   }, [preset]);
 
   const presetBpm = (preset as any).playbackBpm || (preset.trackAnalysis as any)?.bpm || 120;
+  presetBpmRef.current = presetBpm;
   const serializedTimelines = useMemo<AutoloopTimeline[]>(() => {
     if (!shouldUseSerializedTimelines(preset)) return [];
     return (preset as any).autoloopTimelines
