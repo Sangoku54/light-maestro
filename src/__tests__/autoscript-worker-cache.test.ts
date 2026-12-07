@@ -65,7 +65,7 @@ describe('autoscript Worker — cache et déduplication', () => {
 describe('autoscript Worker — génération incrémentale', () => {
   beforeEach(() => clearAutoscriptCache());
 
-  it('ne recalcule que la section modifiée et conserve les autres keys', async () => {
+  it('régénère une entrée modifiée une seule fois et réutilise le cache exact', async () => {
     const sectionCue = (start: number, color: string, movement = 'circle') => ({
       time: start, section: start === 0 ? 'verse' : 'chorus', sectionStart: start, sectionEnd: start + 4,
       effect: 'section', intensity: 'high', colors: [color], color, strobe: false,
@@ -86,7 +86,7 @@ describe('autoscript Worker — génération incrémentale', () => {
       ...initial,
       cues: [sectionCue(0, '#ff0000'), sectionCue(4, '#ffff00'), sectionCue(8, '#0000ff')],
     }, fallback);
-    expect(calls).toBe(3); // section 4 modifiée + section 8 pour la rampe de frontière
+    expect(calls).toBe(2); // génération initiale + régénération complète après modification
 
     const firstTimeline = first[0];
     const secondTimeline = second[0];
@@ -99,6 +99,49 @@ describe('autoscript Worker — génération incrémentale', () => {
     expect(new Set(identities).size).toBe(identities.length);
 
     await generateAutoscriptIncrementalWithCache(initial, fallback);
-    expect(calls).toBe(3);
+    expect(calls).toBe(2);
+  });
+
+  it('un preset différent avec le même découpage ne réutilise pas les clés du précédent', async () => {
+    const sectionCue = (start: number, color: string, movement = 'circle') => ({
+      time: start, section: start === 0 ? 'verse' : 'chorus', sectionStart: start, sectionEnd: start + 4,
+      effect: 'section', intensity: 'high', colors: [color], color, strobe: false,
+      movement, movementAmplitude: 80, movementSpeed: 1, energy: 0.8,
+    });
+    const makeInput = (colors: [string, string, string], movement = 'circle'): AutoscriptWorkInput => ({
+      ...input,
+      cues: [sectionCue(0, colors[0], movement), sectionCue(4, colors[1], movement), sectionCue(8, colors[2], movement)],
+    });
+    const fallback = (work: AutoscriptWorkInput) => cuesToAutoloopTimelineList(
+      work.cues, work.patchedFixtures, work.fixtureDefs, work.universes, work.targetBars, work.bpm,
+    );
+    const first = makeInput(['#ff0000', '#00ff00', '#0000ff']);
+    const second = makeInput(['#ffff00', '#00ffff', '#ff00ff'], 'sweep');
+    await generateAutoscriptIncrementalWithCache(first, fallback);
+    const actual = await generateAutoscriptIncrementalWithCache(second, fallback);
+    const reference = fallback(second);
+    const withoutIds = (timelines: any[]) => timelines.map(({ id: _id, ...timeline }) => timeline);
+    expect(withoutIds(actual)).toEqual(withoutIds(reference));
+  });
+
+  it('une modification de section reste strictement équivalente à une régénération complète', async () => {
+    const sectionCue = (start: number, color: string, movement = 'circle') => ({
+      time: start, section: start === 0 ? 'verse' : 'chorus', sectionStart: start, sectionEnd: start + 4,
+      effect: 'section', intensity: 'high', colors: [color], color, strobe: false,
+      movement, movementAmplitude: 80, movementSpeed: 1, energy: 0.8,
+    });
+    const makeInput = (middleColor: string): AutoscriptWorkInput => ({
+      ...input,
+      cues: [sectionCue(0, '#ff0000'), sectionCue(4, middleColor, 'sweep'), sectionCue(8, '#0000ff')],
+    });
+    const fallback = (work: AutoscriptWorkInput) => cuesToAutoloopTimelineList(
+      work.cues, work.patchedFixtures, work.fixtureDefs, work.universes, work.targetBars, work.bpm,
+    );
+    await generateAutoscriptIncrementalWithCache(makeInput('#00ff00'), fallback);
+    const edited = makeInput('#ffff00');
+    const actual = await generateAutoscriptIncrementalWithCache(edited, fallback);
+    const reference = fallback(edited);
+    const withoutIds = (timelines: any[]) => timelines.map(({ id: _id, ...timeline }) => timeline);
+    expect(withoutIds(actual)).toEqual(withoutIds(reference));
   });
 });
