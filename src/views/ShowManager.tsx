@@ -1325,16 +1325,34 @@ export const ShowManager: React.FC = () => {
 
                         {/* Resize handles */}
                         <div
-                          className="absolute top-0 left-0 w-3 h-full cursor-w-resize opacity-70 group-hover:opacity-100 z-10"
+                          data-resize-handle="left"
+                          className="absolute cursor-w-resize opacity-80 group-hover:opacity-100 z-20"
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'left')}
                           title="Redimensionner le début du bloc"
-                          style={{ backgroundColor: 'rgba(255,255,255,0.25)' }}
+                          style={{
+                            left: 2,
+                            top: 2,
+                            bottom: 2,
+                            width: 10,
+                            borderRadius: 3,
+                            backgroundColor: 'rgba(255,255,255,0.35)',
+                            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)',
+                          }}
                         />
                         <div
-                          className="absolute top-0 right-0 w-3 h-full cursor-e-resize opacity-70 group-hover:opacity-100 z-10"
+                          data-resize-handle="right"
+                          className="absolute cursor-e-resize opacity-80 group-hover:opacity-100 z-20"
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'right')}
                           title="Redimensionner la fin du bloc"
-                          style={{ backgroundColor: 'rgba(255,255,255,0.25)' }}
+                          style={{
+                            right: 2,
+                            top: 2,
+                            bottom: 2,
+                            width: 10,
+                            borderRadius: 3,
+                            backgroundColor: 'rgba(255,255,255,0.35)',
+                            boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)',
+                          }}
                         />
                       </div>
                     );

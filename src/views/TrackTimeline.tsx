@@ -3989,7 +3989,23 @@ if (editBlock) { setEditBlock(null); return; }
             const nameLabel = (entry.label || entry.sceneName || t('timeline.fallbackScene')).length > 14 ? (entry.label || entry.sceneName || t('timeline.fallbackScene')).substring(0, 13) + '…' : (entry.label || entry.sceneName || t('timeline.fallbackScene'));
             ctx.fillText(nameLabel, ex + entryW / 2, trackY + SCENE_TRACK_HEIGHT / 2 + 3);
           }
-          ctx.fillStyle = '#c4b5fd'; const diamondSize = 3; ctx.beginPath(); ctx.moveTo(ex, barY + barH / 2 - diamondSize); ctx.lineTo(ex + diamondSize, barY + barH / 2); ctx.lineTo(ex, barY + barH / 2 + diamondSize); ctx.lineTo(ex - diamondSize, barY + barH / 2); ctx.closePath(); ctx.fill(); ctx.beginPath(); ctx.moveTo(endX, barY + barH / 2 - diamondSize); ctx.lineTo(endX + diamondSize, barY + barH / 2); ctx.lineTo(endX, barY + barH / 2 + diamondSize); ctx.lineTo(endX - diamondSize, barY + barH / 2); ctx.closePath(); ctx.fill();
+          // Les deux poignées sont dessinées À L'INTÉRIEUR du bloc : un repère
+          // centré exactement sur ex/endX apparaît à moitié dehors et peut être
+          // masqué par le bord de la piste (surtout à time=0).
+          const diamondSize = 3;
+          const handleInset = Math.min(5, entryW / 2);
+          const leftHandleX = ex + handleInset;
+          const rightHandleX = endX - handleInset;
+          ctx.fillStyle = '#c4b5fd';
+          for (const handleX of [leftHandleX, rightHandleX]) {
+            ctx.beginPath();
+            ctx.moveTo(handleX, barY + barH / 2 - diamondSize);
+            ctx.lineTo(handleX + diamondSize, barY + barH / 2);
+            ctx.lineTo(handleX, barY + barH / 2 + diamondSize);
+            ctx.lineTo(handleX - diamondSize, barY + barH / 2);
+            ctx.closePath();
+            ctx.fill();
+          }
         }
       }
     }
