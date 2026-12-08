@@ -60,7 +60,7 @@ import bassisteImg from '../assets/musicians/bassiste.png';
 import guitaristeImg from '../assets/musicians/guitariste.png';
 import cuivreImg from '../assets/musicians/cuivre.png';
 import djImg from '../assets/musicians/dj.png';
-import { sendFixtureOn, sendFixtureOff, sendChannelsToHardwareAndStore, normalizeDmxBuffer } from '../utils/dmx-helpers';
+import { sendFixtureOn, sendFixtureOff, sendChannelsToHardwareAndStore, normalizeDmxBuffer, readDmxByteForRender } from '../utils/dmx-helpers';
 import { captureFixtureLook, ensureFixtureLook, setFixtureChannelMaps, type LookChannelMap } from '../utils/scene-look';
 import { fixtureTestState } from '../utils/fixture-test-state';
 import { generateAllThumbnails, getVariantsForCategory } from '../utils/fixtureThumbnails';
@@ -486,6 +486,13 @@ interface Fixture3D {
 
 // --- Component ------------------------------------------------
 
+/** Direction MONDE du faisceau : axe local -Y du cône, toutes rotations incluses. */
+export function beamDirectionWorld(object: THREE.Object3D): THREE.Vector3 {
+  return new THREE.Vector3(0, -1, 0)
+    .applyQuaternion(object.getWorldQuaternion(new THREE.Quaternion()))
+    .normalize();
+}
+
 /**
  * Snapshot de pose complète pour « Rec Scene » / « Rec Show » : fusionne les
  * canaux touchés du programmer (prioritaires) avec l'état DMX RÉEL en cours de
@@ -500,7 +507,7 @@ function livePoseChannels(prog: Record<number, number>, f3dMap: Map<string, any>
   const state = useShowStore.getState();
   const fixtures = state.patchedFixtures;
   const universes = state.universes;
-  const positions = state.fixturePositions as Record<string, { heading?: number; tilt?: number }> | undefined;
+  const positions = state.fixturePositions as Record<string, { heading?: number; tilt?: number; zeroPan?: number; zeroTilt?: number }> | undefined;
   // 0. Look minimal (dimmer/couleur) pour chaque fixture TOUCHÉE par le
   //    programmer — sinon Rec fige pan/tilt sans intensité → scène muette.
   //    Capture AVANT le merge live pour que ensureFixtureLook voie le touch.
@@ -509,29 +516,11 @@ function livePoseChannels(prog: Record<number, number>, f3dMap: Map<string, any>
     if (!cm) continue;
     ensureFixtureLook(channels, pf, cm);
   }
-  // 1. Pose visuelle (tare fixturePositions) → DMX pour les axes non touchés au
-  //    programmer. Le drag « normal » et les sliders Pan/Tilt tare sont VISUELS
-  //    uniquement (ne touchent pas le programmer) : c'est ici qu'ils deviennent
-  //    réellement capturables. Conversion inverse du rendu 3D
-  //    (tilt : DMX 0..255 = -90°..+90° relatif, pan : DMX 128 = centre sur 360°).
-  for (const pf of fixtures ?? []) {
-    const pos = positions?.[pf.id];
-    const cm = f3dMap?.get(pf.id)?.channelMap;
-    if (!pos || !cm) continue;
-    const panOffsets: number[] = cm.panOffsets?.length ? cm.panOffsets : (cm.panOffset !== null && cm.panOffset !== undefined ? [cm.panOffset] : []);
-    const tiltOffsets: number[] = cm.tiltOffsets?.length ? cm.tiltOffsets : (cm.tiltOffset !== null && cm.tiltOffset !== undefined ? [cm.tiltOffset] : []);
-    if (Number.isFinite(pos.heading) && pos.heading !== 0 && panOffsets.length > 0) {
-      const pan = Math.max(0, Math.min(255, Math.round(128 + ((pos.heading - 180) / 270) * 128)));
-      for (const off of panOffsets) if (channels[pf.startAddress + off] === undefined) channels[pf.startAddress + off] = pan;
-    }
-    if (Number.isFinite(pos.tilt) && pos.tilt !== 0 && tiltOffsets.length > 0) {
-      const tilt = Math.max(0, Math.min(255, Math.round(128 + (pos.tilt / 90) * 128)));
-      for (const off of tiltOffsets) if (channels[pf.startAddress + off] === undefined) channels[pf.startAddress + off] = tilt;
-    }
-  }
-  // 2. État DMX RÉEL — buffer arbitré dmxBridge d'abord (programmer LTP 85,
+  // 1. État DMX RÉEL — buffer arbitré dmxBridge d'abord (programmer LTP 85,
   //    design-test…), miroir appStore en secours. Le miroir seul ne voyait
   //    JAMAIS le look Target (useProgrammerSync n'écrit pas setUniverseData).
+  //    Les tares heading/tilt ne sont PAS converties en bytes : elles décrivent
+  //    la pose physique de la base, déjà prise en compte par le rendu.
   for (const pf of fixtures ?? []) {
     const uniIdx = universes.findIndex((u) => String(u.id) === String(pf.universeId));
     if (uniIdx < 0) continue;
@@ -551,6 +540,29 @@ function livePoseChannels(prog: Record<number, number>, f3dMap: Map<string, any>
     for (const aStr of Object.keys(range)) {
       const addr = Number(aStr);
       if (channels[addr] === undefined) channels[addr] = range[addr];
+    }
+  }
+  // 2 bis. Aucun DMX réel disponible pour un axe physiquement calibré : poser
+  // le neutre mécanique (128). La tare reste appliquée UNE fois par la pose 3D.
+  // L'ancienne conversion `heading → pan` / `tilt → tilt` utilisait une autre
+  // échelle puis ajoutait à nouveau la tare au rendu : un tilt de -90° pouvait
+  // ainsi produire un byte 0 et une direction totalement fausse.
+  for (const pf of fixtures ?? []) {
+    const pos = positions?.[pf.id];
+    const cm = f3dMap?.get(pf.id)?.channelMap;
+    if (!pos || !cm) continue;
+    const calibrated = ((pos.heading ?? 0) !== 0) || ((pos.tilt ?? 0) !== 0)
+      || ((pos.zeroPan ?? 0) !== 0) || ((pos.zeroTilt ?? 0) !== 0);
+    if (!calibrated) continue;
+    const panOffsets: number[] = cm.panOffsets?.length ? cm.panOffsets : (cm.panOffset !== null && cm.panOffset !== undefined ? [cm.panOffset] : []);
+    const tiltOffsets: number[] = cm.tiltOffsets?.length ? cm.tiltOffsets : (cm.tiltOffset !== null && cm.tiltOffset !== undefined ? [cm.tiltOffset] : []);
+    for (const off of panOffsets) {
+      const address = pf.startAddress + off;
+      if (channels[address] === undefined) channels[address] = 128;
+    }
+    for (const off of tiltOffsets) {
+      const address = pf.startAddress + off;
+      if (channels[address] === undefined) channels[address] = 128;
     }
   }
   // 3. Re-forcer le look après merge (le live peut avoir remis intensity=0).
@@ -3013,20 +3025,12 @@ export const Stage3D: React.FC<{
       const baseAddr = pf.startAddress - 1;
       const cm = f3d.channelMap;
 
-      // Lecture pan/tilt « jamais écrit → neutre 128 ». Le buffer dense ne
-      // distingue pas 0 écrit d'un canal absent : on interroge le record creux
-      // du bridge (1-based). Sans ça, tout allumage sans autoscript/Target lit
-      // pan=tilt=0 → faisceau fond gauche + vers le sol.
-      // Une valeur 0 STOCKÉE (vieilles scènes enregistrées avant le fix du
-      // neutre) est traitée comme non-visée → 128 : pan=0 en scène statique
-      // signifiait « buffer frais », pas « fond gauche volontaire ». Le DMX
-      // réel continue de transmettre la valeur d'origine.
+      // Lecture pan/tilt « adresse absente → neutre 128 ». Une adresse présente
+      // avec la valeur 0 est au contraire un byte RÉEL : la 3D doit montrer 0,
+      // exactement comme le matériel, et non le remplacer par 128.
       const panTiltRead = (off: number | null | undefined): number | null => {
         if (off === null || off === undefined || off < 0) return null;
-        const idx = baseAddr + off;
-        const spVal = sparseUni ? (sparseUni as Record<string, number>)[String(idx + 1)] : undefined;
-        if (spVal === undefined || spVal === 0) return null;
-        return data[idx] ?? null;
+        return readDmxByteForRender(data, sparseUni, baseAddr + off + 1);
       };
 
        // --- Intensity ---
@@ -3265,13 +3269,11 @@ export const Stage3D: React.FC<{
         // Get beam origin (lightTarget world position)
         const origin = new THREE.Vector3();
         f3d.lightTarget.getWorldPosition(origin);
-        // Get beam direction (-Z in local space, rotated by head/arm)
-        const dir = new THREE.Vector3(0, 0, -1);
-        const headWorld = new THREE.Matrix4();
-        if (f3d.headGroup) {
-          f3d.headGroup.matrixWorld.decompose(new THREE.Vector3(), new THREE.Quaternion(), new THREE.Vector3());
-          dir.applyQuaternion(f3d.headGroup.quaternion);
-        }
+        // Direction MONDE exacte du cône (axe local -Y), identique à
+        // applyBeamLength : heading du groupe + pan du bras + tilt de la tête.
+        // L'ancienne trace utilisait -Z et le quaternion LOCAL de la tête :
+        // elle ignorait donc le heading et le pan, et partait parfois vers le haut.
+        const dir = beamDirectionWorld(f3d.beamCone ?? f3d.lightTarget);
         // Ray-plane intersection with stage floor (y=0)
         if (Math.abs(dir.y) > 0.001) {
           const t = -origin.y / dir.y;

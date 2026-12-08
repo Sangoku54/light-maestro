@@ -86,6 +86,24 @@ export function normalizeDmxBuffer(
 }
 
 /**
+ * Lit un byte pour le rendu 3D sans confondre « jamais écrit » et « zéro réel ».
+ *
+ * - record sparse fourni + adresse absente → null (le renderer choisit le neutre) ;
+ * - adresse présente avec la valeur 0 → 0 (le matériel reçoit réellement 0) ;
+ * - miroir dense sans record sparse → valeur du buffer, y compris 0.
+ */
+export function readDmxByteForRender(
+  data: Uint8Array | number[],
+  sparse: Record<number, number> | undefined,
+  address: number,
+): number | null {
+  if (!Number.isInteger(address) || address < 1 || address > 512) return null;
+  if (sparse && sparse[address] === undefined) return null;
+  const value = data[address - 1];
+  return value !== undefined ? value : (sparse?.[address] ?? null);
+}
+
+/**
  * Send channel values to all relevant DMX universes based on fixture patch.
  * `sourceId` names the output-arbiter source so priorities apply.
  */

@@ -3,7 +3,7 @@
  *
  * Scénario : un nouvel utilisateur patche une AFX Spot 60, la place à
  * l'arrière de scène (sur totem), allume. Il ne doit PAS avoir à corriger un
- * état hérité (heading pollué, pan/tilt=0 jamais écrits, centres capturés) :
+ * état hérité (heading indéfini, pan/tilt=0 jamais écrits, centres capturés) :
  *  1. l'analyse moteur résout pan/tilt/dimmer,
  *  2. computeDmxForCue écrit pan/tilt ≈ 128 (neutre) autour desquels le
  *     mouvement oscille — jamais 0 (fond gauche + sol),
@@ -89,8 +89,8 @@ describe('nouvel utilisateur — AFX Spot 60 à l\'arrière, première utilisati
   });
 
   it('décodage 3D : faisceau horizontal vers l’arriere de scene (parallèle au sol)', () => {
-    // Regle centre : arriere (y=0.9, x=0.5) → φ=0 ; motorisée → heading ignoré même pollué
-    const phi = headingRadForPos({ x: 0.5, y: 0.9, heading: 260 } as any, 'ground', DIMS, true);
+    // Nouveau projet : heading=0 (aucune calibration manuelle) → règle centre.
+    const phi = headingRadForPos({ x: 0.5, y: 0.9, heading: 0 } as any, 'ground', DIMS, true);
     expect(pie(phi)).toBeCloseTo(0, 9);
     // mountMode ground → mountTilt π/2 → faisceau horizontal au neutre
     const dir = beamDir3D(128, 128, phi, Math.PI / 2);

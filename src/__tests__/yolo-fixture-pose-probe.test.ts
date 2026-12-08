@@ -131,6 +131,28 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — positions reelles et D
     }
   }, 30000);
 
+  it('les headings physiques sauvegardés priment sur la convergence automatique', () => {
+    const expected = new Map<string, number>([
+      ['TONIO Mini Moving Head #1', 260],
+      ['TONIO Mini Moving Head #2', 270],
+      ['TONIO 6 ARM', 180],
+    ]);
+    let checked = 0;
+    for (const pf of patched) {
+      const wanted = expected.get(pf.name);
+      if (wanted === undefined) continue;
+      const pos = positions[pf.id];
+      expect(pos?.heading, `${pf.name} : heading physique présent dans le projet`).toBe(wanted);
+      const pose = poseFromPos(pos as PosePos, pos.mountMode ?? 'hanging', dims, true);
+      expect(
+        pose.headingRad,
+        `${pf.name} : la 3D doit utiliser le heading réel ${wanted}°, pas une direction de zone`,
+      ).toBeCloseTo((wanted * Math.PI) / 180, 9);
+      checked++;
+    }
+    expect(checked).toBe(expected.size);
+  });
+
   it('tableau position par position + DMX pan/tilt reellement ecrits', async () => {
     const defs = new Map<any, any>();
     for (const pf of patched) {

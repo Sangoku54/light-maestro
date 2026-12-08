@@ -268,16 +268,12 @@ describe('SONDE — grille de placement par defaut : position, montage, directio
     expect(d.y).toBeCloseTo(0, 6);
   });
 
-  it('le heading effectif ignore le heading manuel pour une fixture motorisee', () => {
-    // Une fixture AVEC pan/tilt : le heading manuel ne doit PAS primer
-    // (c'est l orientation de zone qui compte).
+  it('le heading physique manuel prime pour une fixture motorisee ou statique', () => {
     const p = { x: 0.2, y: 0.9, h: 4, heading: 250, mountMode: 'rear' } as PosePos;
     const hMotor = headingRadForPos(p, 'rear', DIMS, true);
-    const pNoMotor = { ...p };
-    const hStatic = headingRadForPos(pNoMotor, 'rear', DIMS, false);
-    expect(Math.abs(hMotor - hStatic)).toBeGreaterThan(0.1);
-    // Le heading manuel n'est respecte que pour une fixture SANS pan/tilt.
-    expect(hStatic).toBeCloseTo((250 * Math.PI) / 180, 6);
+    const hStatic = headingRadForPos(p, 'rear', DIMS, false);
+    expect(hMotor).toBeCloseTo((250 * Math.PI) / 180, 9);
+    expect(hStatic).toBeCloseTo((250 * Math.PI) / 180, 9);
   });
 
   it('le mountMode top pointe vers le bas, mountTilt = 0', () => {

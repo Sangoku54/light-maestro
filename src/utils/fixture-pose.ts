@@ -90,20 +90,25 @@ export function hasPanTiltChannels(cm: {
 /**
  * Heading effectif d'une fixture (radians).
  *
- * Regle d'orientation « vue audience » (convention du projet) :
+ * Un heading manuel non nul est une CALIBRATION PHYSIQUE (rotation réelle de
+ * la base sur le rig) et prime pour TOUTES les fixtures, motorisées ou non.
+ * Le zéro conserve la convention historique « non défini » :
  *   - rear / ground / hanging : convergent vers le CENTRE de la scene,
  *   - top                    : heading indifferent (faisceau vers le bas).
  *
- * Pour une fixture SANS pan/tilt (par, barre), le heading manuel reste
- * l'unique outil d'aim et est donc respecte s'il est defini.
+ * Ignorer ce heading pour une fixture motorisée faisait afficher une direction
+ * de zone à la place de l'orientation réellement sauvegardée (jusqu'à 179°
+ * d'écart sur le projet Yolo).
  */
 export function headingRadForPos(
   pos: PosePos,
   mountMode: string,
   stageDims: StageDims,
-  hasPanTilt = true,
+  _hasPanTilt = true,
 ): number {
-  if (!hasPanTilt && pos.heading) return ((pos.heading ?? 0) * Math.PI) / 180;
+  if (Number.isFinite(pos.heading) && pos.heading !== 0) {
+    return ((pos.heading ?? 0) * Math.PI) / 180;
+  }
   // mountMode peut etre obsolete (fixtures creees avant ce fix) : on le
   // re-derive depuis la position quand c'est une valeur par defaut.
   let mode = mountMode;

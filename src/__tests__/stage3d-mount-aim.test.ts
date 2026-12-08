@@ -7,7 +7,7 @@
  *   droite (x > 0.5)  → phi < 0 → tourne vers la gauche (-X)
  *   centre (x = 0.5)  → phi = 0 → droit devant le public (-Z)
  * - top : faisceau vers le bas (heading indifferent)
- * - heading utilisateur (sans pan/tilt) respecte si != 0
+ * - heading utilisateur respecte si != 0 (calibration physique, motorisé ou non)
  */
 import { describe, it, expect } from 'vitest';
 import { headingRadForPos, clampPanZone, clampTiltZone } from '../views/Stage3D';
@@ -127,10 +127,10 @@ describe('headingRadForPos — rear/ground/hanging visent le centre de la scène
     }
   });
 
-  it('fixture motorisee : heading herite IGNORE (regle centre gagne)', () => {
+  it('fixture motorisee : le heading physique manuel prime sur la convergence', () => {
     const pos = { x: 0.2, y: 0.95, h: 0.6, heading: 260 };
     const phi = headingRadForPos(pos as any, 'hanging', DIMS, true);
-    expect(pie(phi)).toBeCloseTo(Math.atan2(-3.6, 3.6), 5);
+    expect(pie(phi)).toBeCloseTo(pie((260 * Math.PI) / 180), 9);
   });
 
   it('fixture SANS pan/tilt : heading utilisateur != 0 respecte', () => {
