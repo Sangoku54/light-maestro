@@ -2,7 +2,11 @@
 /**
  * PUBLICATION DE LA RELEASE GITHUB — un canal, une commande.
  *
- *   node scripts/publish-github-release.cjs [version] [--tag <commit>]
+ *   node scripts/publish-github-release.cjs [version] [--tag <commit>] [--replace]
+ *
+ *   --tag <commit>  aligne aussi un tag existant sur le commit du build ;
+ *   --replace       supprime puis re-téléverse les assets de même nom (build
+ *                   reconstruit à version identique), latest.yml en dernier.
  *
  * Publie la release GitHub qui alimente l'auto-update des versions DEJA
  * INSTALLEES : la 1.0.43 / 1.0.44 embarque `provider: github` dans son
@@ -38,13 +42,16 @@ const args = process.argv.slice(2);
 const version = args.find((a) => !a.startsWith('--')) || pkg.version;
 const tagIndex = args.indexOf('--tag');
 const tagCommit = tagIndex >= 0 ? args[tagIndex + 1] : null;
+const replaceAssets = args.includes('--replace');
 
 const REPO_ALIAS = 'Sangoku54/light-maestro'; // nom historique : redirige vers le nom actuel
 const TAG = `v${version}`;
 const RELEASE_DIR = path.join(ROOT, 'release');
 const SETUP = `Light-Maestro-Setup-${version}.exe`;
 const PORTABLE = `Light-Maestro-${version}.exe`;
-const ASSETS = ['latest.yml', SETUP, `${SETUP}.blockmap`, PORTABLE];
+// Le manifeste part en dernier : pendant un remplacement, il ne doit jamais
+// annoncer le nouveau setup avant que le binaire et son blockmap soient en ligne.
+const ASSETS = [SETUP, `${SETUP}.blockmap`, PORTABLE, 'latest.yml'];
 
 let failed = false;
 const say = (m) => console.log(m);
@@ -85,6 +92,16 @@ async function api(pathname, init = {}) {
   return { status: res.status, json, text };
 }
 
+async function deleteAsset(repo, asset) {
+  const res = await api(`/repos/${repo}/releases/assets/${asset.id}`, { method: 'DELETE' });
+  if (res.status !== 204) {
+    ko(`suppression de l'ancien asset ${asset.name} : HTTP ${res.status} — ${res.text.slice(0, 200)}`);
+    return false;
+  }
+  ok(`ancien asset supprimé : ${asset.name}`);
+  return true;
+}
+
 async function uploadAsset(repo, releaseId, name, file) {
   const url = `https://uploads.github.com/repos/${repo}/releases/${releaseId}/assets?name=${encodeURIComponent(name)}`;
   const buf = fs.readFileSync(file);
@@ -118,7 +135,9 @@ async function uploadAsset(repo, releaseId, name, file) {
   ok(`depot reel : ${repo} (alias ${REPO_ALIAS})`);
   if (repo !== REPO_ALIAS) say(`           ATTENTION : le depot a ete renomme — le nom historique redirige.`);
 
-  // 2. Tag.
+  // 2. Tag. `--tag` est aussi le contrat de réalignement d'une version
+  // reconstruite : sans déplacement explicite, la release pointerait toujours
+  // sur le commit de l'ancien binaire.
   const localTags = git(['tag', '--list', TAG]).trim();
   if (!localTags) {
     const target = tagCommit || 'HEAD';
@@ -126,7 +145,15 @@ async function uploadAsset(repo, releaseId, name, file) {
     git(['push', 'origin', `refs/tags/${TAG}`]);
     ok(`tag ${TAG} cree et pousse (${target})`);
   } else {
-    ok(`tag ${TAG} deja present (sha ${git(['rev-list', '-n', '1', TAG]).trim().slice(0, 7)})`);
+    const current = git(['rev-list', '-n', '1', TAG]).trim();
+    const target = tagCommit ? git(['rev-parse', `${tagCommit}^{commit}`]).trim() : current;
+    if (current !== target) {
+      git(['tag', '-f', '-a', TAG, target, '-m', `Light Maestro ${TAG}`]);
+      git(['push', 'origin', '--force', `refs/tags/${TAG}`]);
+      ok(`tag ${TAG} realigne et pousse (${current.slice(0, 7)} -> ${target.slice(0, 7)})`);
+    } else {
+      ok(`tag ${TAG} deja present (sha ${current.slice(0, 7)})`);
+    }
   }
 
   // 3. Release.
@@ -155,12 +182,17 @@ async function uploadAsset(repo, releaseId, name, file) {
     ok(`release ${TAG} deja presente (id ${release.id})`);
   }
 
-  // 4. Assets.
-  const existing = new Set((release.assets || []).map((a) => a.name));
+  // 4. Assets. En mode --replace, supprimer l'ancien asset est obligatoire :
+  // GitHub refuse un upload de même nom (422). Si la suppression échoue, on ne
+  // tente pas l'upload pour éviter de laisser croire que le nouveau fichier est
+  // en ligne alors que l'ancien est toujours servi.
+  const existing = new Map((release.assets || []).map((asset) => [asset.name, asset]));
   for (const name of ASSETS) {
     const file = path.join(RELEASE_DIR, name);
     if (!fs.existsSync(file)) { ko(`fichier absent : release/${name}`); continue; }
-    if (existing.has(name)) { ok(`asset deja present : ${name}`); continue; }
+    const previous = existing.get(name);
+    if (previous && !replaceAssets) { ok(`asset deja present : ${name}`); continue; }
+    if (previous && !(await deleteAsset(repo, previous))) continue;
     await uploadAsset(repo, release.id, name, file);
   }
 
