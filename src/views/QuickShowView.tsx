@@ -30,6 +30,7 @@ import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/cust
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
+import { sceneEntryDurationSeconds } from '../utils/show-items';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { cuesToAutoloopTimelineList, quickShowToAutoloopTimelineList, resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
@@ -4135,7 +4136,9 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
   const handleInsertSceneToTrack = useCallback((trackId: string, time: number, sceneId: string, sceneName?: string, modifyEntryId?: string) => {
     pushHistory();
     const scene = useShowStore.getState().scenes.find((s: any) => s.id === sceneId);
-    const defDur = 10;
+    // La durée de la ressource est en ms ; la timeline travaille en secondes.
+    // Une scène de 5 s doit naître comme un bloc de 5 s, pas de 10 s.
+    const defDur = sceneEntryDurationSeconds(scene?.duration);
     setSceneTracks(prev => prev.map(t => {
       if (t.id !== trackId) return t;
       if (modifyEntryId) {

@@ -1,6 +1,6 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { clampRect } from '../components/clampedpopup';
-import { showItemDuration } from '../utils/show-items';
+import { resizeShowItem, showItemDuration } from '../utils/show-items';
 import {
   Play, Pause, Square, Repeat, Plus, Trash2, Music, Film,
   Zap, Volume2, VolumeX, GripHorizontal, ChevronDown, X,
@@ -478,6 +478,16 @@ export const ShowManager: React.FC = () => {
   };
 
   // ── Drag/Resize handlers ──
+  // Largeur réellement utilisée par les pourcentages de position des blocs.
+  // Mesurer le contenu évite les écarts de conversion quand la timeline zoome
+  // ou défile : scrollWidth inclut le conteneur, pas nécessairement le repère
+  // exact du contenu relatif.
+  const timelineContentWidth = (): number => {
+    const el = timelineRef.current;
+    const content = el?.firstElementChild as HTMLElement | null;
+    return content?.getBoundingClientRect().width || el?.scrollWidth || el?.clientWidth || 1;
+  };
+
   const handleItemDragStart = (e: React.MouseEvent, itemId: string, trackId: string) => {
     if (e.button !== 0) return;
     e.stopPropagation();
@@ -488,8 +498,7 @@ export const ShowManager: React.FC = () => {
     setDraggingItem(latestDrag);
     const onMove = (ev: MouseEvent) => {
       const dx = ev.clientX - startX;
-      // scrollWidth = largeur réelle des pistes (× zoom), pas le viewport.
-      const containerW = timelineRef.current?.scrollWidth ?? timelineRef.current?.clientWidth ?? 1;
+      const containerW = timelineContentWidth();
       const dt = (dx / containerW) * effectiveDuration;
       latestDrag = { ...latestDrag, origStartTime: Math.max(0, item.startTime + dt) };
       setDraggingItem(latestDrag);
@@ -519,6 +528,7 @@ export const ShowManager: React.FC = () => {
   };
 
   const handleItemResizeStart = (e: React.MouseEvent, itemId: string, trackId: string, edge: 'left' | 'right') => {
+    if (e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     const item = selectedShow?.tracks.find((t) => t.id === trackId)?.items.find((it) => it.id === itemId);
@@ -528,16 +538,14 @@ export const ShowManager: React.FC = () => {
     setResizingItem(latestResize);
     const onMove = (ev: MouseEvent) => {
       const dx = ev.clientX - startX;
-      // scrollWidth = largeur réelle des pistes (× zoom), pas le viewport.
-      const containerW = timelineRef.current?.scrollWidth ?? timelineRef.current?.clientWidth ?? 1;
+      const containerW = timelineContentWidth();
       const dt = (dx / containerW) * effectiveDuration;
-      if (edge === 'left') {
-        const newStart = Math.max(0, item.startTime + dt);
-        const newDur = item.duration + (item.startTime - newStart);
-        latestResize = { ...latestResize, origStartTime: newStart, origDuration: Math.max(200, newDur) };
-      } else {
-        latestResize = { ...latestResize, origDuration: Math.max(200, item.duration + dt) };
-      }
+      const resized = resizeShowItem(item.startTime, item.duration, edge, dt);
+      latestResize = {
+        ...latestResize,
+        origStartTime: resized.startTime,
+        origDuration: resized.duration,
+      };
       setResizingItem(latestResize);
     };
     const onUp = () => {
@@ -1317,14 +1325,16 @@ export const ShowManager: React.FC = () => {
 
                         {/* Resize handles */}
                         <div
-                          className="absolute top-0 left-0 w-2 h-full cursor-w-resize opacity-0 group-hover:opacity-100 z-10"
+                          className="absolute top-0 left-0 w-3 h-full cursor-w-resize opacity-70 group-hover:opacity-100 z-10"
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'left')}
-                          style={{ backgroundColor: 'rgba(255,255,255,0.05)' }}
+                          title="Redimensionner le début du bloc"
+                          style={{ backgroundColor: 'rgba(255,255,255,0.25)' }}
                         />
                         <div
-                          className="absolute top-0 right-0 w-2 h-full cursor-e-resize opacity-0 group-hover:opacity-100 z-10"
+                          className="absolute top-0 right-0 w-3 h-full cursor-e-resize opacity-70 group-hover:opacity-100 z-10"
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'right')}
-                          style={{ backgroundColor: 'rgba(255,255,255,0.05)' }}
+                          title="Redimensionner la fin du bloc"
+                          style={{ backgroundColor: 'rgba(255,255,255,0.25)' }}
                         />
                       </div>
                     );
@@ -1399,7 +1409,7 @@ export const ShowManager: React.FC = () => {
         const track = trackItems.find((t) => t.id === addItemTrackId);
         if (!track) return null;
         const resources = (() => {
-          if (track.type === 'scene') return scenes.map((s) => ({ id: s.id, name: s.name, duration: s.duration }));
+          if (track.type === 'scene') return scenes.map((s) => ({ id: s.id, name: s.name, duration: showItemDuration('scene', s.duration) }));
           if (track.type === 'chaser') return chasers.map((c) => {
             const totalCycle = c.steps.reduce((sum, s) => sum + s.fadeIn + s.hold + s.fadeOut, 0);
             return { id: c.id, name: c.name, duration: totalCycle || 10000 };
