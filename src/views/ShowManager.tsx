@@ -1330,6 +1330,10 @@ export const ShowManager: React.FC = () => {
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'left')}
                           title="Redimensionner le début du bloc"
                           style={{
+                            // Le thème global `[title]{position:relative}` arrive
+                            // après `.absolute` : sans cette priorité inline, la
+                            // poignée passe en relatif avec une hauteur nulle.
+                            position: 'absolute',
                             left: 2,
                             top: 2,
                             bottom: 2,
@@ -1345,6 +1349,7 @@ export const ShowManager: React.FC = () => {
                           onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'right')}
                           title="Redimensionner la fin du bloc"
                           style={{
+                            position: 'absolute',
                             right: 2,
                             top: 2,
                             bottom: 2,
