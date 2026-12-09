@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   autoscriptCacheKey,
   clearAutoscriptCache,
@@ -59,6 +59,43 @@ describe('autoscript Worker — cache et déduplication', () => {
       ...input,
       patchedFixtures: [{ ...input.patchedFixtures[0], startAddress: 100 }],
     })).not.toBe(autoscriptCacheKey(input));
+  });
+
+  it.each([
+    { protocol: 'file:', constructions: 0 },
+    { protocol: 'https:', constructions: 1 },
+  ])('CSP : le repli synchrone évite le crash en $protocol', async ({ protocol, constructions }) => {
+    vi.resetModules();
+    const hadWindow = 'window' in globalThis;
+    const hadWorker = 'Worker' in globalThis;
+    const oldWindow = (globalThis as any).window;
+    const oldWorker = (globalThis as any).Worker;
+    let constructorCalls = 0;
+    class BlockedWorker {
+      constructor() {
+        constructorCalls++;
+        throw new Error('denied by the document Content Security Policy');
+      }
+    }
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true, writable: true, value: { location: { protocol } },
+    });
+    Object.defineProperty(globalThis, 'Worker', {
+      configurable: true, writable: true, value: BlockedWorker,
+    });
+    try {
+      const client = await import('../engine/autoscript-worker-client');
+      const result = await client.generateAutoscriptWithCache(input, () => [
+        { id: 'sync-fallback', bars: 8, category: 'Spot', keys: [], positionCue: null } as any,
+      ]);
+      expect(result[0].id).toBe('sync-fallback');
+      expect(constructorCalls).toBe(constructions);
+    } finally {
+      if (hadWindow) Object.defineProperty(globalThis, 'window', { configurable: true, writable: true, value: oldWindow });
+      else delete (globalThis as any).window;
+      if (hadWorker) Object.defineProperty(globalThis, 'Worker', { configurable: true, writable: true, value: oldWorker });
+      else delete (globalThis as any).Worker;
+    }
   });
 });
 

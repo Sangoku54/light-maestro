@@ -35,12 +35,30 @@ const CACHE_LIMIT = 48;
 const cache = new Map<string, AutoloopTimeline[]>();
 const pending = new Map<string, Promise<AutoloopTimeline[]>>();
 let worker: Worker | null = null;
+let workerDisabled = false;
 let requestId = 0;
 
 function getWorker(): Worker | null {
-  if (typeof Worker === 'undefined') return null;
+  if (workerDisabled || typeof Worker === 'undefined') return null;
+  // Le build Electron charge index.html en file://. Le Worker inline de Vite
+  // tente alors un worker blob: puis data:, tous deux refusés par la CSP du
+  // document. Ne jamais le construire dans ce contexte : le repli synchrone
+  // est volontaire et évite l'App Crash à l'ouverture d'un widget/preset.
+  if (typeof window !== 'undefined' && window.location?.protocol === 'file:') {
+    workerDisabled = true;
+    return null;
+  }
   if (!worker) {
-    worker = new AutoscriptWorker();
+    try {
+      worker = new AutoscriptWorker();
+    } catch (error) {
+      // CSP restrictive ou environnement sans Worker : une exception de
+      // constructeur est synchrone et ne serait PAS rattrapée par un .catch()
+      // placé après `runInWorker(input)`.
+      workerDisabled = true;
+      console.warn('[autoscript] Worker indisponible — génération synchrone', error);
+      return null;
+    }
   }
   return worker;
 }
@@ -89,7 +107,11 @@ export function generateAutoscriptWithCache(
   }
   const current = pending.get(key);
   if (current) return current;
-  const job = runInWorker(input)
+  // Promise.resolve().then(...) capture AUSSI une exception synchrone du
+  // constructeur Worker (CSP) et bascule sur le calcul local au lieu de
+  // laisser l'erreur remonter jusqu'à l'ErrorBoundary de l'application.
+  const job = Promise.resolve()
+    .then(() => runInWorker(input))
     .catch(() => fallback())
     .then((timelines) => remember(key, timelines))
     .finally(() => { pending.delete(key); });

@@ -386,21 +386,36 @@ export const ShowManager: React.FC = () => {
   // Recale la durée d'un item audio sur le son réellement décodé (en fond) :
   // si l'analyse du preset manquait, la tuile naît à 30s par défaut — on la
   // redimensionne dès que le décodage donne la vraie longueur (> 1s d'écart).
-  const correctAudioItemDuration = (trackId: string, itemId: string | null, startTime: number, assumedMs: number, b64?: string) => {
-    if (!itemId || !b64) return;
-    getAudioBuffer(b64).then((buffer) => {
-      const realMs = Math.round(buffer.duration * 1000);
-      if (!Number.isFinite(realMs) || realMs <= 0 || Math.abs(realMs - assumedMs) <= 1000) return;
-      const st = useShowStore.getState();
-      const show = st.shows.find((s) => s.tracks.some((t) => t.id === trackId));
-      if (!show) return;
-      st.updateShow(show.id, {
-        tracks: show.tracks.map((t) => t.id === trackId
-          ? { ...t, items: t.items.map((it) => it.id === itemId ? { ...it, duration: realMs } : it) }
-          : t),
-        ...(startTime + realMs > show.duration ? { duration: startTime + realMs } : {}),
-      });
-    }).catch(() => {});
+  const correctAudioItemDuration = (
+    trackId: string,
+    itemId: string | null,
+    startTime: number,
+    assumedMs: number,
+    audio?: Pick<ShowTrackItem, 'audioFileBase64' | 'audioRef'>,
+  ) => {
+    if (!itemId) return;
+    void (async () => {
+      // Un preset n'embarque pas nécessairement son audio en base64 : il peut
+      // ne porter qu'un audioRef. Exiger b64 ici laissait le bloc à sa durée de
+      // repli (30 s) même après décodage du vrai fichier.
+      const audioUrl = audio?.audioFileBase64
+        || (audio?.audioRef ? await resolveAudioUrl(audio) : null);
+      if (!audioUrl) return;
+      try {
+        const buffer = await getAudioBuffer(audioUrl);
+        const realMs = Math.round(buffer.duration * 1000);
+        if (!Number.isFinite(realMs) || realMs <= 0 || Math.abs(realMs - assumedMs) <= 1000) return;
+        const st = useShowStore.getState();
+        const show = st.shows.find((s) => s.tracks.some((t) => t.id === trackId));
+        if (!show) return;
+        st.updateShow(show.id, {
+          tracks: show.tracks.map((t) => t.id === trackId
+            ? { ...t, items: t.items.map((it) => it.id === itemId ? { ...it, duration: realMs } : it) }
+            : t),
+          ...(startTime + realMs > show.duration ? { duration: startTime + realMs } : {}),
+        });
+      } catch {}
+    })();
   };
 
   const handleAddItemToTrack = (trackId: string, resourceId: string, name: string, duration?: number, audioFileBase64?: string, fadeIn?: number, fadeOut?: number): string | null => {
@@ -1471,7 +1486,7 @@ export const ShowManager: React.FC = () => {
                     onClick={() => {
                       const t0 = playheadTime;
                       const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64);
-                      if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, (res as any).audioFileBase64);
+                      if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
                     }}
                     className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
                   >
@@ -1603,7 +1618,7 @@ export const ShowManager: React.FC = () => {
                   const durMs = Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 30000;
                   const t0 = playheadTime;
                   const id = handleAddItemToTrack(selectedTrackId, p.id, p.audioFileName || p.name, durMs, p.audioFileBase64);
-                  correctAudioItemDuration(selectedTrackId, id, t0, durMs, p.audioFileBase64);
+                  correctAudioItemDuration(selectedTrackId, id, t0, durMs, p);
                 }}
                 className="px-3 py-1.5 rounded-lg text-xs bg-blue-600/10 border border-blue-500/20 text-blue-300 hover:bg-blue-600/20 transition-colors"
               >
