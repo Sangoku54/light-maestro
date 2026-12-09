@@ -17,7 +17,8 @@
  * embarqué dans le fichier. Le `.lmshow` redevient autonome.
  */
 
-import { resolveAudioUrl } from './project-audio';
+import { lastAudioLoad } from './last-audio';
+import { resolveAudioUrl, resolveAudioUrlWithFallback } from './project-audio';
 
 export interface ShowFilePayloadInput {
   /** Le show à sauvegarder (store). */
@@ -34,6 +35,10 @@ export interface ShowFilePayloadInput {
   fixturePositions?: any;
   /** Définitions de fixtures custom embarquées. */
   customFixtures?: any;
+  /** Presets utilisés comme secours pour retrouver les blobs audio. */
+  songPresets?: any[];
+  /** Refuse l'export si une piste audio reste introuvable (ShowManager). */
+  strictAudio?: boolean;
 }
 
 /**
@@ -42,27 +47,43 @@ export interface ShowFilePayloadInput {
 export async function buildShowFilePayload(input: ShowFilePayloadInput): Promise<any> {
   const show = input.show || {};
   const tracks: any[] = [];
+  const hasAudioItems = (Array.isArray(show.tracks) ? show.tracks : [])
+    .some((track: any) => track?.type === 'audio' && (track.items?.length ?? 0) > 0);
+  const lastAudio = hasAudioItems ? await lastAudioLoad() : {};
+  const missingAudio: string[] = [];
 
   for (const track of Array.isArray(show.tracks) ? show.tracks : []) {
     const items: any[] = [];
     for (const item of Array.isArray(track?.items) ? track.items : []) {
-      // Résolution : base64 direct OU blob `audioRef` (userData).
       let audio: string | null = null;
-      try {
-        audio = await resolveAudioUrl(item);
-      } catch {
-        audio = null;
+      if (track.type === 'audio') {
+        try {
+          audio = await resolveAudioUrlWithFallback(item, {
+            siblings: input.songPresets,
+            lastAudio,
+            name: item.name,
+          });
+        } catch {
+          audio = null;
+        }
       }
       if (audio) {
         const { audioFileBase64: _b, audioRef: _r, ...rest } = item;
         items.push({ ...rest, audioFileBase64: audio });
       } else {
+        if (track.type === 'audio') missingAudio.push(item.name || item.resourceId || item.id);
         // Audio introuvable : on conserve la référence (le fichier reste
         // jouable sur la machine qui a le blob).
         items.push(item);
       }
     }
     tracks.push({ ...track, items });
+  }
+  if (input.strictAudio && missingAudio.length > 0) {
+    throw new Error(
+      `Export annulé : audio introuvable pour ${missingAudio.map((name) => `« ${name} »`).join(', ')}. `
+      + 'Réimportez le fichier audio avant de sauvegarder le show.',
+    );
   }
 
   // Audio au niveau du show (champ historique) : résolu lui aussi.

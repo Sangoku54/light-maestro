@@ -16,6 +16,8 @@
  * n'est pas bloquant : le playback DMX passe sur horloge virtuelle.
  */
 
+import { lastAudioLoad, type LastAudioEntry } from './last-audio';
+
 const BLOB_PREFIX = 'audio-';
 /** En dessous de 1 Ko : garder en clair (éviter un fichier par blip). */
 const EXTRACT_MIN_BYTES = 1024;
@@ -297,6 +299,39 @@ export async function resolveAudioUrl(
   } catch {
     return null;
   }
+}
+
+export interface AudioFallbackOptions {
+  /** Autres presets du projet : une version jumelle peut encore porter le blob. */
+  siblings?: any[];
+  /** Registre déjà chargé par l'appelant (évite de relire N fois les gros blobs). */
+  lastAudio?: Record<string, LastAudioEntry>;
+  /** Nom de secours dans last-audio ; par défaut fields.name. */
+  name?: string;
+}
+
+/**
+ * Résolution audio complète et partagée : direct/ref → preset jumeau → last-audio.
+ * Aucune donnée n'est inventée : null signale une source réellement absente.
+ */
+export async function resolveAudioUrlWithFallback(
+  fields: any,
+  options: AudioFallbackOptions = {},
+): Promise<string | null> {
+  const direct = await resolveAudioUrl(fields);
+  if (direct) return direct;
+  const name = options.name ?? fields?.name;
+  for (const sibling of options.siblings ?? []) {
+    if (!sibling || sibling.id === fields?.id || sibling.name !== name) continue;
+    const url = await resolveAudioUrl(sibling);
+    if (url) return url;
+  }
+  if (name) {
+    const registry = options.lastAudio ?? await lastAudioLoad();
+    const last = registry[name]?.base64;
+    if (typeof last === 'string' && last.length > 0) return last;
+  }
+  return null;
 }
 
 /**

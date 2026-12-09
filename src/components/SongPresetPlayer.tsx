@@ -20,8 +20,7 @@ import { useDmxPlayback } from '../hooks/dmx-playback';
 import { genCues } from '../views/QuickShowView';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { decodeAudioUrl } from '../utils/audio-cache';
-import { resolveAudioUrl } from '../utils/project-audio';
-import { lastAudioLoad } from '../utils/last-audio';
+import { resolveAudioUrlWithFallback } from '../utils/project-audio';
 import { resolveAutoscriptTargetBars } from '../engine/autoscript-bridge';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { resolveSongPresetRuntime, shouldUseSerializedTimelines } from '../engine/song-preset-playback';
@@ -278,20 +277,10 @@ export const SongPresetPlayer: React.FC<{
 
     void (async () => {
       try {
-        let audioUrl = await resolveAudioUrl(preset as any);
-        if (!audioUrl) {
-          const siblings = useShowStore.getState().songPresets.filter(
-            (p: any) => p.name === (preset as any)?.name && p.id !== (preset as any)?.id,
-          );
-          for (const sibling of siblings) {
-            audioUrl = await resolveAudioUrl(sibling as any);
-            if (audioUrl) break;
-          }
-        }
-        if (!audioUrl) {
-          const last = (await lastAudioLoad())[(preset as any)?.name];
-          if (last?.base64) audioUrl = last.base64;
-        }
+        const audioUrl = await resolveAudioUrlWithFallback(preset as any, {
+          siblings: useShowStore.getState().songPresets,
+          name: (preset as any)?.name,
+        });
         if (cancelled) return;
 
         if (audioUrl) {

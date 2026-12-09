@@ -18,7 +18,8 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
-import { resolveAudioUrl } from '../utils/project-audio';
+import { resolveAudioUrlWithFallback } from '../utils/project-audio';
+import { lastAudioLoad } from '../utils/last-audio';
 import { audioCacheKey } from '../utils/audio-cache-key';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
 
@@ -80,6 +81,16 @@ export const ShowManager: React.FC = () => {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [addItemTrackId, setAddItemTrackId] = useState<string | null>(null);
   const [addItemBtnRect, setAddItemBtnRect] = useState<DOMRect | null>(null);
+  const [audioIssues, setAudioIssues] = useState<Record<string, string>>({});
+  const [saveError, setSaveError] = useState<string | null>(null);
+  const setAudioIssue = useCallback((itemId: string, message?: string) => {
+    setAudioIssues((previous) => {
+      const next = { ...previous };
+      if (message) next[itemId] = message;
+      else delete next[itemId];
+      return next;
+    });
+  }, []);
 
   // Playback state
   const [playState, setPlayState] = useState<'stopped' | 'playing' | 'paused'>('stopped');
@@ -106,6 +117,15 @@ export const ShowManager: React.FC = () => {
 
   const selectedShow = shows.find((s) => s.id === selectedShowId) || null;
   const trackItems = selectedShow?.tracks ?? [];
+  const resolveItemAudio = useCallback(async (item: any, lastAudio?: Record<string, any>) => {
+    const preset = songPresets.find((candidate) => candidate.id === item.resourceId);
+    const source = preset ? { ...item, ...preset } : item;
+    return resolveAudioUrlWithFallback(source, {
+      siblings: songPresets,
+      lastAudio,
+      name: source.name ?? item.name,
+    });
+  }, [songPresets]);
 
   const totalDuration = selectedShow?.duration ?? 60000;
 
@@ -232,12 +252,18 @@ export const ShowManager: React.FC = () => {
     const itemAudioUrls = new Map<string, string>();
     {
       void (async () => {
+        const lastAudio = await lastAudioLoad();
         for (const track of trackItems) {
           if (track.type !== 'audio') continue;
           for (const item of track.items) {
-            const url = (item as any).audioFileBase64
-              || ((item as any).audioRef ? await resolveAudioUrl(item as any) : null);
-            if (url) itemAudioUrls.set(item.id, url);
+            const url = await resolveItemAudio(item, lastAudio);
+            if (url) {
+              itemAudioUrls.set(item.id, url);
+              setAudioIssue(item.id);
+            } else {
+              setAudioIssue(item.id, 'Audio indisponible');
+              console.warn(`[ShowManager] audio indisponible : ${item.name}`);
+            }
           }
         }
       })();
@@ -288,7 +314,10 @@ export const ShowManager: React.FC = () => {
           source.onended = () => {
             audioSourcesRef.current = audioSourcesRef.current.filter(s => s !== source);
           };
-        }).catch(() => {});
+        }).catch((error) => {
+          setAudioIssue(item.id, 'Audio illisible');
+          console.warn(`[ShowManager] décodage audio impossible : ${item.name}`, error);
+        });
       }
 
       // Sync edge-triggered des matrices : activation en plage, restauration hors plage.
@@ -319,7 +348,7 @@ export const ShowManager: React.FC = () => {
     setPlayState('playing');
     setPlayheadTime(startTime);
     playTimerRef.current = requestAnimationFrame(tick);
-  }, [selectedShow, scenes, chasers, playState, playheadTime, loop, stopPlayback, getAudioCtx, getAudioBuffer]);
+  }, [selectedShow, scenes, chasers, playState, playheadTime, loop, stopPlayback, getAudioCtx, getAudioBuffer, resolveItemAudio, setAudioIssue]);
 
   const pausePlayback = useCallback(() => {
     if (playTimerRef.current) { cancelAnimationFrame(playTimerRef.current); playTimerRef.current = null; }
@@ -391,20 +420,30 @@ export const ShowManager: React.FC = () => {
     itemId: string | null,
     startTime: number,
     assumedMs: number,
-    audio?: Pick<ShowTrackItem, 'audioFileBase64' | 'audioRef'>,
+    audio?: Pick<ShowTrackItem, 'audioFileBase64' | 'audioRef'> & { name?: string },
   ) => {
     if (!itemId) return;
     void (async () => {
       // Un preset n'embarque pas nécessairement son audio en base64 : il peut
       // ne porter qu'un audioRef. Exiger b64 ici laissait le bloc à sa durée de
       // repli (30 s) même après décodage du vrai fichier.
-      const audioUrl = audio?.audioFileBase64
-        || (audio?.audioRef ? await resolveAudioUrl(audio) : null);
-      if (!audioUrl) return;
+      const lastAudio = await lastAudioLoad();
+      const audioUrl = await resolveAudioUrlWithFallback(audio, {
+        siblings: songPresets,
+        lastAudio,
+        name: audio?.name,
+      });
+      if (!audioUrl) {
+        setAudioIssue(itemId, 'Audio indisponible');
+        console.warn(`[ShowManager] audio indisponible pour le calcul de durée : ${audio?.name ?? itemId}`);
+        return;
+      }
       try {
         const buffer = await getAudioBuffer(audioUrl);
         const realMs = Math.round(buffer.duration * 1000);
-        if (!Number.isFinite(realMs) || realMs <= 0 || Math.abs(realMs - assumedMs) <= 1000) return;
+        if (!Number.isFinite(realMs) || realMs <= 0) return;
+        setAudioIssue(itemId);
+        if (Math.abs(realMs - assumedMs) <= 1000) return;
         const st = useShowStore.getState();
         const show = st.shows.find((s) => s.tracks.some((t) => t.id === trackId));
         if (!show) return;
@@ -414,7 +453,10 @@ export const ShowManager: React.FC = () => {
             : t),
           ...(startTime + realMs > show.duration ? { duration: startTime + realMs } : {}),
         });
-      } catch {}
+      } catch (error) {
+        setAudioIssue(itemId, 'Audio illisible');
+        console.warn(`[ShowManager] décodage audio impossible pour le calcul de durée : ${audio?.name ?? itemId}`, error);
+      }
     })();
   };
 
@@ -699,14 +741,18 @@ export const ShowManager: React.FC = () => {
     // Avec 13 items audio, 13 `storage.get` de 55 Mo partaient d'un coup
     // (~700 Mo de pic) alors que le plafond annoncé était de 8.
     const loadAll = async () => {
+      const lastAudio = await lastAudioLoad();
       for (const track of audioTracks) {
         for (const item of track.items) {
           if (cancelled) return;
           if (budget <= 0) return;
-          // L'audio peut être en base64 direct OU référencé (audioRef → userData).
-          const audioUrl = (item as any).audioFileBase64
-            || ((item as any).audioRef ? await resolveAudioUrl(item as any) : null);
-          if (!audioUrl) continue;
+          const audioUrl = await resolveItemAudio(item, lastAudio);
+          if (!audioUrl) {
+            setAudioIssue(item.id, 'Audio indisponible');
+            console.warn(`[ShowManager] waveform sans source audio : ${item.name}`);
+            continue;
+          }
+          setAudioIssue(item.id);
           if (trackWaveformsRef.current.has(item.id)) continue; // already loaded
           budget--;
           try {
@@ -725,7 +771,10 @@ export const ShowManager: React.FC = () => {
             }
             trackWaveformsRef.current.set(item.id, peaks);
             if (!cancelled) setWaveformVersion((v) => v + 1);
-          } catch {}
+          } catch (error) {
+            setAudioIssue(item.id, 'Audio illisible');
+            console.warn(`[ShowManager] waveform illisible : ${item.name}`, error);
+          }
         }
       }
     };
@@ -733,7 +782,7 @@ export const ShowManager: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [trackItems, getAudioBuffer]);
+  }, [trackItems, getAudioBuffer, resolveItemAudio, setAudioIssue]);
 
   // ── Draw waveforms on audio track canvases ──
   useEffect(() => {
@@ -985,10 +1034,16 @@ export const ShowManager: React.FC = () => {
         <div className="w-px h-5 bg-gray-800" />
 
         {/* Save / Load */}
+        {saveError && (
+          <span className="max-w-[420px] truncate text-[10px] text-red-300" title={saveError}>
+            {saveError}
+          </span>
+        )}
         <div className="flex items-center gap-1">
           <button
             onClick={async () => {
               if (!selectedShow) return;
+              setSaveError(null);
               try {
                 // Build the FULL show payload: the ShowData (tracks) plus all
                 // store data the playback engine needs (scenes, chasers, effects,
@@ -1013,6 +1068,8 @@ export const ShowManager: React.FC = () => {
                   fixtureGroups: st.fixtureGroups,
                   fixturePositions: st.fixturePositions,
                   customFixtures,
+                  songPresets: st.songPresets,
+                  strictAudio: true,
                 });
                 // Save via system file dialog
                 const saved = await window.lightMaestro.dialog.saveFile(
@@ -1027,7 +1084,11 @@ export const ShowManager: React.FC = () => {
                   // Also save via the show storage for recent list
                   try { await window.lightMaestro.show.save(p, savedPath); } catch {} 
                 }
-              } catch (err) { console.error('Save failed', err); }
+              } catch (err) {
+                const message = err instanceof Error ? err.message : String(err);
+                setSaveError(message);
+                console.error('Save failed', err);
+              }
             }}
             className="flex items-center gap-1 px-2 py-1 rounded text-[10px] font-semibold bg-green-600/20 text-green-300 hover:bg-green-600/30 transition-colors"
             title={t('showManager.saveShow')}
@@ -1333,9 +1394,12 @@ export const ShowManager: React.FC = () => {
                         <div className="px-2 py-0.5 text-[9px] text-gray-300 truncate select-none" title={`${resourceName} — ${fmtTime(item.duration)}`}>
                           {resourceName} · {fmtTime(item.duration)}
                         </div>
-                        <div className="px-2 text-[8px] text-gray-500 select-none">
-                          {fmtTime(item.fadeIn)} / {fmtTime(item.fadeOut)}
-                          {widthPx > 1 && fxCount > 0 ? ` · ${fxCount} fx` : ''}
+                        <div
+                          className={`px-2 text-[8px] select-none ${audioIssues[item.id] ? 'text-amber-400' : 'text-gray-500'}`}
+                          title={audioIssues[item.id]}
+                        >
+                          {audioIssues[item.id] ?? `${fmtTime(item.fadeIn)} / ${fmtTime(item.fadeOut)}`}
+                          {!audioIssues[item.id] && widthPx > 1 && fxCount > 0 ? ` · ${fxCount} fx` : ''}
                         </div>
 
                         {/* Resize handles */}

@@ -117,4 +117,30 @@ describe('buildShowFilePayload — le .lmshow embarque son audio', () => {
     expect(payload.patchedFixtures).toHaveLength(1);
     expect(payload.universes).toHaveLength(1);
   });
+
+  it('retrouve un audio via last-audio et refuse un export incomplet en mode strict', async () => {
+    const show = {
+      id: 'show-audio-fallback',
+      name: 'Show audio',
+      duration: 30000,
+      tracks: [{
+        id: 'ta', name: 'Audio', type: 'audio', muted: false,
+        items: [{ id: 'ia', startTime: 0, duration: 30000, resourceId: 'preset-a', fadeIn: 0, fadeOut: 0, name: 'Song A' }],
+      }],
+    };
+    (globalThis as any).window = {
+      lightMaestro: {
+        lastAudio: {
+          load: async () => ({ 'Song A': { base64: 'LASTAUDIO', fileName: 'a.mp3', ts: 'now' } }),
+        },
+      },
+    };
+    const payload = await buildShowFilePayload({ show, strictAudio: true } as any);
+    expect(payload.tracks[0].items[0].audioFileBase64).toBe('LASTAUDIO');
+
+    (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({});
+    await expect(buildShowFilePayload({ show, strictAudio: true } as any))
+      .rejects.toThrow('Export annulé : audio introuvable');
+    delete (globalThis as any).window;
+  });
 });
