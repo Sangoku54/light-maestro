@@ -183,6 +183,9 @@ export interface FixturePos {
   y: number; // normalized 0-1 (stage depth)
   h: number; // height multiplier (0-1, maps to 0-5m range)
   heading: number; // rotation in degrees (0-360), 0=front (toward audience)
+  /** Heading explicitement réglé par l'utilisateur : permet de distinguer un
+   *  vrai 0° du simple marqueur historique « aucune calibration ». */
+  headingManual?: boolean;
   tilt?: number; // static tilt in degrees (-90 to +90)
   zeroPan?: number; // point zéro pan (degrés) : décalage VISUEL du faisceau dans la 3D (comme une tare) ; le fader le déplace en permanence
   zeroTilt?: number; // point zéro tilt (degrés) : décalage VISUEL du faisceau dans la 3D

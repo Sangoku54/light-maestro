@@ -551,6 +551,19 @@ function livePoseChannels(prog: Record<number, number>, f3dMap: Map<string, any>
     const pos = positions?.[pf.id];
     const cm = f3dMap?.get(pf.id)?.channelMap;
     if (!pos || !cm) continue;
+    // Ne JAMAIS créer une pose pour une fixture absente de la capture : écrire
+    // 128 déclencherait ensuite ensureFixtureLook et l'allumerait à 255, même
+    // si l'utilisateur n'a touché qu'une autre fixture. Un buffer entièrement
+    // à zéro est également laissé tel quel (0 réel ≠ absence de pose).
+    let hasCapturedChannel = false;
+    for (const key of Object.keys(channels)) {
+      const address = Number(key);
+      if (address >= pf.startAddress && address < pf.startAddress + pf.channelCount) {
+        hasCapturedChannel = true;
+        break;
+      }
+    }
+    if (!hasCapturedChannel) continue;
     const calibrated = ((pos.heading ?? 0) !== 0) || ((pos.tilt ?? 0) !== 0)
       || ((pos.zeroPan ?? 0) !== 0) || ((pos.zeroTilt ?? 0) !== 0);
     if (!calibrated) continue;
@@ -4013,7 +4026,7 @@ export const Stage3D: React.FC<{
         if ((cm.panOffsets?.length ?? 0) === 0 && cm.panOffset === null && (cm.tiltOffsets?.length ?? 0) === 0 && cm.tiltOffset === null) {
           const h = ((pan - 128) / 128) * 90;
           const t = ((tilt - 128) / 128) * 45;
-          setFixturePosition(fixtureId, { heading: h, tilt: t });
+          setFixturePosition(fixtureId, { heading: h, tilt: t, headingManual: true });
         }
         if (controlsRef.current) controlsRef.current.enabled = false;
         return;
@@ -4026,7 +4039,7 @@ export const Stage3D: React.FC<{
       if (!pos) return;
       const newHeading = ((pos.heading ?? 0) + dx * 0.5 + 360) % 360;
       const newTilt = Math.max(-90, Math.min(90, (pos.tilt ?? 0) - dy * 0.3));
-      setFixturePosition(fixtureId, { heading: newHeading, tilt: newTilt });
+      setFixturePosition(fixtureId, { heading: newHeading, tilt: newTilt, headingManual: true });
       dragRotateRef.current = { startX: ev.clientX, startY: ev.clientY, fixtureId };
     };
     const onUp = () => {

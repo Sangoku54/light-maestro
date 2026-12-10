@@ -18,7 +18,7 @@
  */
 
 import { lastAudioLoad } from './last-audio';
-import { resolveAudioUrl, resolveAudioUrlWithFallback } from './project-audio';
+import { audioSourceForShowItem, resolveAudioUrlWithFallback } from './project-audio';
 
 export interface ShowFilePayloadInput {
   /** Le show à sauvegarder (store). */
@@ -47,9 +47,17 @@ export interface ShowFilePayloadInput {
 export async function buildShowFilePayload(input: ShowFilePayloadInput): Promise<any> {
   const show = input.show || {};
   const tracks: any[] = [];
-  const hasAudioItems = (Array.isArray(show.tracks) ? show.tracks : [])
-    .some((track: any) => track?.type === 'audio' && (track.items?.length ?? 0) > 0);
-  const lastAudio = hasAudioItems ? await lastAudioLoad() : {};
+  const hasAudioItems = !!(show.audioFileBase64 || show.audioRef)
+    || (Array.isArray(show.tracks) ? show.tracks : [])
+      .some((track: any) => track?.type === 'audio' && (track.items?.length ?? 0) > 0);
+  const audioItems = (Array.isArray(show.tracks) ? show.tracks : [])
+    .filter((track: any) => track?.type === 'audio')
+    .flatMap((track: any) => track.items ?? []);
+  const allAudioEmbedded = audioItems.every((item: any) =>
+    typeof item.audioFileBase64 === 'string' && item.audioFileBase64.length > 0,
+  ) && !show.audioRef;
+  // Ne recharge le registre complet que si une source n'est pas déjà embarquée.
+  const lastAudio = hasAudioItems && !allAudioEmbedded ? await lastAudioLoad() : {};
   const missingAudio: string[] = [];
 
   for (const track of Array.isArray(show.tracks) ? show.tracks : []) {
@@ -58,10 +66,11 @@ export async function buildShowFilePayload(input: ShowFilePayloadInput): Promise
       let audio: string | null = null;
       if (track.type === 'audio') {
         try {
-          audio = await resolveAudioUrlWithFallback(item, {
+          const source = audioSourceForShowItem(item, input.songPresets);
+          audio = await resolveAudioUrlWithFallback(source, {
             siblings: input.songPresets,
             lastAudio,
-            name: item.name,
+            name: source.name ?? item.name,
           });
         } catch {
           audio = null;
@@ -79,19 +88,26 @@ export async function buildShowFilePayload(input: ShowFilePayloadInput): Promise
     }
     tracks.push({ ...track, items });
   }
+  // Audio au niveau du show (champ historique) : mêmes secours que les pistes,
+  // et strictAudio couvre aussi ce champ quand il est déclaré mais introuvable.
+  let showAudio: string | null = null;
+  try {
+    showAudio = await resolveAudioUrlWithFallback(show, {
+      siblings: input.songPresets,
+      lastAudio,
+      name: show.name,
+    });
+  } catch {
+    showAudio = null;
+  }
+  if (input.strictAudio && (show.audioFileBase64 || show.audioRef) && !showAudio) {
+    missingAudio.push(`${show.name || show.id} (audio du show)`);
+  }
   if (input.strictAudio && missingAudio.length > 0) {
     throw new Error(
       `Export annulé : audio introuvable pour ${missingAudio.map((name) => `« ${name} »`).join(', ')}. `
       + 'Réimportez le fichier audio avant de sauvegarder le show.',
     );
-  }
-
-  // Audio au niveau du show (champ historique) : résolu lui aussi.
-  let showAudio: string | null = null;
-  try {
-    showAudio = await resolveAudioUrl(show);
-  } catch {
-    showAudio = null;
   }
 
   const payload: any = {
@@ -116,6 +132,10 @@ export async function buildShowFilePayload(input: ShowFilePayloadInput): Promise
     customFixtures: input.customFixtures,
     format: 'lightmaestro/show',
   };
-  if (!showAudio) delete payload.audioFileBase64;
+  if (!showAudio) {
+    delete payload.audioFileBase64;
+    // Mode non strict : conserve la référence historique au lieu de la perdre.
+    if (show.audioRef) payload.audioRef = show.audioRef;
+  }
   return payload;
 }

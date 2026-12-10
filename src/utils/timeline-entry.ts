@@ -5,3 +5,27 @@
 export function appendTimedEntry<T extends { time: number }>(entries: readonly T[], entry: T): T[] {
   return [...entries, entry].sort((a, b) => a.time - b.time);
 }
+
+export interface EntryResizeHandles {
+  left: number;
+  right: number;
+  inset: number;
+}
+
+/** Position unique des deux poignées, dessinées À L'INTÉRIEUR du bloc. */
+export function entryResizeHandles(startX: number, endX: number): EntryResizeHandles {
+  const width = Math.max(4, endX - startX);
+  const inset = Math.min(5, width / 2);
+  return { left: startX + inset, right: endX - inset, inset };
+}
+
+export type EntryDragMode = 'resize-left' | 'resize-right' | 'move' | null;
+
+/** Hit-test aligné sur entryResizeHandles (bords ET diamants internes cliquables). */
+export function entryDragModeAt(x: number, startX: number, endX: number, edge = 5): EntryDragMode {
+  const handles = entryResizeHandles(startX, endX);
+  if (Math.abs(x - handles.left) <= edge) return 'resize-left';
+  if (Math.abs(x - handles.right) <= edge) return 'resize-right';
+  if (x > handles.left + edge && x < handles.right - edge) return 'move';
+  return null;
+}

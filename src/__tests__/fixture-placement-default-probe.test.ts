@@ -274,6 +274,10 @@ describe('SONDE — grille de placement par defaut : position, montage, directio
     const hStatic = headingRadForPos(p, 'rear', DIMS, false);
     expect(hMotor).toBeCloseTo((250 * Math.PI) / 180, 9);
     expect(hStatic).toBeCloseTo((250 * Math.PI) / 180, 9);
+    const manualZero = { ...p, heading: 0, headingManual: true } as PosePos;
+    expect(headingRadForPos(manualZero, 'rear', DIMS, true)).toBe(0);
+    const automaticZero = { ...p, heading: 0 } as PosePos;
+    expect(headingRadForPos(automaticZero, 'rear', DIMS, true)).not.toBe(0);
   });
 
   it('le mountMode top pointe vers le bas, mountTilt = 0', () => {

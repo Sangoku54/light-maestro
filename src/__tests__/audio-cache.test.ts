@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest';
-import { normalizeAudioUrl, pickAudioUrl } from '../utils/audio-cache';
+import { describe, it, expect, vi } from 'vitest';
+import { decodeAudioUrl, normalizeAudioUrl, pickAudioUrl } from '../utils/audio-cache';
 
 describe('normalizeAudioUrl (lecture audio des presets)', () => {
   it('laisse les data URLs complets intacts (format actuel des .lmproj)', () => {
@@ -46,5 +46,36 @@ describe('pickAudioUrl (audio robuste des presets — pas de perte de son)', () 
     expect(pickAudioUrl(undefined, undefined)).toBeNull();
     expect(pickAudioUrl('', '')).toBeNull();
     expect(pickAudioUrl('', null)).toBeNull();
+  });
+});
+
+describe('decodeAudioUrl — base64 brut et décodages en vol', () => {
+  it('préfixe le base64 brut et partage le décodage avec la data URL équivalente', async () => {
+    const oldFetch = globalThis.fetch;
+    const oldWindow = (globalThis as any).window;
+    const calls: string[] = [];
+    const raw = 'UklGRkFCQ0Q=';
+    globalThis.fetch = vi.fn(async (input: any) => {
+      calls.push(String(input));
+      return { arrayBuffer: async () => new ArrayBuffer(8) } as any;
+    });
+    (globalThis as any).window = {
+      AudioContext: class {
+        async decodeAudioData() {
+          return { length: 1, numberOfChannels: 1, sampleRate: 44100 };
+        }
+      },
+    };
+    try {
+      const [a, b] = await Promise.all([decodeAudioUrl(raw), decodeAudioUrl(raw)]);
+      expect(a).toBe(b);
+      expect(calls).toEqual([`data:audio/mpeg;base64,${raw}`]);
+      await decodeAudioUrl(`data:audio/mpeg;base64,${raw}`);
+      expect(calls).toHaveLength(1);
+    } finally {
+      globalThis.fetch = oldFetch;
+      if (oldWindow === undefined) delete (globalThis as any).window;
+      else (globalThis as any).window = oldWindow;
+    }
   });
 });

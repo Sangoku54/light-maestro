@@ -18,9 +18,10 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
-import { resolveAudioUrlWithFallback } from '../utils/project-audio';
+import { audioSourceForShowItem, resolveAudioUrlWithFallback } from '../utils/project-audio';
 import { lastAudioLoad } from '../utils/last-audio';
 import { audioCacheKey } from '../utils/audio-cache-key';
+import { decodeAudioUrl } from '../utils/audio-cache';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
 
 // ─── Helpers ─────────────────────────────────────────────────
@@ -101,6 +102,7 @@ export const ShowManager: React.FC = () => {
   const [loop, setLoop] = useState(false);
   const playTimerRef = useRef<number | null>(null);
   const playStartRef = useRef<number>(0);
+  const playbackGenerationRef = useRef(0);
   const audioCtxRef = useRef<AudioContext | null>(null);
   const audioBuffersRef = useRef<Map<string, AudioBuffer>>(new Map());
   const audioSourcesRef = useRef<AudioBufferSourceNode[]>([]);
@@ -118,8 +120,7 @@ export const ShowManager: React.FC = () => {
   const selectedShow = shows.find((s) => s.id === selectedShowId) || null;
   const trackItems = selectedShow?.tracks ?? [];
   const resolveItemAudio = useCallback(async (item: any, lastAudio?: Record<string, any>) => {
-    const preset = songPresets.find((candidate) => candidate.id === item.resourceId);
-    const source = preset ? { ...item, ...preset } : item;
+    const source = audioSourceForShowItem(item, songPresets);
     return resolveAudioUrlWithFallback(source, {
       siblings: songPresets,
       lastAudio,
@@ -176,6 +177,7 @@ export const ShowManager: React.FC = () => {
 
   // ── Playback logic ──
   const stopPlayback = useCallback(() => {
+    playbackGenerationRef.current++;
     if (playTimerRef.current) { cancelAnimationFrame(playTimerRef.current); playTimerRef.current = null; }
     for (const src of audioSourcesRef.current) { try { src.stop(); } catch {} }
     audioSourcesRef.current = [];
@@ -204,10 +206,10 @@ export const ShowManager: React.FC = () => {
     // entrée → le mauvais audio était joué).
     const hashKey = audioCacheKey(b64);
     if (cache.has(hashKey)) return cache.get(hashKey)!;
-    const ctx = getAudioCtx();
-    const resp = await fetch(b64);
-    const arrayBuffer = await resp.arrayBuffer();
-    const buffer = await ctx.decodeAudioData(arrayBuffer);
+    // Décodage mutualisé et normalisé : un audioRef peut contenir du base64 NU,
+    // que fetch() ne sait pas lire directement. decodeAudioUrl ajoute le data:
+    // et déduplique les décodages en vol (waveform + durée + playback).
+    const buffer = await decodeAudioUrl(b64);
     if (!buffer) throw new Error('Audio decode failed');
     cache.set(hashKey, buffer);
     // Plafond mémoire : un AudioBuffer float32 ≈ 80 Mo pour une chanson de
@@ -224,6 +226,7 @@ export const ShowManager: React.FC = () => {
   const startPlayback = useCallback(() => {
     if (!selectedShow || selectedShow.tracks.length === 0) return;
 
+    const generation = ++playbackGenerationRef.current;
     const isResuming = playState === 'paused';
     if (!isResuming) {
       // Full reset only when starting from stopped
@@ -252,10 +255,13 @@ export const ShowManager: React.FC = () => {
     const itemAudioUrls = new Map<string, string>();
     {
       void (async () => {
-        const lastAudio = await lastAudioLoad();
+        const needsLastAudio = trackItems.some((track) => track.type === 'audio'
+          && track.items.some((item) => !item.audioFileBase64));
+        const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
         for (const track of trackItems) {
           if (track.type !== 'audio') continue;
           for (const item of track.items) {
+            if (generation !== playbackGenerationRef.current) return;
             const url = await resolveItemAudio(item, lastAudio);
             if (url) {
               itemAudioUrls.set(item.id, url);
@@ -300,12 +306,17 @@ export const ShowManager: React.FC = () => {
         if (!itemAudioUrl) continue;
         startedAudios.add(item.id);
         const itemStart = item.startTime;
-        const audioOffsetSec = Math.max(0, currentMs - itemStart) / 1000;
         getAudioBuffer(itemAudioUrl).then((buffer) => {
+          // Le décodage est async : un stop, une pause ou un changement de show
+          // survenu pendant l'attente invalide ce démarrage tardif.
+          if (generation !== playbackGenerationRef.current) return;
           if (playheadTimeRef.current < itemStart || playheadTimeRef.current > itemStart + item.duration) return; // already past
           const ctx = audioCtxRef.current;
           if (!ctx || ctx.state === 'closed') return;
           if (ctx.state === 'suspended') ctx.resume();
+          // Recalcule l'offset au moment du vrai démarrage : le décodage a pris
+          // du temps et un seek a pu modifier playStartRef entre-temps.
+          const audioOffsetSec = Math.max(0, (performance.now() - playStartRef.current - itemStart) / 1000);
           const source = ctx.createBufferSource();
           source.buffer = buffer;
           source.connect(ctx.destination);
@@ -351,6 +362,7 @@ export const ShowManager: React.FC = () => {
   }, [selectedShow, scenes, chasers, playState, playheadTime, loop, stopPlayback, getAudioCtx, getAudioBuffer, resolveItemAudio, setAudioIssue]);
 
   const pausePlayback = useCallback(() => {
+    playbackGenerationRef.current++;
     if (playTimerRef.current) { cancelAnimationFrame(playTimerRef.current); playTimerRef.current = null; }
     for (const src of audioSourcesRef.current) { try { src.stop(); } catch {} }
     audioSourcesRef.current = [];
@@ -427,11 +439,14 @@ export const ShowManager: React.FC = () => {
       // Un preset n'embarque pas nécessairement son audio en base64 : il peut
       // ne porter qu'un audioRef. Exiger b64 ici laissait le bloc à sa durée de
       // repli (30 s) même après décodage du vrai fichier.
-      const lastAudio = await lastAudioLoad();
-      const audioUrl = await resolveAudioUrlWithFallback(audio, {
+      const source = audio
+        ? audioSourceForShowItem({ ...audio, resourceId: (audio as any).id }, songPresets)
+        : audio;
+      const lastAudio = source?.audioFileBase64 ? {} : await lastAudioLoad();
+      const audioUrl = await resolveAudioUrlWithFallback(source, {
         siblings: songPresets,
         lastAudio,
-        name: audio?.name,
+        name: source?.name,
       });
       if (!audioUrl) {
         setAudioIssue(itemId, 'Audio indisponible');
@@ -447,11 +462,18 @@ export const ShowManager: React.FC = () => {
         const st = useShowStore.getState();
         const show = st.shows.find((s) => s.tracks.some((t) => t.id === trackId));
         if (!show) return;
+        const currentItem = show.tracks
+          .flatMap((track) => track.items)
+          .find((item) => item.id === itemId);
+        // L'utilisateur a déplacé, redimensionné ou supprimé l'item pendant le
+        // décodage : son action prime, la correction automatique est abandonnée.
+        if (!currentItem || currentItem.startTime !== startTime || currentItem.duration !== assumedMs) return;
+        const itemEnd = currentItem.startTime + realMs;
         st.updateShow(show.id, {
           tracks: show.tracks.map((t) => t.id === trackId
             ? { ...t, items: t.items.map((it) => it.id === itemId ? { ...it, duration: realMs } : it) }
             : t),
-          ...(startTime + realMs > show.duration ? { duration: startTime + realMs } : {}),
+          ...(itemEnd > show.duration ? { duration: itemEnd } : {}),
         });
       } catch (error) {
         setAudioIssue(itemId, 'Audio illisible');
@@ -669,6 +691,9 @@ export const ShowManager: React.FC = () => {
   // coupe les sources audio en cours pour éviter les chevauchements. Marche
   // à l'arrêt, en pause comme en lecture (le tick repart de la nouvelle base).
   const seekTo = useCallback((time: number) => {
+    // Invalide aussi les décodages en vol : seule la nouvelle position peut
+    // produire une source audio (pas de doublon ancien seek + nouveau seek).
+    playbackGenerationRef.current++;
     const t = Math.max(0, Math.min(time, effectiveDuration));
     for (const src of audioSourcesRef.current) { try { src.stop(); } catch {} }
     audioSourcesRef.current = [];
@@ -741,7 +766,8 @@ export const ShowManager: React.FC = () => {
     // Avec 13 items audio, 13 `storage.get` de 55 Mo partaient d'un coup
     // (~700 Mo de pic) alors que le plafond annoncé était de 8.
     const loadAll = async () => {
-      const lastAudio = await lastAudioLoad();
+      const needsLastAudio = audioTracks.some((track) => track.items.some((item) => !item.audioFileBase64));
+      const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
       for (const track of audioTracks) {
         for (const item of track.items) {
           if (cancelled) return;
@@ -1521,7 +1547,7 @@ export const ShowManager: React.FC = () => {
           if (track.type === 'audio') return songPresets.map((p) => {
             const sec = (p as any).trackAnalysis?.duration;
             const durMs = Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 30000;
-            return { id: p.id, name: p.audioFileName || p.name, duration: durMs, audioFileBase64: p.audioFileBase64 };
+            return { id: p.id, name: p.audioFileName || p.name, duration: durMs, audioFileBase64: p.audioFileBase64, audioRef: p.audioRef };
           });
           if (track.type === 'efx') return effects.map((e) => ({ id: e.id, name: e.name, duration: 4000 }));
           if (track.type === 'matrix') return matrices.map((m) => ({ id: m.id, name: `${m.name} (${m.pattern} · ${m.cols}×${m.rows})`, duration: 10000 }));

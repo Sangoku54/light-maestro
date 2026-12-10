@@ -38,8 +38,10 @@ export interface PosePos {
   y: number;
   /** Hauteur au-dessus du plateau, en metres. */
   h: number;
-  /** Heading manuel en degres (0 = non defini). */
+  /** Heading manuel en degres (0 = non defini sauf si headingManual). */
   heading?: number;
+  /** Rotation explicitement choisie par l'utilisateur, y compris 0°. */
+  headingManual?: boolean;
   /** Tare statique du tilt en degres. */
   tilt?: number;
   /** Tare visuelle du pan en degres. */
@@ -90,9 +92,9 @@ export function hasPanTiltChannels(cm: {
 /**
  * Heading effectif d'une fixture (radians).
  *
- * Un heading manuel non nul est une CALIBRATION PHYSIQUE (rotation réelle de
- * la base sur le rig) et prime pour TOUTES les fixtures, motorisées ou non.
- * Le zéro conserve la convention historique « non défini » :
+ * Un heading manuel (non nul, ou nul avec headingManual) est une CALIBRATION
+ * PHYSIQUE de la base et prime pour TOUTES les fixtures. Le zéro historique
+ * sans headingManual conserve la convention « non défini » :
  *   - rear / ground / hanging : convergent vers le CENTRE de la scene,
  *   - top                    : heading indifferent (faisceau vers le bas).
  *
@@ -106,7 +108,7 @@ export function headingRadForPos(
   stageDims: StageDims,
   _hasPanTilt = true,
 ): number {
-  if (Number.isFinite(pos.heading) && pos.heading !== 0) {
+  if (pos.headingManual || (Number.isFinite(pos.heading) && pos.heading !== 0)) {
     return ((pos.heading ?? 0) * Math.PI) / 180;
   }
   // mountMode peut etre obsolete (fixtures creees avant ce fix) : on le

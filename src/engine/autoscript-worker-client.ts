@@ -75,20 +75,35 @@ function runInWorker(input: AutoscriptWorkInput): Promise<AutoloopTimeline[]> {
   if (!engine) return Promise.reject(new Error('Worker indisponible'));
   return new Promise((resolve, reject) => {
     const id = ++requestId;
-    const onMessage = (event: MessageEvent) => {
-      if (event.data?.id !== id) return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const cleanup = () => {
+      if (timer) clearTimeout(timer);
       engine.removeEventListener('message', onMessage);
       engine.removeEventListener('error', onError);
+    };
+    const disableWorker = () => {
+      workerDisabled = true;
+      if (worker === engine) worker = null;
+      try { engine.terminate(); } catch { /* best effort */ }
+    };
+    const onMessage = (event: MessageEvent) => {
+      if (event.data?.id !== id) return;
+      cleanup();
       if (event.data.error) reject(new Error(event.data.error));
       else resolve(event.data.timelines);
     };
     const onError = (event: ErrorEvent) => {
-      engine.removeEventListener('message', onMessage);
-      engine.removeEventListener('error', onError);
+      cleanup();
+      disableWorker();
       reject(event.error ?? new Error(event.message));
     };
     engine.addEventListener('message', onMessage);
     engine.addEventListener('error', onError);
+    timer = setTimeout(() => {
+      cleanup();
+      disableWorker();
+      reject(new Error('Worker autoscript timeout'));
+    }, 15000);
     engine.postMessage({ id, input: { ...input, fixtureDefs: [...input.fixtureDefs.entries()] } });
   });
 }

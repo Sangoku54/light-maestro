@@ -89,30 +89,32 @@ export function pickAudioUrl(fileAudio: string | undefined | null, storeAudio: s
  */
 export async function decodeAudioUrl(url: string | undefined | null): Promise<AudioBuffer | null> {
   if (!url) return null;
-  const cached = _bufferCache.get(url);
+  // Normalise AVANT le cache : un blob `audioRef` en base64 nu et sa data URL
+  // équivalente partagent ainsi le même buffer et le même décodage en vol.
+  const target = normalizeAudioUrl(url);
+  if (!target) return null;
+  const cached = _bufferCache.get(target);
   if (cached) return cached;
-  const inflight = _pending.get(url);
+  const inflight = _pending.get(target);
   if (inflight) return inflight;
 
   const p = (async () => {
     try {
-      const target = normalizeAudioUrl(url);
-      if (!target) return null;
       const resp = await fetch(target);
       const ab = await resp.arrayBuffer();
       const ctx = getSharedCtx();
       const buffer = await ctx.decodeAudioData(ab);
-      _bufferCache.set(url, buffer);
+      _bufferCache.set(target, buffer);
       evictAudioCache();
       return buffer;
     } catch {
       return null;
     } finally {
-      _pending.delete(url);
+      _pending.delete(target);
     }
   })();
 
-  _pending.set(url, p);
+  _pending.set(target, p);
   return p;
 }
 

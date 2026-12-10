@@ -19,6 +19,7 @@ import { useTranslation } from 'react-i18next';
 import { resolveTrackTargets, createFixtureTrack } from '../hooks/fixture-tracks';
 import { useAppStore } from '../stores/appStore';
 import { useShowStore } from '../stores/showStore';
+import { entryDragModeAt, entryResizeHandles } from '../utils/timeline-entry';
 
 // ─── Tier hue-shift helpers ────────────────────────────────
 
@@ -2411,17 +2412,9 @@ if (editBlock) { setEditBlock(null); return; }
                 const entry = scTrack.entries[ei];
                 const ex1 = (entry.time / duration) * drawW8;
                 const ex2 = (entry.endTime / duration) * drawW8;
-                const EDGE = 5;
-                if (Math.abs(x8 - ex1) < EDGE) {
-                  sceneDragRef.current = { trackId: scTrack.id, entryIndex: ei, mode: 'resize-left', startX: e.clientX, entryTime: entry.time, entryEndTime: entry.endTime };
-                  e.preventDefault(); e.stopPropagation(); return;
-                }
-                if (Math.abs(x8 - ex2) < EDGE) {
-                  sceneDragRef.current = { trackId: scTrack.id, entryIndex: ei, mode: 'resize-right', startX: e.clientX, entryTime: entry.time, entryEndTime: entry.endTime };
-                  e.preventDefault(); e.stopPropagation(); return;
-                }
-                if (x8 > ex1 + EDGE && x8 < ex2 - EDGE) {
-                  sceneDragRef.current = { trackId: scTrack.id, entryIndex: ei, mode: 'move', startX: e.clientX, entryTime: entry.time, entryEndTime: entry.endTime };
+                const mode = entryDragModeAt(x8, ex1, ex2);
+                if (mode) {
+                  sceneDragRef.current = { trackId: scTrack.id, entryIndex: ei, mode, startX: e.clientX, entryTime: entry.time, entryEndTime: entry.endTime };
                   e.preventDefault(); e.stopPropagation(); return;
                 }
               }
@@ -3993,9 +3986,9 @@ if (editBlock) { setEditBlock(null); return; }
           // centré exactement sur ex/endX apparaît à moitié dehors et peut être
           // masqué par le bord de la piste (surtout à time=0).
           const diamondSize = 3;
-          const handleInset = Math.min(5, entryW / 2);
-          const leftHandleX = ex + handleInset;
-          const rightHandleX = endX - handleInset;
+          const handles = entryResizeHandles(ex, endX);
+          const leftHandleX = handles.left;
+          const rightHandleX = handles.right;
           ctx.fillStyle = '#c4b5fd';
           for (const handleX of [leftHandleX, rightHandleX]) {
             ctx.beginPath();

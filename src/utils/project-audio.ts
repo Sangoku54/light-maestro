@@ -301,6 +301,31 @@ export async function resolveAudioUrl(
   }
 }
 
+/**
+ * Retrouve le preset d'un item de piste et fusionne les sources sans jamais
+ * écraser un audio valide déjà embarqué dans l'item (.lmshow autonome).
+ * Le nom retenu est celui du preset : c'est la clé de `last-audio`, pas le
+ * `audioFileName` affiché sur le bloc (`4-Until` ≠ `4-Until.wav`).
+ */
+export function audioSourceForShowItem(item: any, songPresets: any[] = []): any {
+  const preset = songPresets.find((candidate) => candidate?.id === item?.resourceId);
+  if (!preset) return item;
+  const itemDirect = typeof item.audioFileBase64 === 'string' && item.audioFileBase64.length > 0
+    ? item.audioFileBase64
+    : undefined;
+  const itemRef = typeof item.audioRef === 'string' && item.audioRef.length > 0
+    ? item.audioRef
+    : undefined;
+  return {
+    ...preset,
+    ...item,
+    id: preset.id,
+    name: preset.name ?? item.name,
+    audioFileBase64: itemDirect ?? preset.audioFileBase64,
+    audioRef: itemRef ?? preset.audioRef,
+  };
+}
+
 export interface AudioFallbackOptions {
   /** Autres presets du projet : une version jumelle peut encore porter le blob. */
   siblings?: any[];

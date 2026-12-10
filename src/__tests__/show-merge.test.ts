@@ -143,4 +143,77 @@ describe('buildShowFilePayload — le .lmshow embarque son audio', () => {
       .rejects.toThrow('Export annulé : audio introuvable');
     delete (globalThis as any).window;
   });
+
+  it('contrôle aussi l’audio historique au niveau du show', async () => {
+    const show = {
+      id: 'show-global-audio', name: 'Show global', duration: 1000,
+      audioFileName: 'global.mp3', audioRef: 'audio-global-manquant', tracks: [],
+    };
+    (globalThis as any).window = {
+      lightMaestro: {
+        storage: { get: async () => null },
+        lastAudio: { load: async () => ({}) },
+      },
+    };
+    await expect(buildShowFilePayload({ show, strictAudio: true } as any))
+      .rejects.toThrow('audio du show');
+
+    const nonStrict = await buildShowFilePayload({ show } as any);
+    expect(nonStrict.audioRef).toBe('audio-global-manquant');
+
+    (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({
+      'Show global': { base64: 'SHOWAUDIO', fileName: 'global.mp3', ts: 'now' },
+    });
+    const resolved = await buildShowFilePayload({ show, strictAudio: true } as any);
+    expect(resolved.audioFileBase64).toBe('SHOWAUDIO');
+    expect(resolved.audioRef).toBeUndefined();
+    delete (globalThis as any).window;
+  });
+
+  it('résout les presets par resourceId et conserve l’audio valide de l’item', async () => {
+    const preset = {
+      id: 'p1', name: 'Mon preset', audioFileName: 'chanson.mp3', audioRef: 'audio-abc',
+    };
+    const show = {
+      id: 'show-resource-id', name: 'Show', duration: 1000,
+      tracks: [{
+        id: 'ta', name: 'Audio', type: 'audio', muted: false,
+        items: [{ id: 'i1', startTime: 0, duration: 1000, resourceId: 'p1', fadeIn: 0, fadeOut: 0, name: 'chanson.mp3' }],
+      }],
+    };
+    (globalThis as any).window = {
+      lightMaestro: {
+        storage: { get: async (key: string) => key === 'audio-abc' ? { audioFileBase64: 'REFABC' } : null },
+        lastAudio: { load: async () => ({}) },
+      },
+    };
+    const payload = await buildShowFilePayload({ show, songPresets: [preset], strictAudio: true } as any);
+    expect(payload.tracks[0].items[0].audioFileBase64).toBe('REFABC');
+
+    const withOwnAudio = {
+      ...show,
+      tracks: [{
+        ...show.tracks[0],
+        items: [{ ...show.tracks[0].items[0], audioFileBase64: 'ITEMWINS' }],
+      }],
+    };
+    const ownPayload = await buildShowFilePayload({ show: withOwnAudio, songPresets: [preset], strictAudio: true } as any);
+    expect(ownPayload.tracks[0].items[0].audioFileBase64).toBe('ITEMWINS');
+
+    const presetWithoutRef = { id: 'p2', name: 'Preset B', audioFileName: 'b.wav' };
+    const showB = {
+      ...show,
+      tracks: [{
+        ...show.tracks[0],
+        items: [{ ...show.tracks[0].items[0], resourceId: 'p2', name: 'b.wav' }],
+      }],
+    };
+    (globalThis as any).window.lightMaestro.storage.get = async () => null;
+    (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({
+      'Preset B': { base64: 'LASTB', fileName: 'b.wav', ts: 'now' },
+    });
+    const payloadB = await buildShowFilePayload({ show: showB, songPresets: [presetWithoutRef], strictAudio: true } as any);
+    expect(payloadB.tracks[0].items[0].audioFileBase64).toBe('LASTB');
+    delete (globalThis as any).window;
+  });
 });
