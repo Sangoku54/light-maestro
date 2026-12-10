@@ -14,5 +14,6 @@ export * from './autoloop-engine';
 export * from './autoloop-themes';
 export * from './autoscript-bridge';
 export * from './serato-bridge';
-export * from './ableton-link';
+// `ableton-link.ts` historique (package Node) volontairement NON réexporté :
+// le renderer utilise le helper officiel via IPC, jamais le package Node.
 export * from './lightscript';

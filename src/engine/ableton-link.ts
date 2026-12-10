@@ -1,3 +1,7 @@
+// ⚠ LEGACY TESTS UNIQUEMENT — ne pas importer dans le renderer de production.
+// Le backend officiel est `electron/link/manager.ts` + `window.lightMaestro.link`.
+// Ce fichier reste pour les anciens tests unitaires du gestionnaire historique.
+
 // ─── Ableton Link — synchronisation tempo/phase/beat ──────────────────────────
 //
 // Intégration du protocole Ableton Link pour synchroniser l'autoscript avec
