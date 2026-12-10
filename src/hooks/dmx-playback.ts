@@ -751,7 +751,7 @@ export function useDmxPlayback(options: {
   matrixTracksRef?: React.MutableRefObject<any[] | null>; // Matrix track lanes: couleur (+ strobe du motif) chevauchant l'autoscript
   matricesRef?: React.MutableRefObject<any[]>; // Définitions de matrices RGB sauvegardées
   disabledFixturesRef?: React.MutableRefObject<Set<string>>; // Disabled fixture IDs
-  fixturePositionsRef?: React.MutableRefObject<Record<string, { x: number; y: number; h?: number; zeroPan?: number; zeroTilt?: number; centerPan?: number; centerTilt?: number; mountMode?: string; tilt?: number; heading?: number }>>; // For stage-aware pan/tilt + centre du mouvement (capture)
+  fixturePositionsRef?: React.MutableRefObject<Record<string, { x: number; y: number; h?: number; zeroPan?: number; zeroTilt?: number; centerPan?: number; centerTilt?: number; mountMode?: string; tilt?: number; heading?: number; headingManual?: boolean }>>; // For stage-aware pan/tilt + centre du mouvement (capture)
   /** Dimensions réelles de la scène 3D (mètres) — pour le recalcul des cibles. */
   stageDimsRef?: React.MutableRefObject<{ width: number; depth: number }>;
   /** Plateaux de scène — pour la hauteur de départ des fixtures en 3D. */
@@ -1984,6 +1984,7 @@ if (fa.isLaser) {
                   y: aimPos.y,
                   h: aimPos.h ?? 0,
                   heading: aimPos.heading,
+                  headingManual: aimPos.headingManual,
                   tilt: aimPos.tilt,
                   zeroPan: aimPos.zeroPan,
                   zeroTilt: aimPos.zeroTilt,
@@ -2432,6 +2433,7 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
                   y: aimPos.y,
                   h: aimPos.h ?? 0,
                   heading: aimPos.heading,
+                  headingManual: aimPos.headingManual,
                   tilt: aimPos.tilt,
                   zeroPan: aimPos.zeroPan,
                   zeroTilt: aimPos.zeroTilt,
@@ -2796,7 +2798,7 @@ export function computeDmxForCue(
   strobeTrackOverrides?: Map<string, { active: boolean; speed: number }>,
   dimmerTrackOverrides?: Map<string, { active: boolean; value: number }>,
   disabledFixtures?: Set<string>,
-  fixturePositions?: Record<string, { x: number; y: number; h?: number; zeroPan?: number; zeroTilt?: number; centerPan?: number; centerTilt?: number; mountMode?: string; tilt?: number; heading?: number }>,
+  fixturePositions?: Record<string, { x: number; y: number; h?: number; zeroPan?: number; zeroTilt?: number; centerPan?: number; centerTilt?: number; mountMode?: string; tilt?: number; heading?: number; headingManual?: boolean }>,
    chaserTakeover?: Map<string, Record<number, number>>,
    strobeLimit?: number,
 ): Array<{ universe: number; channelValues: Record<number, number> }> {

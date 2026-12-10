@@ -24,8 +24,21 @@ export type EntryDragMode = 'resize-left' | 'resize-right' | 'move' | null;
 /** Hit-test aligné sur entryResizeHandles (bords ET diamants internes cliquables). */
 export function entryDragModeAt(x: number, startX: number, endX: number, edge = 5): EntryDragMode {
   const handles = entryResizeHandles(startX, endX);
-  if (Math.abs(x - handles.left) <= edge) return 'resize-left';
-  if (Math.abs(x - handles.right) <= edge) return 'resize-right';
+  const leftDistance = Math.abs(x - handles.left);
+  const rightDistance = Math.abs(x - handles.right);
+  const onLeft = leftDistance <= edge;
+  const onRight = rightDistance <= edge;
+  if (onLeft && onRight) {
+    // Bloc très étroit : les poignées se rejoignent. Choisir la plus proche,
+    // et la moitié du bloc quand elles sont exactement confondues — sinon le
+    // bord droit devient impossible à saisir.
+    if (handles.left === handles.right) {
+      return x > (startX + endX) / 2 ? 'resize-right' : 'resize-left';
+    }
+    return leftDistance <= rightDistance ? 'resize-left' : 'resize-right';
+  }
+  if (onLeft) return 'resize-left';
+  if (onRight) return 'resize-right';
   if (x > handles.left + edge && x < handles.right - edge) return 'move';
   return null;
 }

@@ -33,8 +33,9 @@ describe('ajout de plusieurs blocs sur une même piste', () => {
     expect(entryDragModeAt(0, 0, 100)).toBe('resize-left');
   });
 
-  it('les poignées restent valides sur un bloc très étroit', () => {
+  it('les deux poignées restent saisissables sur un bloc très étroit', () => {
     expect(entryResizeHandles(0, 4)).toEqual({ left: 2, right: 2, inset: 2 });
     expect(entryDragModeAt(2, 0, 4)).toBe('resize-left');
+    expect(entryDragModeAt(3, 0, 4)).toBe('resize-right');
   });
 });

@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import fs from 'fs';
+import path from 'path';
 import * as THREE from 'three';
 import { readDmxByteForRender } from '../utils/dmx-helpers';
 import { beamDirectionWorld } from '../views/Stage3D';
@@ -40,5 +42,11 @@ describe('Stage3D — lecture fidèle du DMX et du faisceau monde', () => {
     // et ne dépendait ni du heading 260° ni du pan 20°.
     const wrong = new THREE.Vector3(0, 0, -1).applyQuaternion(head.quaternion);
     expect(direction.distanceTo(wrong)).toBeGreaterThan(1);
+  });
+
+  it('propage headingManual aux deux resolvers DMX de visée de scène', () => {
+    const source = fs.readFileSync(path.join(process.cwd(), 'src/hooks/dmx-playback.ts'), 'utf8');
+    const propagations = source.match(/headingManual: aimPos\.headingManual/g) ?? [];
+    expect(propagations).toHaveLength(2);
   });
 });
