@@ -3,7 +3,7 @@ import React, { useCallback, useState, useEffect, useRef, useMemo } from 'react'
 import { clampRect } from '../components/clampedpopup';
 import { useTranslation } from 'react-i18next';
 import i18n from '../i18n';
-import { Save, FolderOpen, Download, RefreshCw, Undo2, Redo2, Trash2, Zap, ZapOff, Pencil, Plus, Palette, Sun, Layers, Upload, Music, Crosshair, Snowflake, Sparkles, Play, Pause, Square, SkipBack, SkipForward, Wrench } from 'lucide-react';
+import { Save, FolderOpen, Download, RefreshCw, Undo2, Redo2, Trash2, Zap, ZapOff, Pencil, Plus, Palette, Sun, Layers, Upload, Music, Crosshair, Snowflake, Sparkles, Play, Pause, Square, SkipBack, SkipForward, Wrench, Library as LibraryIcon } from 'lucide-react';
 import { useAppStore, type CustomPalette, type ColorPreset } from '../stores/appStore';
 import { useShowStore, type PatchedFixture, type SongPreset, type View3DState } from '../stores/showStore';
 import { useRgbMatrixStore } from '../stores/rgbmatrixStore';
@@ -42,6 +42,7 @@ import { getSeratoAnalysis, loadSeratoAnalysis, seratoToAutoscript, type SeratoA
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
+import { QuickResourceLibrary, type QuickLibraryKind } from '../components/QuickResourceLibrary';
 import { Stage3D } from './Stage3D';
 import TrackTimeline from './TrackTimeline';
 import type { EfxTrack, EfxTrackEntry, ColorTrack, ColorTrackEntry, StrobeTrack, StrobeTrackEntry, DimmerTrack, DimmerTrackEntry, ChaserTrack, ChaserTrackEntry, ShowTrack, ShowTrackEntry, SceneTrack, SceneTrackEntry, MatrixTrack, MatrixTrackEntry, BlackoutTrack, BlackoutTrackEntry } from './TrackTimeline';
@@ -1996,6 +1997,7 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
 
   const fixtureDefsRef = useRef<Map<string, DmxFixtureDefinition>>(new Map());
   const cuesRef = useRef<any[]>([]);
+  const [libraryOpen, setLibraryOpen] = useState(false);
   const [efxContextMenu, setEfxContextMenu] = useState<{ trackId: string; time: number; x: number; y: number } | null>(null);
   const [efxEntryMenu, setEfxEntryMenu] = useState<{ trackId: string; entry: EfxTrackEntry; x: number; y: number } | null>(null);
   const efxContextRef = useRef<HTMLDivElement>(null);
@@ -3668,14 +3670,16 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     setColorContextMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
 
-  const handleInsertColorToTrack = useCallback((trackId: string, time: number) => {
+  const handleInsertColorToTrack = useCallback((trackId: string, time: number, forcedColor?: string) => {
     pushHistory();
+    const start = forcedColor ?? colorTrackStartColor;
+    const end = forcedColor ?? (colorTrackEndColor !== colorTrackStartColor ? colorTrackEndColor : colorTrackStartColor);
     const entry: ColorTrackEntry = {
       id: `clre-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       time,
       endTime: time + 10,
-      color: colorTrackStartColor,
-      endColor: colorTrackEndColor !== colorTrackStartColor ? colorTrackEndColor : colorTrackStartColor,
+      color: start,
+      endColor: end !== start ? end : start,
     };
     setColorTracks(prev => prev.map(t => t.id === trackId
       ? { ...t, entries: appendTimedEntry(t.entries, entry) }
@@ -3882,14 +3886,16 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     setDimmerInsertMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
 
-  const handleInsertDimmerToTrack = useCallback((trackId: string, time: number) => {
+  const handleInsertDimmerToTrack = useCallback((trackId: string, time: number, forcedValue?: number) => {
     pushHistory();
+    const value = forcedValue ?? dimmerTrackValue;
+    const endValue = forcedValue ?? (dimmerTrackEndValue !== dimmerTrackValue ? dimmerTrackEndValue : dimmerTrackValue);
     const entry: DimmerTrackEntry = {
       id: `dimmer-e-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       time,
       endTime: time + 10,
-      value: dimmerTrackValue,
-      endValue: dimmerTrackEndValue !== dimmerTrackValue ? dimmerTrackEndValue : dimmerTrackValue,
+      value,
+      endValue: endValue !== value ? endValue : value,
     };
     setDimmerTracks(prev => prev.map(t => t.id === trackId
       ? { ...t, entries: appendTimedEntry(t.entries, entry) }
@@ -4347,6 +4353,57 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     setManualCues(prev => [...prev, ...newManualCues]);
   }, [pushHistory, sections, effectiveBpm, qs, sceneEntities, chaserEntities, cueListEntities, effectEntities]);
 
+  /* ─── Bibliothèque Show Auto : insertion dans les pistes existantes ─── */
+  const ensureLibraryTrack = useCallback((kind: QuickLibraryKind): string | undefined => {
+    const existing = (() => {
+      if (kind === 'scene') return sceneTracks[0]?.id;
+      if (kind === 'efx') return efxTracks[0]?.id;
+      if (kind === 'color') return colorTracks[0]?.id;
+      if (kind === 'strobe') return strobeTracks[0]?.id;
+      if (kind === 'dimmer') return dimmerTracks[0]?.id;
+      if (kind === 'chaser') return chaserTracks[0]?.id;
+      if (kind === 'show') return showTracks[0]?.id;
+      if (kind === 'matrix') return matrixTracks[0]?.id;
+      return undefined;
+    })();
+    if (existing) return existing;
+
+    pushHistory();
+    const id = `library-${kind}-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const defaultTargetFixtures = { type: 'all' as const };
+    if (kind === 'scene') setSceneTracks(prev => [...prev, { id, name: `Scene Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'efx') setEfxTracks(prev => [...prev, { id, name: `EFX Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'color') setColorTracks(prev => [...prev, { id, name: `Color Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'strobe') setStrobeTracks(prev => [...prev, { id, name: `Strobe Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'dimmer') setDimmerTracks(prev => [...prev, { id, name: `Dimmer Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'chaser') setChaserTracks(prev => [...prev, { id, name: `Chaser Track ${prev.length + 1}`, entries: [], targetFixtures: { type: 'all' as const } }]);
+    else if (kind === 'show') setShowTracks(prev => [...prev, { id, name: `Show Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    else if (kind === 'matrix') setMatrixTracks(prev => [...prev, { id, name: `Matrix Track ${prev.length + 1}`, entries: [], targetFixtures: defaultTargetFixtures }]);
+    return id;
+  }, [sceneTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, matrixTracks, pushHistory]);
+
+  const handleLibraryPick = useCallback((kind: QuickLibraryKind, resource?: any) => {
+    if (kind === 'banks') {
+      setLibraryOpen(false);
+      useAppStore.getState().setQuickSidebarTab('loops');
+      return;
+    }
+    if (kind === 'blackout') {
+      setLibraryOpen(false);
+      handleAddBlackoutTrack();
+      return;
+    }
+    const trackId = ensureLibraryTrack(kind);
+    if (kind === 'scene') handleInsertSceneToTrack(trackId, 0, resource.id, resource.name);
+    else if (kind === 'efx') handleInsertEfxToTrack(trackId, 0, resource);
+    else if (kind === 'color') handleInsertColorToTrack(trackId, 0, resource);
+    else if (kind === 'strobe') handleInsertStrobeToTrack(trackId, 0);
+    else if (kind === 'dimmer') handleInsertDimmerToTrack(trackId, 0, resource);
+    else if (kind === 'chaser') handleInsertChaserToTrack(trackId, 0, resource.id, resource.name);
+    else if (kind === 'show') handleInsertShowToTrack(trackId, 0, resource.id, resource.name);
+    else if (kind === 'matrix') handleInsertMatrixToTrack(trackId, 0, resource.id, resource.name);
+  }, [ensureLibraryTrack, handleInsertSceneToTrack, handleInsertEfxToTrack, handleInsertColorToTrack, handleInsertStrobeToTrack, handleInsertDimmerToTrack, handleInsertChaserToTrack, handleInsertShowToTrack, handleInsertMatrixToTrack, handleAddBlackoutTrack]);
+
   /* ─── New audio file ─────────────────────────────── */
   const handleNewAudioFile = useCallback(() => {
     const inp = document.createElement('input');
@@ -4439,7 +4496,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
   }
 
   return (
-    <div className="flex-1 flex flex-col h-full overflow-hidden">
+    <div className="relative flex-1 flex flex-col h-full overflow-hidden">
       {/* Toolbar */}
       <div className="flex items-center gap-2 px-3 py-2 border-b border-gray-800/50 bg-[#0d0d14] flex-wrap">
         {/* DMX Toggle */}
@@ -4617,6 +4674,17 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <RichTooltip content={{ title: t('quickshow.ttNewAudioTitle'), text: t('quickshow.ttNewAudioText'), example: t('quickshow.ttNewAudioEx'), tone: 'info' }} placement="bottom">
           <button title={t('quickshow.newAudioFile')} onClick={handleNewAudioFile} className="p-1 rounded text-gray-400 hover:text-green-400">
             <Music className="w-3.5 h-3.5" />
+          </button>
+        </RichTooltip>
+
+        {/* Bibliothèque : scènes, effets, dimmers et banques dans Show Auto */}
+        <RichTooltip content={{ title: 'Bibliothèque Show Auto', text: 'Insère les scènes, effets, dimmers et programmes existants dans les pistes réelles, ou ouvre les banques 4×32.', tone: 'info' }} placement="bottom">
+          <button
+            onClick={() => setLibraryOpen((value) => !value)}
+            className={`p-1 rounded ${libraryOpen ? 'text-violet-300 bg-violet-500/20' : 'text-gray-400 hover:text-violet-300'}`}
+            title="Bibliothèque Show Auto"
+          >
+            <LibraryIcon className="w-3.5 h-3.5" />
           </button>
         </RichTooltip>
 
@@ -6985,6 +7053,17 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             if (action === 'save') handleSaveAsPreset(name);
             else handleExportPreset(name);
           }}
+        />
+      )}
+      {libraryOpen && (
+        <QuickResourceLibrary
+          scenes={sceneEntities.map(s => ({ id: s.id, name: s.name }))}
+          effects={effectEntities}
+          chasers={entityChaserList}
+          shows={showEntities.map(s => ({ id: s.id, name: s.name }))}
+          matrices={entityMatrixList}
+          onPick={handleLibraryPick}
+          onClose={() => setLibraryOpen(false)}
         />
       )}
     </div>
