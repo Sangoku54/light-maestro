@@ -99,31 +99,55 @@ describe.skipIf(!HAS_DATA)('ShowManager — chaîne audio sur les données réel
     if (softNotes.length) console.log('[real-data] notes de durée :\n  ' + softNotes.join('\n  '));
   });
 
-  it('blob MANQUANT (projet portable) : le registre last-audio réel rattrape l\'item', async () => {
-    // L'item WAV « 1on6 avec intro.wav » est enregistré dans le vrai
-    // last-audio.json (clé = nom du fichier). Simulation d'une machine sans
-    // blob userData : la résolution doit retomber sur le registre.
-    const target = items.find((x) => x.item.name === '1on6 avec intro.wav');
-    if (!target) {
-      console.log('[real-data] item WAV absent de l\'autosave — repli : test sur le premier item du registre');
-      return;
-    }
-    const lastAudio = JSON.parse(fs.readFileSync(path.join(USER_DATA!, 'last-audio.json'), 'utf-8'));
+  it('blob MANQUANT (projet portable) : le registre last-audio réel rattrape les items qui y sont', async () => {
+    // Simulation d'une machine SANS blob userData (projet portable) : la
+    // résolution doit retomber sur le registre last-audio (clé = nom de
+    // l'audio). Le registre est DYNAMIQUE : les entrées > 30 Mo (plafond
+    // MAX_REGISTRY_B64 — le blob userData est la source primaire) sont purgées
+    // à chaque `lastAudioRemember` — c'est exactement ce qui est arrivé au
+    // WAV 167 Mo de cette machine (le blob userData le couvre toujours,
+    // vérifié au test 1). On teste donc les items RÉELLEMENT portés par le
+    // registre, et le mécanisme de repli avec une entrée de synthèse.
+    const lastAudio = JSON.parse(
+      fs.readFileSync(path.join(USER_DATA!, 'last-audio.json'), 'utf-8'),
+    );
+    const regKeys = new Set(Object.keys(lastAudio));
+    const covered = items.filter((x) => regKeys.has(x.item.name));
     const oldWindow = (globalThis as any).window;
     (globalThis as any).window = {
       lightMaestro: { storage: { get: async () => null } }, // blob simulé MANQUANT
     };
     try {
-      const url = await resolveAudioUrlWithFallback(
-        { ...target.item, audioFileBase64: undefined },
-        { siblings: [], lastAudio, name: target.item.name },
-      );
-      expect(url, `last-audio devrait porter « ${target.item.name} »`).toBeTruthy();
-      const bytes = await audioUrlToBytes(url);
-      expect(bytes, 'octets du secours last-audio').toBeTruthy();
-      const kind = sniff(new Uint8Array(bytes!));
-      expect(kind.startsWith('inconnu'), `contenu last-audio illisible (${kind})`).toBe(false);
-      console.log(`[real-data] secours last-audio OK : ${target.item.name} → ${kind}, ${(bytes!.byteLength / 1e6).toFixed(0)} Mo`);
+      if (covered.length > 0) {
+        for (const { show, item } of covered) {
+          const url = await resolveAudioUrlWithFallback(
+            { ...item, audioFileBase64: undefined },
+            { siblings: [], lastAudio, name: item.name },
+          );
+          expect(url, `last-audio devrait porter « ${item.name} »`).toBeTruthy();
+          const bytes = await audioUrlToBytes(url);
+          expect(bytes, `octets du secours last-audio (${item.name})`).toBeTruthy();
+          const kind = sniff(new Uint8Array(bytes!));
+          expect(kind.startsWith('inconnu'), `contenu last-audio illisible (${kind})`).toBe(false);
+          console.log(`[real-data] secours last-audio OK : ${show}/${item.name} → ${kind}, ${(bytes!.byteLength / 1e6).toFixed(0)} Mo`);
+        }
+      } else {
+        // Registre vidé des items de l'autosave (purgés par le plafond) :
+        // on vérifie le MÉCANISME de repli avec une entrée de synthèse —
+        // `resolveAudioUrlWithFallback` doit retourner exactement le b64 du
+        // registre, et `audioUrlToBytes` le décoder (atob en procès).
+        const syntheticB64 = Buffer.from('RIFF\x24\x00\x00\x00WAVE').toString('base64');
+        const syntheticReg = { 'synth-item.wav': { base64: syntheticB64, fileName: 'synth-item.wav', ts: 'now' } };
+        const url = await resolveAudioUrlWithFallback(
+          { audioRef: 'audio-absent', name: 'synth-item.wav' },
+          { siblings: [], lastAudio: syntheticReg, name: 'synth-item.wav' },
+        );
+        expect(url, 'le repli doit retourner le base64 du registre').toBe(syntheticB64);
+        const bytes = await audioUrlToBytes(url);
+        expect(bytes, 'octets de synthèse').toBeTruthy();
+        expect(String.fromCharCode(...new Uint8Array(bytes!).subarray(0, 4))).toBe('RIFF');
+        console.log('[real-data] registre purgé du blob WAV (plafond 30 Mo) — repli testé sur entrée de synthèse : OK');
+      }
     } finally {
       if (oldWindow === undefined) delete (globalThis as any).window;
       else (globalThis as any).window = oldWindow;
