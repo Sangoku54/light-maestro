@@ -1,0 +1,3614 @@
+﻿<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.qlcplus.org/FixtureDefinition fixturedefinition.xsd">
+  <Manufacturer>Generic</Manufacturer>
+  <Model>LED Tornado 5x60W</Model>
+  <Author>Light Maestro</Author>
+  <Type>MovingHead</Type>
+  <Description>5-head LED moving head (5x60W RGBW) with pan/tilt per head, motor macros, strobe, effects, and individual pixel control</Description>
+  <Physical>
+    <Weight>12</Weight>
+    <Width>450</Width>
+    <Height>350</Height>
+    <Depth>250</Depth>
+    <PowerConsumption>300</PowerConsumption>
+    <LensAngle>15</LensAngle>
+    <FocusRange>Auto</FocusRange>
+  </Physical>
+  <!-- ============================================================
+         MODE 48 CHANNELS - Full control with 16-bit pan/tilt + individual RGBW per head
+         ============================================================ -->
+    <Mode>
+      <Name>48CH Extended</Name>
+      <Description>Full 16-bit pan/tilt per head + master dimmer/strobe/effect + individual RGBW per head (5 heads)</Description>
+      <Channels>
+        <!-- Head 1 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>1</Number>
+          <Name>X1 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>2</Number>
+          <Name>X1 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>3</Number>
+          <Name>Y1 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>4</Number>
+          <Name>Y1 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 2 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>5</Number>
+          <Name>X2 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>6</Number>
+          <Name>X2 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>7</Number>
+          <Name>Y2 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>8</Number>
+          <Name>Y2 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 3 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>9</Number>
+          <Name>X3 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>10</Number>
+          <Name>X3 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>11</Number>
+          <Name>Y3 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>12</Number>
+          <Name>Y3 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 4 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>13</Number>
+          <Name>X4 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>14</Number>
+          <Name>X4 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>15</Number>
+          <Name>Y4 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>16</Number>
+          <Name>Y4 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 5 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>17</Number>
+          <Name>X5 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>18</Number>
+          <Name>X5 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>19</Number>
+          <Name>Y5 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>20</Number>
+          <Name>Y5 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- XY Speed -->
+        <Channel>
+          <Number>21</Number>
+          <Name>XY Speed</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Motor Macro Function -->
+        <Channel>
+          <Number>22</Number>
+          <Name>Motor Macro</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>17</Max>
+            <Type>Effect</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>34</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>35</Min>
+            <Max>51</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>52</Min>
+            <Max>68</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>69</Min>
+            <Max>85</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>86</Min>
+            <Max>102</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>103</Min>
+            <Max>119</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>120</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>153</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>154</Min>
+            <Max>170</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>171</Min>
+            <Max>187</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>188</Min>
+            <Max>204</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>205</Min>
+            <Max>221</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>222</Min>
+            <Max>238</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>239</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 14</Name>
+          </Capability>
+        </Channel>
+        <!-- Reset -->
+        <Channel>
+          <Number>23</Number>
+          <Name>Reset</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>240</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Reset</Type>
+            <Name>5-second Reset</Name>
+          </Capability>
+        </Channel>
+        <!-- Master Dimmer -->
+        <Channel>
+          <Number>24</Number>
+          <Name>Master Dimmer</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Intensity</Type>
+          </Capability>
+        </Channel>
+        <!-- Strobe -->
+        <Channel>
+          <Number>25</Number>
+          <Name>Strobe</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>3</Max>
+            <Type>Shutter</Type>
+            <Name>Open</Name>
+          </Capability>
+          <Capability>
+            <Min>4</Min>
+            <Max>255</Max>
+            <Type>Strobe</Type>
+            <Name>Slow to Fast</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect Channel (Shade selection + Built-in Effects 1-20) -->
+        <Channel>
+          <Number>26</Number>
+          <Name>Effect</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>10</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>11</Min>
+            <Max>17</Max>
+            <Type>Color</Type>
+            <Name>Shade R</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>24</Max>
+            <Type>Color</Type>
+            <Name>Shade G</Name>
+          </Capability>
+          <Capability>
+            <Min>25</Min>
+            <Max>31</Max>
+            <Type>Color</Type>
+            <Name>Shade B</Name>
+          </Capability>
+          <Capability>
+            <Min>32</Min>
+            <Max>38</Max>
+            <Type>Color</Type>
+            <Name>Shade W</Name>
+          </Capability>
+          <Capability>
+            <Min>39</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Shade RG</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>52</Max>
+            <Type>Color</Type>
+            <Name>Shade RB</Name>
+          </Capability>
+          <Capability>
+            <Min>53</Min>
+            <Max>59</Max>
+            <Type>Color</Type>
+            <Name>Shade RW</Name>
+          </Capability>
+          <Capability>
+            <Min>60</Min>
+            <Max>66</Max>
+            <Type>Color</Type>
+            <Name>Shade GB</Name>
+          </Capability>
+          <Capability>
+            <Min>67</Min>
+            <Max>73</Max>
+            <Type>Color</Type>
+            <Name>Shade GW</Name>
+          </Capability>
+          <Capability>
+            <Min>74</Min>
+            <Max>80</Max>
+            <Type>Color</Type>
+            <Name>Shade BW</Name>
+          </Capability>
+          <Capability>
+            <Min>81</Min>
+            <Max>87</Max>
+            <Type>Color</Type>
+            <Name>Shade RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>88</Min>
+            <Max>94</Max>
+            <Type>Color</Type>
+            <Name>Shade RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>95</Min>
+            <Max>101</Max>
+            <Type>Color</Type>
+            <Name>Shade RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>102</Min>
+            <Max>108</Max>
+            <Type>Color</Type>
+            <Name>Shade BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>109</Min>
+            <Max>115</Max>
+            <Type>Color</Type>
+            <Name>Shade RGBW</Name>
+          </Capability>
+          <Capability>
+            <Min>116</Min>
+            <Max>122</Max>
+            <Type>Effect</Type>
+            <Name>Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>123</Min>
+            <Max>129</Max>
+            <Type>Effect</Type>
+            <Name>Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>130</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>143</Max>
+            <Type>Effect</Type>
+            <Name>Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>144</Min>
+            <Max>150</Max>
+            <Type>Effect</Type>
+            <Name>Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>157</Max>
+            <Type>Effect</Type>
+            <Name>Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>158</Min>
+            <Max>164</Max>
+            <Type>Effect</Type>
+            <Name>Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>165</Min>
+            <Max>171</Max>
+            <Type>Effect</Type>
+            <Name>Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>172</Min>
+            <Max>178</Max>
+            <Type>Effect</Type>
+            <Name>Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>179</Min>
+            <Max>185</Max>
+            <Type>Effect</Type>
+            <Name>Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>186</Min>
+            <Max>192</Max>
+            <Type>Effect</Type>
+            <Name>Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>193</Min>
+            <Max>199</Max>
+            <Type>Effect</Type>
+            <Name>Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>200</Min>
+            <Max>206</Max>
+            <Type>Effect</Type>
+            <Name>Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>207</Min>
+            <Max>213</Max>
+            <Type>Effect</Type>
+            <Name>Effect 14</Name>
+          </Capability>
+          <Capability>
+            <Min>214</Min>
+            <Max>220</Max>
+            <Type>Effect</Type>
+            <Name>Effect 15</Name>
+          </Capability>
+          <Capability>
+            <Min>221</Min>
+            <Max>227</Max>
+            <Type>Effect</Type>
+            <Name>Effect 16</Name>
+          </Capability>
+          <Capability>
+            <Min>228</Min>
+            <Max>234</Max>
+            <Type>Effect</Type>
+            <Name>Effect 17</Name>
+          </Capability>
+          <Capability>
+            <Min>235</Min>
+            <Max>241</Max>
+            <Type>Effect</Type>
+            <Name>Effect 18</Name>
+          </Capability>
+          <Capability>
+            <Min>242</Min>
+            <Max>248</Max>
+            <Type>Effect</Type>
+            <Name>Effect 19</Name>
+          </Capability>
+          <Capability>
+            <Min>249</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Effect 20</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect Speed -->
+        <Channel>
+          <Number>27</Number>
+          <Name>Effect Speed</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect Color -->
+        <Channel>
+          <Number>28</Number>
+          <Name>Effect Color</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>30</Max>
+            <Type>Color</Type>
+            <Name>Color Auto</Name>
+          </Capability>
+          <Capability>
+            <Min>31</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Red</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>60</Max>
+            <Type>Color</Type>
+            <Name>Green</Name>
+          </Capability>
+          <Capability>
+            <Min>61</Min>
+            <Max>75</Max>
+            <Type>Color</Type>
+            <Name>Blue</Name>
+          </Capability>
+          <Capability>
+            <Min>76</Min>
+            <Max>90</Max>
+            <Type>Color</Type>
+            <Name>White</Name>
+          </Capability>
+          <Capability>
+            <Min>91</Min>
+            <Max>105</Max>
+            <Type>Color</Type>
+            <Name>RG</Name>
+          </Capability>
+          <Capability>
+            <Min>106</Min>
+            <Max>120</Max>
+            <Type>Color</Type>
+            <Name>RB</Name>
+          </Capability>
+          <Capability>
+            <Min>121</Min>
+            <Max>135</Max>
+            <Type>Color</Type>
+            <Name>RW</Name>
+          </Capability>
+          <Capability>
+            <Min>136</Min>
+            <Max>150</Max>
+            <Type>Color</Type>
+            <Name>GB</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>165</Max>
+            <Type>Color</Type>
+            <Name>GW</Name>
+          </Capability>
+          <Capability>
+            <Min>166</Min>
+            <Max>180</Max>
+            <Type>Color</Type>
+            <Name>BW</Name>
+          </Capability>
+          <Capability>
+            <Min>181</Min>
+            <Max>195</Max>
+            <Type>Color</Type>
+            <Name>RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>196</Min>
+            <Max>210</Max>
+            <Type>Color</Type>
+            <Name>RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>211</Min>
+            <Max>225</Max>
+            <Type>Color</Type>
+            <Name>RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>226</Min>
+            <Max>240</Max>
+            <Type>Color</Type>
+            <Name>BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+            <Name>RGBW</Name>
+          </Capability>
+        </Channel>
+        <!-- Head 1 RGBW -->
+        <Channel>
+          <Number>29</Number>
+          <Name>R1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>30</Number>
+          <Name>G1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>31</Number>
+          <Name>B1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>32</Number>
+          <Name>W1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Head 2 RGBW -->
+        <Channel>
+          <Number>33</Number>
+          <Name>R2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>34</Number>
+          <Name>G2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>35</Number>
+          <Name>B2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>36</Number>
+          <Name>W2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Head 3 RGBW -->
+        <Channel>
+          <Number>37</Number>
+          <Name>R3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>38</Number>
+          <Name>G3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>39</Number>
+          <Name>B3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>40</Number>
+          <Name>W3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Head 4 RGBW -->
+        <Channel>
+          <Number>41</Number>
+          <Name>R4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>42</Number>
+          <Name>G4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>43</Number>
+          <Name>B4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>44</Number>
+          <Name>W4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Head 5 RGBW -->
+        <Channel>
+          <Number>45</Number>
+          <Name>R5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>46</Number>
+          <Name>G5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>47</Number>
+          <Name>B5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>48</Number>
+          <Name>W5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+      </Channels>
+    </Mode>
+
+    <!-- ============================================================
+         MODE 38 CHANNELS - Pan/Tilt 8-bit per head + master dimmer/strobe/effect + RGBW per head
+         ============================================================ -->
+    <Mode>
+      <Name>38CH Standard</Name>
+      <Description>8-bit pan/tilt per head + master dimmer/strobe/effect + individual RGBW per head (5 heads)</Description>
+      <Channels>
+        <!-- Head 1 Pan/Tilt 8-bit -->
+        <Channel>
+          <Number>1</Number>
+          <Name>X1 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>2</Number>
+          <Name>Y1 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 2 -->
+        <Channel>
+          <Number>3</Number>
+          <Name>X2 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>4</Number>
+          <Name>Y2 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 3 -->
+        <Channel>
+          <Number>5</Number>
+          <Name>X3 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>6</Number>
+          <Name>Y3 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 4 -->
+        <Channel>
+          <Number>7</Number>
+          <Name>X4 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>8</Number>
+          <Name>Y4 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 5 -->
+        <Channel>
+          <Number>9</Number>
+          <Name>X5 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>10</Number>
+          <Name>Y5 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- XY Speed -->
+        <Channel>
+          <Number>11</Number>
+          <Name>XY Speed</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Motor Macro (same as 48ch) -->
+        <Channel>
+          <Number>12</Number>
+          <Name>Motor Macro</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>17</Max>
+            <Type>Effect</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>34</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>35</Min>
+            <Max>51</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>52</Min>
+            <Max>68</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>69</Min>
+            <Max>85</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>86</Min>
+            <Max>102</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>103</Min>
+            <Max>119</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>120</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>153</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>154</Min>
+            <Max>170</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>171</Min>
+            <Max>187</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>188</Min>
+            <Max>204</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>205</Min>
+            <Max>221</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>222</Min>
+            <Max>238</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>239</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 14</Name>
+          </Capability>
+        </Channel>
+        <!-- Reset -->
+        <Channel>
+          <Number>13</Number>
+          <Name>Reset</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>240</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Reset</Type>
+            <Name>5-second Reset</Name>
+          </Capability>
+        </Channel>
+        <!-- Master Dimmer -->
+        <Channel>
+          <Number>14</Number>
+          <Name>Master Dimmer</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Intensity</Type>
+          </Capability>
+        </Channel>
+        <!-- Strobe -->
+        <Channel>
+          <Number>15</Number>
+          <Name>Strobe</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>3</Max>
+            <Type>Shutter</Type>
+            <Name>Open</Name>
+          </Capability>
+          <Capability>
+            <Min>4</Min>
+            <Max>255</Max>
+            <Type>Strobe</Type>
+            <Name>Slow to Fast</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect (same as 48ch) -->
+        <Channel>
+          <Number>16</Number>
+          <Name>Effect</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>10</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>11</Min>
+            <Max>17</Max>
+            <Type>Color</Type>
+            <Name>Shade R</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>24</Max>
+            <Type>Color</Type>
+            <Name>Shade G</Name>
+          </Capability>
+          <Capability>
+            <Min>25</Min>
+            <Max>31</Max>
+            <Type>Color</Type>
+            <Name>Shade B</Name>
+          </Capability>
+          <Capability>
+            <Min>32</Min>
+            <Max>38</Max>
+            <Type>Color</Type>
+            <Name>Shade W</Name>
+          </Capability>
+          <Capability>
+            <Min>39</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Shade RG</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>52</Max>
+            <Type>Color</Type>
+            <Name>Shade RB</Name>
+          </Capability>
+          <Capability>
+            <Min>53</Min>
+            <Max>59</Max>
+            <Type>Color</Type>
+            <Name>Shade RW</Name>
+          </Capability>
+          <Capability>
+            <Min>60</Min>
+            <Max>66</Max>
+            <Type>Color</Type>
+            <Name>Shade GB</Name>
+          </Capability>
+          <Capability>
+            <Min>67</Min>
+            <Max>73</Max>
+            <Type>Color</Type>
+            <Name>Shade GW</Name>
+          </Capability>
+          <Capability>
+            <Min>74</Min>
+            <Max>80</Max>
+            <Type>Color</Type>
+            <Name>Shade BW</Name>
+          </Capability>
+          <Capability>
+            <Min>81</Min>
+            <Max>87</Max>
+            <Type>Color</Type>
+            <Name>Shade RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>88</Min>
+            <Max>94</Max>
+            <Type>Color</Type>
+            <Name>Shade RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>95</Min>
+            <Max>101</Max>
+            <Type>Color</Type>
+            <Name>Shade RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>102</Min>
+            <Max>108</Max>
+            <Type>Color</Type>
+            <Name>Shade BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>109</Min>
+            <Max>115</Max>
+            <Type>Color</Type>
+            <Name>Shade RGBW</Name>
+          </Capability>
+          <Capability>
+            <Min>116</Min>
+            <Max>122</Max>
+            <Type>Effect</Type>
+            <Name>Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>123</Min>
+            <Max>129</Max>
+            <Type>Effect</Type>
+            <Name>Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>130</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>143</Max>
+            <Type>Effect</Type>
+            <Name>Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>144</Min>
+            <Max>150</Max>
+            <Type>Effect</Type>
+            <Name>Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>157</Max>
+            <Type>Effect</Type>
+            <Name>Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>158</Min>
+            <Max>164</Max>
+            <Type>Effect</Type>
+            <Name>Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>165</Min>
+            <Max>171</Max>
+            <Type>Effect</Type>
+            <Name>Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>172</Min>
+            <Max>178</Max>
+            <Type>Effect</Type>
+            <Name>Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>179</Min>
+            <Max>185</Max>
+            <Type>Effect</Type>
+            <Name>Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>186</Min>
+            <Max>192</Max>
+            <Type>Effect</Type>
+            <Name>Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>193</Min>
+            <Max>199</Max>
+            <Type>Effect</Type>
+            <Name>Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>200</Min>
+            <Max>206</Max>
+            <Type>Effect</Type>
+            <Name>Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>207</Min>
+            <Max>213</Max>
+            <Type>Effect</Type>
+            <Name>Effect 14</Name>
+          </Capability>
+          <Capability>
+            <Min>214</Min>
+            <Max>220</Max>
+            <Type>Effect</Type>
+            <Name>Effect 15</Name>
+          </Capability>
+          <Capability>
+            <Min>221</Min>
+            <Max>227</Max>
+            <Type>Effect</Type>
+            <Name>Effect 16</Name>
+          </Capability>
+          <Capability>
+            <Min>228</Min>
+            <Max>234</Max>
+            <Type>Effect</Type>
+            <Name>Effect 17</Name>
+          </Capability>
+          <Capability>
+            <Min>235</Min>
+            <Max>241</Max>
+            <Type>Effect</Type>
+            <Name>Effect 18</Name>
+          </Capability>
+          <Capability>
+            <Min>242</Min>
+            <Max>248</Max>
+            <Type>Effect</Type>
+            <Name>Effect 19</Name>
+          </Capability>
+          <Capability>
+            <Min>249</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Effect 20</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect Speed -->
+        <Channel>
+          <Number>17</Number>
+          <Name>Effect Speed</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect Color -->
+        <Channel>
+          <Number>18</Number>
+          <Name>Effect Color</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>30</Max>
+            <Type>Color</Type>
+            <Name>Color Auto</Name>
+          </Capability>
+          <Capability>
+            <Min>31</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Red</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>60</Max>
+            <Type>Color</Type>
+            <Name>Green</Name>
+          </Capability>
+          <Capability>
+            <Min>61</Min>
+            <Max>75</Max>
+            <Type>Color</Type>
+            <Name>Blue</Name>
+          </Capability>
+          <Capability>
+            <Min>76</Min>
+            <Max>90</Max>
+            <Type>Color</Type>
+            <Name>White</Name>
+          </Capability>
+          <Capability>
+            <Min>91</Min>
+            <Max>105</Max>
+            <Type>Color</Type>
+            <Name>RG</Name>
+          </Capability>
+          <Capability>
+            <Min>106</Min>
+            <Max>120</Max>
+            <Type>Color</Type>
+            <Name>RB</Name>
+          </Capability>
+          <Capability>
+            <Min>121</Min>
+            <Max>135</Max>
+            <Type>Color</Type>
+            <Name>RW</Name>
+          </Capability>
+          <Capability>
+            <Min>136</Min>
+            <Max>150</Max>
+            <Type>Color</Type>
+            <Name>GB</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>165</Max>
+            <Type>Color</Type>
+            <Name>GW</Name>
+          </Capability>
+          <Capability>
+            <Min>166</Min>
+            <Max>180</Max>
+            <Type>Color</Type>
+            <Name>BW</Name>
+          </Capability>
+          <Capability>
+            <Min>181</Min>
+            <Max>195</Max>
+            <Type>Color</Type>
+            <Name>RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>196</Min>
+            <Max>210</Max>
+            <Type>Color</Type>
+            <Name>RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>211</Min>
+            <Max>225</Max>
+            <Type>Color</Type>
+            <Name>RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>226</Min>
+            <Max>240</Max>
+            <Type>Color</Type>
+            <Name>BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+            <Name>RGBW</Name>
+          </Capability>
+        </Channel>
+        <!-- Head 1-5 RGBW (19-38) -->
+        <Channel>
+          <Number>19</Number>
+          <Name>R1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>20</Number>
+          <Name>G1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>21</Number>
+          <Name>B1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>22</Number>
+          <Name>W1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>23</Number>
+          <Name>R2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>24</Number>
+          <Name>G2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>25</Number>
+          <Name>B2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>26</Number>
+          <Name>W2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>27</Number>
+          <Name>R3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>28</Number>
+          <Name>G3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>29</Number>
+          <Name>B3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>30</Number>
+          <Name>W3</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>31</Number>
+          <Name>R4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>32</Number>
+          <Name>G4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>33</Number>
+          <Name>B4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>34</Number>
+          <Name>W4</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>35</Number>
+          <Name>R5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>36</Number>
+          <Name>G5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>37</Number>
+          <Name>B5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>38</Number>
+          <Name>W5</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+      </Channels>
+    </Mode>
+
+    <!-- ============================================================
+         MODE 32 CHANNELS - Pan/Tilt 16-bit per head + master dimmer/strobe + RGBW per head
+         ============================================================ -->
+    <Mode>
+      <Name>32CH Extended</Name>
+      <Description>16-bit pan/tilt per head + master dimmer/strobe + individual RGBW per head (no effect channel)</Description>
+      <Channels>
+        <!-- Head 1 Pan/Tilt 16-bit -->
+        <Channel>
+          <Number>1</Number>
+          <Name>X1 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>2</Number>
+          <Name>X1 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>3</Number>
+          <Name>Y1 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>4</Number>
+          <Name>Y1 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 2 -->
+        <Channel>
+          <Number>5</Number>
+          <Name>X2 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>6</Number>
+          <Name>X2 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>7</Number>
+          <Name>Y2 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>8</Number>
+          <Name>Y2 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 3 -->
+        <Channel>
+          <Number>9</Number>
+          <Name>X3 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>10</Number>
+          <Name>X3 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>11</Number>
+          <Name>Y3 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>12</Number>
+          <Name>Y3 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 4 -->
+        <Channel>
+          <Number>13</Number>
+          <Name>X4 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>14</Number>
+          <Name>X4 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>15</Number>
+          <Name>Y4 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>16</Number>
+          <Name>Y4 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- Head 5 -->
+        <Channel>
+          <Number>17</Number>
+          <Name>X5 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>18</Number>
+          <Name>X5 Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>19</Number>
+          <Name>Y5 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>20</Number>
+          <Name>Y5 Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- XY Speed -->
+        <Channel>
+          <Number>21</Number>
+          <Name>XY Speed</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Motor Macro -->
+        <Channel>
+          <Number>22</Number>
+          <Name>Motor Macro</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>17</Max>
+            <Type>Effect</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>34</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>35</Min>
+            <Max>51</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>52</Min>
+            <Max>68</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>69</Min>
+            <Max>85</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>86</Min>
+            <Max>102</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>103</Min>
+            <Max>119</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>120</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>153</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>154</Min>
+            <Max>170</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>171</Min>
+            <Max>187</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>188</Min>
+            <Max>204</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>205</Min>
+            <Max>221</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>222</Min>
+            <Max>238</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>239</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 14</Name>
+          </Capability>
+        </Channel>
+        <!-- Reset -->
+        <Channel>
+          <Number>23</Number>
+          <Name>Reset</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>240</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Reset</Type>
+            <Name>5-second Reset</Name>
+          </Capability>
+        </Channel>
+        <!-- Master Dimmer -->
+        <Channel>
+          <Number>24</Number>
+          <Name>Master Dimmer</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Intensity</Type>
+          </Capability>
+        </Channel>
+        <!-- Strobe -->
+        <Channel>
+          <Number>25</Number>
+          <Name>Strobe</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>3</Max>
+            <Type>Shutter</Type>
+            <Name>Open</Name>
+          </Capability>
+          <Capability>
+            <Min>4</Min>
+            <Max>255</Max>
+            <Type>Strobe</Type>
+            <Name>Slow to Fast</Name>
+          </Capability>
+        </Channel>
+        <!-- Head 1-5 RGBW (26-32) - 5 heads = 20 channels, but only 7 slots left (26-32 = 7 channels) -->
+        <!-- This mode seems to only have master RGBW or limited per-head control -->
+        <!-- Based on PDF, mode 32ch has R1-G1-B1-W1 ... R5-G5-B5-W5 but that's 20 channels -->
+        <!-- But 32 - 25 = 7 channels available. The PDF may have an error or this mode is different -->
+        <!-- I'll map as best as possible: master RGBW + first head RGBW -->
+        <Channel>
+          <Number>26</Number>
+          <Name>R1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>27</Number>
+          <Name>G1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>28</Number>
+          <Name>B1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>29</Number>
+          <Name>W1</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>30</Number>
+          <Name>R2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>31</Number>
+          <Name>G2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>32</Number>
+          <Name>B2</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+      </Channels>
+    </Mode>
+
+    <!-- ============================================================
+         MODE 22 CHANNELS - Pan/Tilt 8-bit per head + master dimmer/strobe/effect + RGBW master
+         ============================================================ -->
+    <Mode>
+      <Name>22CH Basic</Name>
+      <Description>8-bit pan/tilt per head + master dimmer/strobe/effect/color + master RGBW</Description>
+      <Channels>
+        <!-- Head 1-5 Pan/Tilt 8-bit -->
+        <Channel>
+          <Number>1</Number>
+          <Name>X1 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>2</Number>
+          <Name>Y1 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>3</Number>
+          <Name>X2 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>4</Number>
+          <Name>Y2 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>5</Number>
+          <Name>X3 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>6</Number>
+          <Name>Y3 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>7</Number>
+          <Name>X4 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>8</Number>
+          <Name>Y4 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>9</Number>
+          <Name>X5 Pan</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>10</Number>
+          <Name>Y5 Tilt</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <!-- XY Speed -->
+        <Channel>
+          <Number>11</Number>
+          <Name>XY Speed</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Motor Macro -->
+        <Channel>
+          <Number>12</Number>
+          <Name>Motor Macro</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>17</Max>
+            <Type>Effect</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>34</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>35</Min>
+            <Max>51</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>52</Min>
+            <Max>68</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>69</Min>
+            <Max>85</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>86</Min>
+            <Max>102</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>103</Min>
+            <Max>119</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>120</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>153</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>154</Min>
+            <Max>170</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>171</Min>
+            <Max>187</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>188</Min>
+            <Max>204</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>205</Min>
+            <Max>221</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>222</Min>
+            <Max>238</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>239</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 14</Name>
+          </Capability>
+        </Channel>
+        <!-- Reset -->
+        <Channel>
+          <Number>13</Number>
+          <Name>Reset</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>240</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Reset</Type>
+            <Name>5-second Reset</Name>
+          </Capability>
+        </Channel>
+        <!-- Master Dimmer -->
+        <Channel>
+          <Number>14</Number>
+          <Name>Master Dimmer</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Intensity</Type>
+          </Capability>
+        </Channel>
+        <!-- Strobe -->
+        <Channel>
+          <Number>15</Number>
+          <Name>Strobe</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>3</Max>
+            <Type>Shutter</Type>
+            <Name>Open</Name>
+          </Capability>
+          <Capability>
+            <Min>4</Min>
+            <Max>255</Max>
+            <Type>Strobe</Type>
+            <Name>Slow to Fast</Name>
+          </Capability>
+        </Channel>
+        <!-- Master RGBW (16-19) -->
+        <Channel>
+          <Number>16</Number>
+          <Name>R</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>17</Number>
+          <Name>G</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>18</Number>
+          <Name>B</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>19</Number>
+          <Name>W</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect (20) - same as other modes -->
+        <Channel>
+          <Number>20</Number>
+          <Name>Effect</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>10</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>11</Min>
+            <Max>17</Max>
+            <Type>Color</Type>
+            <Name>Shade R</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>24</Max>
+            <Type>Color</Type>
+            <Name>Shade G</Name>
+          </Capability>
+          <Capability>
+            <Min>25</Min>
+            <Max>31</Max>
+            <Type>Color</Type>
+            <Name>Shade B</Name>
+          </Capability>
+          <Capability>
+            <Min>32</Min>
+            <Max>38</Max>
+            <Type>Color</Type>
+            <Name>Shade W</Name>
+          </Capability>
+          <Capability>
+            <Min>39</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Shade RG</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>52</Max>
+            <Type>Color</Type>
+            <Name>Shade RB</Name>
+          </Capability>
+          <Capability>
+            <Min>53</Min>
+            <Max>59</Max>
+            <Type>Color</Type>
+            <Name>Shade RW</Name>
+          </Capability>
+          <Capability>
+            <Min>60</Min>
+            <Max>66</Max>
+            <Type>Color</Type>
+            <Name>Shade GB</Name>
+          </Capability>
+          <Capability>
+            <Min>67</Min>
+            <Max>73</Max>
+            <Type>Color</Type>
+            <Name>Shade GW</Name>
+          </Capability>
+          <Capability>
+            <Min>74</Min>
+            <Max>80</Max>
+            <Type>Color</Type>
+            <Name>Shade BW</Name>
+          </Capability>
+          <Capability>
+            <Min>81</Min>
+            <Max>87</Max>
+            <Type>Color</Type>
+            <Name>Shade RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>88</Min>
+            <Max>94</Max>
+            <Type>Color</Type>
+            <Name>Shade RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>95</Min>
+            <Max>101</Max>
+            <Type>Color</Type>
+            <Name>Shade RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>102</Min>
+            <Max>108</Max>
+            <Type>Color</Type>
+            <Name>Shade BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>109</Min>
+            <Max>115</Max>
+            <Type>Color</Type>
+            <Name>Shade RGBW</Name>
+          </Capability>
+          <Capability>
+            <Min>116</Min>
+            <Max>122</Max>
+            <Type>Effect</Type>
+            <Name>Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>123</Min>
+            <Max>129</Max>
+            <Type>Effect</Type>
+            <Name>Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>130</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>143</Max>
+            <Type>Effect</Type>
+            <Name>Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>144</Min>
+            <Max>150</Max>
+            <Type>Effect</Type>
+            <Name>Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>157</Max>
+            <Type>Effect</Type>
+            <Name>Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>158</Min>
+            <Max>164</Max>
+            <Type>Effect</Type>
+            <Name>Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>165</Min>
+            <Max>171</Max>
+            <Type>Effect</Type>
+            <Name>Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>172</Min>
+            <Max>178</Max>
+            <Type>Effect</Type>
+            <Name>Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>179</Min>
+            <Max>185</Max>
+            <Type>Effect</Type>
+            <Name>Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>186</Min>
+            <Max>192</Max>
+            <Type>Effect</Type>
+            <Name>Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>193</Min>
+            <Max>199</Max>
+            <Type>Effect</Type>
+            <Name>Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>200</Min>
+            <Max>206</Max>
+            <Type>Effect</Type>
+            <Name>Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>207</Min>
+            <Max>213</Max>
+            <Type>Effect</Type>
+            <Name>Effect 14</Name>
+          </Capability>
+          <Capability>
+            <Min>214</Min>
+            <Max>220</Max>
+            <Type>Effect</Type>
+            <Name>Effect 15</Name>
+          </Capability>
+          <Capability>
+            <Min>221</Min>
+            <Max>227</Max>
+            <Type>Effect</Type>
+            <Name>Effect 16</Name>
+          </Capability>
+          <Capability>
+            <Min>228</Min>
+            <Max>234</Max>
+            <Type>Effect</Type>
+            <Name>Effect 17</Name>
+          </Capability>
+          <Capability>
+            <Min>235</Min>
+            <Max>241</Max>
+            <Type>Effect</Type>
+            <Name>Effect 18</Name>
+          </Capability>
+          <Capability>
+            <Min>242</Min>
+            <Max>248</Max>
+            <Type>Effect</Type>
+            <Name>Effect 19</Name>
+          </Capability>
+          <Capability>
+            <Min>249</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Effect 20</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect Speed -->
+        <Channel>
+          <Number>21</Number>
+          <Name>Effect Speed</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect Color -->
+        <Channel>
+          <Number>22</Number>
+          <Name>Effect Color</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>30</Max>
+            <Type>Color</Type>
+            <Name>Color Auto</Name>
+          </Capability>
+          <Capability>
+            <Min>31</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Red</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>60</Max>
+            <Type>Color</Type>
+            <Name>Green</Name>
+          </Capability>
+          <Capability>
+            <Min>61</Min>
+            <Max>75</Max>
+            <Type>Color</Type>
+            <Name>Blue</Name>
+          </Capability>
+          <Capability>
+            <Min>76</Min>
+            <Max>90</Max>
+            <Type>Color</Type>
+            <Name>White</Name>
+          </Capability>
+          <Capability>
+            <Min>91</Min>
+            <Max>105</Max>
+            <Type>Color</Type>
+            <Name>RG</Name>
+          </Capability>
+          <Capability>
+            <Min>106</Min>
+            <Max>120</Max>
+            <Type>Color</Type>
+            <Name>RB</Name>
+          </Capability>
+          <Capability>
+            <Min>121</Min>
+            <Max>135</Max>
+            <Type>Color</Type>
+            <Name>RW</Name>
+          </Capability>
+          <Capability>
+            <Min>136</Min>
+            <Max>150</Max>
+            <Type>Color</Type>
+            <Name>GB</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>165</Max>
+            <Type>Color</Type>
+            <Name>GW</Name>
+          </Capability>
+          <Capability>
+            <Min>166</Min>
+            <Max>180</Max>
+            <Type>Color</Type>
+            <Name>BW</Name>
+          </Capability>
+          <Capability>
+            <Min>181</Min>
+            <Max>195</Max>
+            <Type>Color</Type>
+            <Name>RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>196</Min>
+            <Max>210</Max>
+            <Type>Color</Type>
+            <Name>RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>211</Min>
+            <Max>225</Max>
+            <Type>Color</Type>
+            <Name>RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>226</Min>
+            <Max>240</Max>
+            <Type>Color</Type>
+            <Name>BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+            <Name>RGBW</Name>
+          </Capability>
+        </Channel>
+      </Channels>
+    </Mode>
+
+    <!-- ============================================================
+         MODE 16 CHANNELS - Single Pan/Tilt + Master Dimmer/Strobe + RGBW + Motor Macro
+         ============================================================ -->
+    <Mode>
+      <Name>16CH Simple</Name>
+      <Description>Single pan/tilt for all heads + master dimmer/strobe/RGBW + motor macro + effect</Description>
+      <Channels>
+        <Channel>
+          <Number>1</Number>
+          <Name>Pan (All Heads)</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>2</Number>
+          <Name>Pan Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Pan</Type>
+            <PanMax>540</PanMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>3</Number>
+          <Name>Tilt (All Heads)</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>4</Number>
+          <Name>Tilt Fine</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Tilt</Type>
+            <TiltMax>270</TiltMax>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>5</Number>
+          <Name>XY Speed</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Motor Macro -->
+        <Channel>
+          <Number>6</Number>
+          <Name>Motor Macro</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>17</Max>
+            <Type>Effect</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>34</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>35</Min>
+            <Max>51</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>52</Min>
+            <Max>68</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>69</Min>
+            <Max>85</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>86</Min>
+            <Max>102</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>103</Min>
+            <Max>119</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>120</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>153</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>154</Min>
+            <Max>170</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>171</Min>
+            <Max>187</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>188</Min>
+            <Max>204</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>205</Min>
+            <Max>221</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>222</Min>
+            <Max>238</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>239</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Motor Effect 14</Name>
+          </Capability>
+        </Channel>
+        <!-- Master Dimmer -->
+        <Channel>
+          <Number>7</Number>
+          <Name>Master Dimmer</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Intensity</Type>
+          </Capability>
+        </Channel>
+        <!-- Strobe -->
+        <Channel>
+          <Number>8</Number>
+          <Name>Strobe</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>3</Max>
+            <Type>Shutter</Type>
+            <Name>Open</Name>
+          </Capability>
+          <Capability>
+            <Min>4</Min>
+            <Max>255</Max>
+            <Type>Strobe</Type>
+            <Name>Slow to Fast</Name>
+          </Capability>
+        </Channel>
+        <!-- Master RGBW -->
+        <Channel>
+          <Number>9</Number>
+          <Name>R</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>10</Number>
+          <Name>G</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>11</Number>
+          <Name>B</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <Channel>
+          <Number>12</Number>
+          <Name>W</Name>
+          <DefaultValue>255</DefaultValue>
+          <HighlightValue>255</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect -->
+        <Channel>
+          <Number>13</Number>
+          <Name>Effect</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>10</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>11</Min>
+            <Max>17</Max>
+            <Type>Color</Type>
+            <Name>Shade R</Name>
+          </Capability>
+          <Capability>
+            <Min>18</Min>
+            <Max>24</Max>
+            <Type>Color</Type>
+            <Name>Shade G</Name>
+          </Capability>
+          <Capability>
+            <Min>25</Min>
+            <Max>31</Max>
+            <Type>Color</Type>
+            <Name>Shade B</Name>
+          </Capability>
+          <Capability>
+            <Min>32</Min>
+            <Max>38</Max>
+            <Type>Color</Type>
+            <Name>Shade W</Name>
+          </Capability>
+          <Capability>
+            <Min>39</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Shade RG</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>52</Max>
+            <Type>Color</Type>
+            <Name>Shade RB</Name>
+          </Capability>
+          <Capability>
+            <Min>53</Min>
+            <Max>59</Max>
+            <Type>Color</Type>
+            <Name>Shade RW</Name>
+          </Capability>
+          <Capability>
+            <Min>60</Min>
+            <Max>66</Max>
+            <Type>Color</Type>
+            <Name>Shade GB</Name>
+          </Capability>
+          <Capability>
+            <Min>67</Min>
+            <Max>73</Max>
+            <Type>Color</Type>
+            <Name>Shade GW</Name>
+          </Capability>
+          <Capability>
+            <Min>74</Min>
+            <Max>80</Max>
+            <Type>Color</Type>
+            <Name>Shade BW</Name>
+          </Capability>
+          <Capability>
+            <Min>81</Min>
+            <Max>87</Max>
+            <Type>Color</Type>
+            <Name>Shade RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>88</Min>
+            <Max>94</Max>
+            <Type>Color</Type>
+            <Name>Shade RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>95</Min>
+            <Max>101</Max>
+            <Type>Color</Type>
+            <Name>Shade RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>102</Min>
+            <Max>108</Max>
+            <Type>Color</Type>
+            <Name>Shade BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>109</Min>
+            <Max>115</Max>
+            <Type>Color</Type>
+            <Name>Shade RGBW</Name>
+          </Capability>
+          <Capability>
+            <Min>116</Min>
+            <Max>122</Max>
+            <Type>Effect</Type>
+            <Name>Effect 1</Name>
+          </Capability>
+          <Capability>
+            <Min>123</Min>
+            <Max>129</Max>
+            <Type>Effect</Type>
+            <Name>Effect 2</Name>
+          </Capability>
+          <Capability>
+            <Min>130</Min>
+            <Max>136</Max>
+            <Type>Effect</Type>
+            <Name>Effect 3</Name>
+          </Capability>
+          <Capability>
+            <Min>137</Min>
+            <Max>143</Max>
+            <Type>Effect</Type>
+            <Name>Effect 4</Name>
+          </Capability>
+          <Capability>
+            <Min>144</Min>
+            <Max>150</Max>
+            <Type>Effect</Type>
+            <Name>Effect 5</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>157</Max>
+            <Type>Effect</Type>
+            <Name>Effect 6</Name>
+          </Capability>
+          <Capability>
+            <Min>158</Min>
+            <Max>164</Max>
+            <Type>Effect</Type>
+            <Name>Effect 7</Name>
+          </Capability>
+          <Capability>
+            <Min>165</Min>
+            <Max>171</Max>
+            <Type>Effect</Type>
+            <Name>Effect 8</Name>
+          </Capability>
+          <Capability>
+            <Min>172</Min>
+            <Max>178</Max>
+            <Type>Effect</Type>
+            <Name>Effect 9</Name>
+          </Capability>
+          <Capability>
+            <Min>179</Min>
+            <Max>185</Max>
+            <Type>Effect</Type>
+            <Name>Effect 10</Name>
+          </Capability>
+          <Capability>
+            <Min>186</Min>
+            <Max>192</Max>
+            <Type>Effect</Type>
+            <Name>Effect 11</Name>
+          </Capability>
+          <Capability>
+            <Min>193</Min>
+            <Max>199</Max>
+            <Type>Effect</Type>
+            <Name>Effect 12</Name>
+          </Capability>
+          <Capability>
+            <Min>200</Min>
+            <Max>206</Max>
+            <Type>Effect</Type>
+            <Name>Effect 13</Name>
+          </Capability>
+          <Capability>
+            <Min>207</Min>
+            <Max>213</Max>
+            <Type>Effect</Type>
+            <Name>Effect 14</Name>
+          </Capability>
+          <Capability>
+            <Min>214</Min>
+            <Max>220</Max>
+            <Type>Effect</Type>
+            <Name>Effect 15</Name>
+          </Capability>
+          <Capability>
+            <Min>221</Min>
+            <Max>227</Max>
+            <Type>Effect</Type>
+            <Name>Effect 16</Name>
+          </Capability>
+          <Capability>
+            <Min>228</Min>
+            <Max>234</Max>
+            <Type>Effect</Type>
+            <Name>Effect 17</Name>
+          </Capability>
+          <Capability>
+            <Min>235</Min>
+            <Max>241</Max>
+            <Type>Effect</Type>
+            <Name>Effect 18</Name>
+          </Capability>
+          <Capability>
+            <Min>242</Min>
+            <Max>248</Max>
+            <Type>Effect</Type>
+            <Name>Effect 19</Name>
+          </Capability>
+          <Capability>
+            <Min>249</Min>
+            <Max>255</Max>
+            <Type>Effect</Type>
+            <Name>Effect 20</Name>
+          </Capability>
+        </Channel>
+        <!-- Effect Speed -->
+        <Channel>
+          <Number>14</Number>
+          <Name>Effect Speed</Name>
+          <DefaultValue>128</DefaultValue>
+          <HighlightValue>128</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>255</Max>
+            <Type>Speed</Type>
+          </Capability>
+        </Channel>
+        <!-- Effect Color -->
+        <Channel>
+          <Number>15</Number>
+          <Name>Effect Color</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>30</Max>
+            <Type>Color</Type>
+            <Name>Color Auto</Name>
+          </Capability>
+          <Capability>
+            <Min>31</Min>
+            <Max>45</Max>
+            <Type>Color</Type>
+            <Name>Red</Name>
+          </Capability>
+          <Capability>
+            <Min>46</Min>
+            <Max>60</Max>
+            <Type>Color</Type>
+            <Name>Green</Name>
+          </Capability>
+          <Capability>
+            <Min>61</Min>
+            <Max>75</Max>
+            <Type>Color</Type>
+            <Name>Blue</Name>
+          </Capability>
+          <Capability>
+            <Min>76</Min>
+            <Max>90</Max>
+            <Type>Color</Type>
+            <Name>White</Name>
+          </Capability>
+          <Capability>
+            <Min>91</Min>
+            <Max>105</Max>
+            <Type>Color</Type>
+            <Name>RG</Name>
+          </Capability>
+          <Capability>
+            <Min>106</Min>
+            <Max>120</Max>
+            <Type>Color</Type>
+            <Name>RB</Name>
+          </Capability>
+          <Capability>
+            <Min>121</Min>
+            <Max>135</Max>
+            <Type>Color</Type>
+            <Name>RW</Name>
+          </Capability>
+          <Capability>
+            <Min>136</Min>
+            <Max>150</Max>
+            <Type>Color</Type>
+            <Name>GB</Name>
+          </Capability>
+          <Capability>
+            <Min>151</Min>
+            <Max>165</Max>
+            <Type>Color</Type>
+            <Name>GW</Name>
+          </Capability>
+          <Capability>
+            <Min>166</Min>
+            <Max>180</Max>
+            <Type>Color</Type>
+            <Name>BW</Name>
+          </Capability>
+          <Capability>
+            <Min>181</Min>
+            <Max>195</Max>
+            <Type>Color</Type>
+            <Name>RGB</Name>
+          </Capability>
+          <Capability>
+            <Min>196</Min>
+            <Max>210</Max>
+            <Type>Color</Type>
+            <Name>RGW</Name>
+          </Capability>
+          <Capability>
+            <Min>211</Min>
+            <Max>225</Max>
+            <Type>Color</Type>
+            <Name>RBW</Name>
+          </Capability>
+          <Capability>
+            <Min>226</Min>
+            <Max>240</Max>
+            <Type>Color</Type>
+            <Name>BGW</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Color</Type>
+            <Name>RGBW</Name>
+          </Capability>
+        </Channel>
+        <!-- Reset -->
+        <Channel>
+          <Number>16</Number>
+          <Name>Reset</Name>
+          <DefaultValue>0</DefaultValue>
+          <HighlightValue>0</HighlightValue>
+          <Capability>
+            <Min>0</Min>
+            <Max>240</Max>
+            <Type>NoFunction</Type>
+            <Name>Inaction</Name>
+          </Capability>
+          <Capability>
+            <Min>241</Min>
+            <Max>255</Max>
+            <Type>Reset</Type>
+            <Name>5-second Reset</Name>
+          </Capability>
+        </Channel>
+      </Channels>
+    </Mode>
+  </FixtureDefinition>

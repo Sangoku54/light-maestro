@@ -14,8 +14,8 @@
 
 import type { PatchedFixture, FixtureTier, SavedScene, SavedChaser, FixturePos } from '../stores/showStore';
 import type { DmxFixtureDefinition, DmxFixtureCapability } from '../hooks/dmx-cues';
-import { analyzeChannels, type ChannelAnalysis, pickLaserModeCap } from './fixture-analyzer';
-import { loopWord } from './autoloop-types';
+import { analyzeChannels, type ChannelAnalysis, pickLaserModeCap, analyzeFixtureChannels } from './fixture-analyzer';
+import { loopWord, type AutoloopTimeline, type AutoloopFixture, type ChannelKey, timelineLengthBeats, clampDmx } from './autoloop-types';
 import { classifyGoboCap } from './gobo-engine';
 import { movementAt, type EffectPattern } from './effect-engine';
 import { zeroDmxOffset } from './dmx-movement';
@@ -1211,4 +1211,118 @@ export function generateLoopFromRecipe(
     default:
       return undefined;
   }
+}
+
+// Re-export theme bank builders from autoloop-themes
+export { buildColorBank, buildEffectBank, buildMatrixBank, buildMixBank, dominantCategory, type FixtureCategory } from './autoloop-themes';
+export { toAutoloopFixtures } from './autoloop-runtime';
+
+/**
+ * Convertit un AutoloopTimeline (keyframes continues) en AutoLoop (steps discrets)
+ * en échantillonnant la timeline à intervalles réguliers.
+ * Les keys contiennent déjà les adresses DMX absolues.
+ */
+export function autoloopTimelineToAutoLoop(
+  timeline: AutoloopTimeline,
+  _fixtures: AutoloopFixture[],
+  _defs: Map<string, DmxFixtureDefinition>,
+  sampleEveryBeats = 1
+): AutoLoop | undefined {
+  const lengthBeats = timelineLengthBeats(timeline);
+  const steps: AutoLoopStep[] = [];
+
+  // Grouper les keys par beat pour un accès rapide
+  const keysByBeat = new Map<number, ChannelKey[]>();
+  for (const key of timeline.keys) {
+    const beat = Math.floor(key.beat);
+    const arr = keysByBeat.get(beat);
+    if (arr) arr.push(key);
+    else keysByBeat.set(beat, [key]);
+  }
+
+  // Échantillonner à chaque beat (ou every N beats)
+  for (let beat = 0; beat < lengthBeats; beat += sampleEveryBeats) {
+    const channels: Record<number, number> = {};
+
+    // Pour chaque beat, prendre les keyframes à ce beat (ou interpoler)
+    const keysAtBeat = keysByBeat.get(beat);
+    if (keysAtBeat) {
+      for (const key of keysAtBeat) {
+        const addr = parseInt(key.channel, 10);
+        if (Number.isNaN(addr)) continue;
+        channels[addr] = clampDmx(key.value);
+      }
+    } else if (beat > 0) {
+      // Pas de keyframe à ce beat : reporter les valeurs du beat précédent
+      const prevKeys = keysByBeat.get(beat - 1);
+      if (prevKeys) {
+        for (const key of prevKeys) {
+          const addr = parseInt(key.channel, 10);
+          if (Number.isNaN(addr)) continue;
+          channels[addr] = clampDmx(key.value);
+        }
+      }
+    }
+
+    if (Object.keys(channels).length > 0) {
+      steps.push({ channels });
+    }
+  }
+
+  if (steps.length === 0) return undefined;
+
+  return {
+    id: timeline.id,
+    name: timeline.label ?? timeline.id,
+    tier: 'primary' as FixtureTier,
+    kind: 'color-chase' as AutoLoopKind,
+    fixtureIds: [], // non utilisé pour la matérialisation
+    steps,
+    speedBpm: 120,
+    direction: 'forward',
+  };
+}
+
+/**
+ * Matérialise des boucles thématiques (AutoloopTimeline) en scènes + chasers
+ * compatibles avec le système de lecture existant (AutoScript/Show Auto).
+ */
+export function materializeThemeLoops(
+  timelines: AutoloopTimeline[],
+  store: AutoLoopStoreFacade,
+  fixtures: AutoloopFixture[],
+  defs: Map<string, DmxFixtureDefinition>,
+  sampleEveryBeats = 1
+): string[] {
+  const chaserIds: string[] = [];
+
+  for (const timeline of timelines) {
+    const autoLoop = autoloopTimelineToAutoLoop(timeline, fixtures, defs, sampleEveryBeats);
+    if (!autoLoop) continue;
+
+    const holdMs = Math.max(50, Math.round(60000 / autoLoop.speedBpm));
+    const sceneIds = autoLoop.steps.map((step, i) => {
+      const sceneId = store.createScene(`${autoLoop.name} ${i + 1}`);
+      store.updateScene(sceneId, {
+        name: `${autoLoop.name} ${i + 1}`,
+        channels: step.channels,
+        fadeIn: 0,
+        fadeOut: 0,
+        duration: holdMs,
+        folder: AUTO_LOOP_FOLDER,
+      });
+      return sceneId;
+    });
+
+    const chaserId = store.createChaser(`${loopWord('autoPrefix', 'Auto')} · ${autoLoop.name}`);
+    store.updateChaser(chaserId, {
+      name: `${loopWord('autoPrefix', 'Auto')} · ${autoLoop.name}`,
+      steps: sceneIds.map((sceneId) => ({ sceneId, fadeIn: 0, hold: holdMs, fadeOut: 0 })),
+      speed: autoLoop.speedBpm,
+      direction: autoLoop.direction,
+    });
+    chaserIds.push(chaserId);
+  }
+
+  return chaserIds;
 }

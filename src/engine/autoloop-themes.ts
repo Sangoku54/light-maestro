@@ -1318,3 +1318,6 @@ export function buildThemedBanks(fixtures: AutoloopFixture[], packId?: string): 
   }
   return banks;
 }
+
+// Export individual bank builders for library integration
+export { buildColorBank, buildEffectBank, buildMatrixBank, buildMixBank, dominantCategory, type FixtureCategory };

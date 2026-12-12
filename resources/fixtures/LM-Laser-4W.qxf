@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.qlcplus.org/FixtureDefinition fixturedefinition.xsd">
+  <Manufacturer>LM</Manufacturer>
+  <Model>Laser 4W</Model>
+  <Author>Light Maestro</Author>
+  <Type>Laser</Type>
+  <Description>LM Laser 4W RGB - Generic Chinese OEM laser with built-in patterns. DMX controls pattern selection, colors, effects, positioning. Note: DMX does NOT directly control galvos - it selects pre-programmed patterns from firmware. 16 channels only.</Description>
+  <Physical>
+    <Weight>2</Weight>
+    <Width>150</Width>
+    <Height>200</Height>
+    <Depth>150</Depth>
+    <PowerConsumption>50</PowerConsumption>
+  </Physical>
+
+  <!-- Root channel definitions -->
+  <Channel Name="Laser Closure / Shutter" Preset="ShutterStrobe">
+    <Capability Min="0" Max="10" Type="Shutter" Name="Laser Off (Interlock)"/>
+    <Capability Min="11" Max="255" Type="Shutter" Name="Laser On"/>
+  </Channel>
+  <Channel Name="Color" Preset="ColorWheel">
+    <Capability Min="0" Max="69" Type="Colour" Name="Auto Color / Fixed"/>
+    <Capability Min="70" Max="255" Type="Colour" Name="Color Flow (speed by CH3)"/>
+  </Channel>
+  <Channel Name="Color Flow Speed" Preset="SpeedColor">
+    <Capability Min="0" Max="255" Type="Speed"/>
+  </Channel>
+  <Channel Name="Graphic Group" Preset="Effect">
+    <Capability Min="0" Max="7" Type="Effect" Name="Geometry"/>
+    <Capability Min="8" Max="15" Type="Effect" Name="Edge"/>
+    <Capability Min="16" Max="23" Type="Effect" Name="Christmas"/>
+    <Capability Min="24" Max="31" Type="Effect" Name="Animation 1"/>
+    <Capability Min="32" Max="39" Type="Effect" Name="Animation 2"/>
+    <Capability Min="40" Max="47" Type="Effect" Name="Animation 3"/>
+    <Capability Min="48" Max="55" Type="Effect" Name="Animation 4"/>
+    <Capability Min="56" Max="63" Type="Effect" Name="Animation 5"/>
+  </Channel>
+  <Channel Name="Graphic Pattern" Preset="Effect">
+    <Capability Min="0" Max="206" Type="Effect" Name="Patterns in Group"/>
+    <Capability Min="207" Max="255" Type="Effect" Name="Random Effects"/>
+  </Channel>
+  <Channel Name="Effect Speed" Preset="SpeedEffect">
+    <Capability Min="0" Max="255" Type="Speed"/>
+  </Channel>
+  <Channel Name="Pattern Size" Preset="BeamZoom">
+    <Capability Min="0" Max="255" Type="Beam"/>
+  </Channel>
+  <Channel Name="Auto Scaling" Preset="BeamZoom">
+    <Capability Min="0" Max="63" Type="Beam" Name="Off"/>
+    <Capability Min="64" Max="127" Type="Beam" Name="Quadrilateral"/>
+    <Capability Min="128" Max="191" Type="Beam" Name="Circular"/>
+    <Capability Min="192" Max="255" Type="Beam" Name="Other Geometric"/>
+  </Channel>
+  <Channel Name="Rotation" Preset="Pan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="H-Flip" Preset="Effect">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <Channel Name="V-Flip" Preset="Effect">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <Channel Name="Move X" Preset="Pan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Move Y" Preset="Tilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Wave X" Preset="Effect">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <Channel Name="Auto Fade" Preset="Effect">
+    <Capability Min="0" Max="63" Type="Effect" Name="Increase"/>
+    <Capability Min="64" Max="127" Type="Effect" Name="Decrease"/>
+    <Capability Min="128" Max="191" Type="Effect" Name="Ping-Pong"/>
+    <Capability Min="192" Max="255" Type="Effect" Name="Loop"/>
+  </Channel>
+  <Channel Name="Tapered Pattern" Preset="Effect">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+
+  <!-- ============================================================
+       MODE 16 CHANNELS - Pattern FX Mode (seul mode documenté)
+       ============================================================ -->
+  <Mode>
+    <Name>16CH Pattern FX</Name>
+    <Description>Pattern FX mode: shutter, color, effects, positioning via firmware patterns (16 channels)</Description>
+    <Channels>
+      <Channel Number="1">Laser Closure / Shutter</Channel>
+      <Channel Number="2">Color</Channel>
+      <Channel Number="3">Color Flow Speed</Channel>
+      <Channel Number="4">Graphic Group</Channel>
+      <Channel Number="5">Graphic Pattern</Channel>
+      <Channel Number="6">Effect Speed</Channel>
+      <Channel Number="7">Pattern Size</Channel>
+      <Channel Number="8">Auto Scaling</Channel>
+      <Channel Number="9">Rotation</Channel>
+      <Channel Number="10">H-Flip</Channel>
+      <Channel Number="11">V-Flip</Channel>
+      <Channel Number="12">Move X</Channel>
+      <Channel Number="13">Move Y</Channel>
+      <Channel Number="14">Wave X</Channel>
+      <Channel Number="15">Auto Fade</Channel>
+      <Channel Number="16">Tapered Pattern</Channel>
+    </Channels>
+  </Mode>
+</FixtureDefinition>

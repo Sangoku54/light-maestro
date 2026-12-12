@@ -1,0 +1,98 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.qlcplus.org/FixtureDefinition fixturedefinition.xsd">
+  <Manufacturer>LM</Manufacturer>
+  <Model>Moving Head 12CH 7-Strip</Model>
+  <Author>Light Maestro</Author>
+  <Type>MovingHead</Type>
+  <Description>LM Moving Head 12CH 7-Strip - Generic Chinese moving head with pan/tilt 16-bit, color wheel, pattern/gobo wheel, strobe, speed, auto/sound modes, axis auto, reset, and 7-LED RGB strip. 12 channels.</Description>
+  <Physical>
+    <Weight>5</Weight>
+    <Width>250</Width>
+    <Height>350</Height>
+    <Depth>200</Depth>
+    <PowerConsumption>80</PowerConsumption>
+  </Physical>
+
+  <!-- Root channel definitions -->
+  <Channel Name="Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Color Wheel" Preset="ColorWheel">
+    <Capability Min="0" Max="17" Type="Colour" Name="White"/>
+    <Capability Min="18" Max="34" Type="Colour" Name="Red"/>
+    <Capability Min="35" Max="51" Type="Colour" Name="Green"/>
+    <Capability Min="52" Max="68" Type="Colour" Name="Blue"/>
+    <Capability Min="69" Max="85" Type="Colour" Name="Yellow"/>
+    <Capability Min="86" Max="102" Type="Colour" Name="Cyan"/>
+    <Capability Min="103" Max="119" Type="Colour" Name="Magenta"/>
+    <Capability Min="120" Max="139" Type="Colour" Name="Amber"/>
+    <Capability Min="140" Max="255" Type="Colour" Name="Auto Color Rotation: Slow to Fast"/>
+  </Channel>
+  <Channel Name="Pattern Wheel" Preset="GoboWheel">
+    <Capability Min="0" Max="71" Type="Gobo" Name="Pattern Selection (Fixed)"/>
+    <Capability Min="72" Max="127" Type="Gobo" Name="Pattern Dither / Shake"/>
+    <Capability Min="128" Max="255" Type="Gobo" Name="Auto Pattern Rotation: Slow to Fast"/>
+  </Channel>
+  <Channel Name="Strobe" Preset="ShutterStrobe">
+    <Capability Min="0" Max="0" Type="Shutter" Name="Open (No Strobe)"/>
+    <Capability Min="1" Max="255" Type="Shutter" Name="Strobe: Slow to Fast"/>
+  </Channel>
+  <Channel Name="Pattern Select" Preset="Gobo">
+    <Capability Min="0" Max="255" Type="Gobo" Name="Pattern Select / Function"/>
+  </Channel>
+  <Channel Name="Running Speed" Preset="SpeedPanTilt">
+    <Capability Min="0" Max="255" Type="Speed" Name="Pan/Tilt Speed: Slow to Fast"/>
+  </Channel>
+  <Channel Name="Auto / Sound Mode" Preset="Effect">
+    <Capability Min="0" Max="59" Type="Effect" Name="No Function"/>
+    <Capability Min="60" Max="84" Type="Effect" Name="Auto Mode 0"/>
+    <Capability Min="85" Max="109" Type="Effect" Name="Auto Mode 1"/>
+    <Capability Min="110" Max="134" Type="Effect" Name="Auto Mode 2"/>
+    <Capability Min="135" Max="159" Type="Effect" Name="Auto Mode 3"/>
+    <Capability Min="160" Max="184" Type="Effect" Name="Sound Mode 0"/>
+    <Capability Min="185" Max="209" Type="Effect" Name="Sound Mode 1"/>
+    <Capability Min="210" Max="234" Type="Effect" Name="Sound Mode 2"/>
+    <Capability Min="235" Max="255" Type="Effect" Name="Sound Mode 3"/>
+  </Channel>
+  <Channel Name="Axis Auto / Reset" Preset="Maintenance">
+    <Capability Min="0" Max="20" Type="Maintenance" Name="No Function"/>
+    <Capability Min="21" Max="100" Type="Maintenance" Name="X Axis Auto Running"/>
+    <Capability Min="101" Max="200" Type="Maintenance" Name="Y Axis Auto Running"/>
+    <Capability Min="201" Max="249" Type="Maintenance" Name="XY Axis Auto Running"/>
+    <Capability Min="250" Max="255" Type="Maintenance" Name="Fixture Reset (hold 5 seconds)"/>
+  </Channel>
+  <Channel Name="Seven Light Strip Color" Preset="ColorWheel">
+    <Capability Min="0" Max="4" Type="Colour" Name="No Function"/>
+    <Capability Min="5" Max="109" Type="Colour" Name="Strip Color Selection (7 colors)"/>
+    <Capability Min="110" Max="255" Type="Colour" Name="Strip Auto Color Rotation"/>
+  </Channel>
+
+  <!-- Mode -->
+  <Mode>
+    <Name>12 Channel</Name>
+    <Description>12 channels: Pan, Pan Fine, Tilt, Tilt Fine, Color Wheel, Pattern Wheel, Strobe, Pattern Select, Running Speed, Auto/Sound Mode, Axis Auto/Reset, 7-LED Strip Color</Description>
+    <Channels>
+      <Channel Number="1">Pan</Channel>
+      <Channel Number="2">Pan Fine</Channel>
+      <Channel Number="3">Tilt</Channel>
+      <Channel Number="4">Tilt Fine</Channel>
+      <Channel Number="5">Color Wheel</Channel>
+      <Channel Number="6">Pattern Wheel</Channel>
+      <Channel Number="7">Strobe</Channel>
+      <Channel Number="8">Pattern Select</Channel>
+      <Channel Number="9">Running Speed</Channel>
+      <Channel Number="10">Auto / Sound Mode</Channel>
+      <Channel Number="11">Axis Auto / Reset</Channel>
+      <Channel Number="12">Seven Light Strip Color</Channel>
+    </Channels>
+  </Mode>
+</FixtureDefinition>

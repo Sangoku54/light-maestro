@@ -1,0 +1,507 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<FixtureDefinition xmlns="http://www.qlcplus.org/FixtureDefinition" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://www.qlcplus.org/FixtureDefinition fixturedefinition.xsd">
+  <Manufacturer>Generic</Manufacturer>
+  <Model>LED Tornado 5x60W</Model>
+  <Author>Light Maestro</Author>
+  <Type>MovingHead</Type>
+  <Description>5-head LED moving head (5x60W RGBW) with pan/tilt per head, motor macros, strobe, effects, and individual pixel control</Description>
+  <Physical>
+    <Weight>12</Weight>
+    <Width>450</Width>
+    <Height>350</Height>
+    <Depth>250</Depth>
+    <PowerConsumption>300</PowerConsumption>
+    <LensAngle>15</LensAngle>
+    <FocusRange>Auto</FocusRange>
+  </Physical>
+
+  <!-- Root channel definitions -->
+  <!-- Head 1 Pan/Tilt 16-bit -->
+  <Channel Name="X1 Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="X1 Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Y1 Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Y1 Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <!-- Head 2 Pan/Tilt 16-bit -->
+  <Channel Name="X2 Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="X2 Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Y2 Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Y2 Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <!-- Head 3 Pan/Tilt 16-bit -->
+  <Channel Name="X3 Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="X3 Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Y3 Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Y3 Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <!-- Head 4 Pan/Tilt 16-bit -->
+  <Channel Name="X4 Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="X4 Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Y4 Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Y4 Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <!-- Head 5 Pan/Tilt 16-bit -->
+  <Channel Name="X5 Pan" Preset="PositionPan">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="X5 Pan Fine" Preset="PositionPanFine">
+    <Capability Min="0" Max="255" Type="Pan" PanMax="540"/>
+  </Channel>
+  <Channel Name="Y5 Tilt" Preset="PositionTilt">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <Channel Name="Y5 Tilt Fine" Preset="PositionTiltFine">
+    <Capability Min="0" Max="255" Type="Tilt" TiltMax="270"/>
+  </Channel>
+  <!-- XY Speed -->
+  <Channel Name="XY Speed" Preset="SpeedPanTilt">
+    <Capability Min="0" Max="255" Type="Speed"/>
+  </Channel>
+  <!-- Master Dimmer -->
+  <Channel Name="Master Dimmer" Preset="IntensityDimmer">
+    <Capability Min="0" Max="255" Type="Intensity"/>
+  </Channel>
+  <!-- Strobe -->
+  <Channel Name="Strobe" Preset="ShutterStrobe">
+    <Capability Min="0" Max="3" Type="Shutter" Name="Open"/>
+    <Capability Min="4" Max="255" Type="Shutter" Name="Strobe Slow-Fast"/>
+  </Channel>
+  <!-- RGBW Head 1 -->
+  <Channel Name="R1" Preset="IntensityRed">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Red"/>
+  </Channel>
+  <Channel Name="G1" Preset="IntensityGreen">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Green"/>
+  </Channel>
+  <Channel Name="B1" Preset="IntensityBlue">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Blue"/>
+  </Channel>
+  <Channel Name="W1" Preset="IntensityWhite">
+    <Capability Min="0" Max="255" Type="Intensity" Name="White"/>
+  </Channel>
+  <!-- RGBW Head 2 -->
+  <Channel Name="R2" Preset="IntensityRed">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Red"/>
+  </Channel>
+  <Channel Name="G2" Preset="IntensityGreen">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Green"/>
+  </Channel>
+  <Channel Name="B2" Preset="IntensityBlue">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Blue"/>
+  </Channel>
+  <Channel Name="W2" Preset="IntensityWhite">
+    <Capability Min="0" Max="255" Type="Intensity" Name="White"/>
+  </Channel>
+  <!-- RGBW Head 3 -->
+  <Channel Name="R3" Preset="IntensityRed">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Red"/>
+  </Channel>
+  <Channel Name="G3" Preset="IntensityGreen">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Green"/>
+  </Channel>
+  <Channel Name="B3" Preset="IntensityBlue">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Blue"/>
+  </Channel>
+  <Channel Name="W3" Preset="IntensityWhite">
+    <Capability Min="0" Max="255" Type="Intensity" Name="White"/>
+  </Channel>
+  <!-- RGBW Head 4 -->
+  <Channel Name="R4" Preset="IntensityRed">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Red"/>
+  </Channel>
+  <Channel Name="G4" Preset="IntensityGreen">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Green"/>
+  </Channel>
+  <Channel Name="B4" Preset="IntensityBlue">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Blue"/>
+  </Channel>
+  <Channel Name="W4" Preset="IntensityWhite">
+    <Capability Min="0" Max="255" Type="Intensity" Name="White"/>
+  </Channel>
+  <!-- RGBW Head 5 -->
+  <Channel Name="R5" Preset="IntensityRed">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Red"/>
+  </Channel>
+  <Channel Name="G5" Preset="IntensityGreen">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Green"/>
+  </Channel>
+  <Channel Name="B5" Preset="IntensityBlue">
+    <Capability Min="0" Max="255" Type="Intensity" Name="Blue"/>
+  </Channel>
+  <Channel Name="W5" Preset="IntensityWhite">
+    <Capability Min="0" Max="255" Type="Intensity" Name="White"/>
+  </Channel>
+  <!-- Motor Macro -->
+  <Channel Name="Motor Macro" Preset="PositionPanTiltMacro">
+    <Capability Min="0" Max="17" Type="Effect" Name="Inaction"/>
+    <Capability Min="18" Max="34" Type="Effect" Name="Motor Effect 1"/>
+    <Capability Min="35" Max="51" Type="Effect" Name="Motor Effect 2"/>
+    <Capability Min="52" Max="68" Type="Effect" Name="Motor Effect 3"/>
+    <Capability Min="69" Max="85" Type="Effect" Name="Motor Effect 4"/>
+    <Capability Min="86" Max="102" Type="Effect" Name="Motor Effect 5"/>
+    <Capability Min="103" Max="119" Type="Effect" Name="Motor Effect 6"/>
+    <Capability Min="120" Max="136" Type="Effect" Name="Motor Effect 7"/>
+    <Capability Min="137" Max="153" Type="Effect" Name="Motor Effect 8"/>
+    <Capability Min="154" Max="170" Type="Effect" Name="Motor Effect 9"/>
+    <Capability Min="171" Max="187" Type="Effect" Name="Motor Effect 10"/>
+    <Capability Min="188" Max="204" Type="Effect" Name="Motor Effect 11"/>
+    <Capability Min="205" Max="221" Type="Effect" Name="Motor Effect 12"/>
+    <Capability Min="222" Max="238" Type="Effect" Name="Motor Effect 13"/>
+    <Capability Min="239" Max="255" Type="Effect" Name="Motor Effect 14"/>
+  </Channel>
+  <!-- Reset -->
+  <Channel Name="Reset" Preset="Maintenance">
+    <Capability Min="0" Max="240" Type="Maintenance" Name="No Function"/>
+    <Capability Min="241" Max="255" Type="Maintenance" Name="5-second Reset"/>
+  </Channel>
+  <!-- Shutter -->
+  <Channel Name="Shutter" Preset="ShutterStrobe">
+    <Capability Min="0" Max="3" Type="Shutter" Name="Closed"/>
+    <Capability Min="4" Max="255" Type="Shutter" Name="Strobe Slow-Fast"/>
+  </Channel>
+  <!-- Color Macro -->
+  <Channel Name="Color Macro" Preset="ColorMacro">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <!-- Gobo Macro -->
+  <Channel Name="Gobo Macro" Preset="GoboMacro">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <!-- Prism Macro -->
+  <Channel Name="Prism Macro" Preset="PrismMacro">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <!-- Focus Macro -->
+  <Channel Name="Focus Macro" Preset="Effect">
+    <Capability Min="0" Max="255" Type="Effect"/>
+  </Channel>
+  <!-- Pan/Tilt Speed -->
+  <Channel Name="Pan/Tilt Speed" Preset="SpeedPanTilt">
+    <Capability Min="0" Max="255" Type="Speed"/>
+  </Channel>
+  <!-- Control / Reset -->
+  <Channel Name="Control / Reset" Preset="Maintenance">
+    <Capability Min="0" Max="9" Type="Maintenance" Name="No Function"/>
+    <Capability Min="10" Max="19" Type="Maintenance" Name="Blackout"/>
+    <Capability Min="20" Max="29" Type="Maintenance" Name="Pan/Tilt Reset"/>
+    <Capability Min="30" Max="39" Type="Maintenance" Name="Color Reset"/>
+    <Capability Min="40" Max="49" Type="Maintenance" Name="Gobo Reset"/>
+    <Capability Min="50" Max="59" Type="Maintenance" Name="Prism Reset"/>
+    <Capability Min="60" Max="69" Type="Maintenance" Name="Focus Reset"/>
+    <Capability Min="70" Max="79" Type="Maintenance" Name="Full Reset"/>
+    <Capability Min="80" Max="255" Type="Maintenance" Name="No Function"/>
+  </Channel>
+
+  <!-- ============================================================
+       MODE 48 CHANNELS - Full control with 16-bit pan/tilt + individual RGBW per head
+       ============================================================ -->
+  <Mode>
+    <Name>48CH Extended</Name>
+    <Description>Full 16-bit pan/tilt per head + master dimmer/strobe/effect + individual RGBW per head (5 heads)</Description>
+    <Channels>
+      <!-- Head 1 Pan/Tilt 16-bit -->
+      <Channel Number="1">X1 Pan</Channel>
+      <Channel Number="2">X1 Pan Fine</Channel>
+      <Channel Number="3">Y1 Tilt</Channel>
+      <Channel Number="4">Y1 Tilt Fine</Channel>
+      <!-- Head 2 Pan/Tilt 16-bit -->
+      <Channel Number="5">X2 Pan</Channel>
+      <Channel Number="6">X2 Pan Fine</Channel>
+      <Channel Number="7">Y2 Tilt</Channel>
+      <Channel Number="8">Y2 Tilt Fine</Channel>
+      <!-- Head 3 Pan/Tilt 16-bit -->
+      <Channel Number="9">X3 Pan</Channel>
+      <Channel Number="10">X3 Pan Fine</Channel>
+      <Channel Number="11">Y3 Tilt</Channel>
+      <Channel Number="12">Y3 Tilt Fine</Channel>
+      <!-- Head 4 Pan/Tilt 16-bit -->
+      <Channel Number="13">X4 Pan</Channel>
+      <Channel Number="14">X4 Pan Fine</Channel>
+      <Channel Number="15">Y4 Tilt</Channel>
+      <Channel Number="16">Y4 Tilt Fine</Channel>
+      <!-- Head 5 Pan/Tilt 16-bit -->
+      <Channel Number="17">X5 Pan</Channel>
+      <Channel Number="18">X5 Pan Fine</Channel>
+      <Channel Number="19">Y5 Tilt</Channel>
+      <Channel Number="20">Y5 Tilt Fine</Channel>
+      <!-- XY Speed -->
+      <Channel Number="21">XY Speed</Channel>
+      <!-- Master Dimmer -->
+      <Channel Number="22">Master Dimmer</Channel>
+      <!-- Strobe -->
+      <Channel Number="23">Strobe</Channel>
+      <!-- RGBW Head 1 -->
+      <Channel Number="24">R1</Channel>
+      <Channel Number="25">G1</Channel>
+      <Channel Number="26">B1</Channel>
+      <Channel Number="27">W1</Channel>
+      <!-- RGBW Head 2 -->
+      <Channel Number="28">R2</Channel>
+      <Channel Number="29">G2</Channel>
+      <Channel Number="30">B2</Channel>
+      <Channel Number="31">W2</Channel>
+      <!-- RGBW Head 3 -->
+      <Channel Number="32">R3</Channel>
+      <Channel Number="33">G3</Channel>
+      <Channel Number="34">B3</Channel>
+      <Channel Number="35">W3</Channel>
+      <!-- RGBW Head 4 -->
+      <Channel Number="36">R4</Channel>
+      <Channel Number="37">G4</Channel>
+      <Channel Number="38">B4</Channel>
+      <Channel Number="39">W4</Channel>
+      <!-- RGBW Head 5 -->
+      <Channel Number="40">R5</Channel>
+      <Channel Number="41">G5</Channel>
+      <Channel Number="42">B5</Channel>
+      <Channel Number="43">W5</Channel>
+      <!-- Motor Macro -->
+      <Channel Number="44">Motor Macro</Channel>
+      <!-- Reset -->
+      <Channel Number="45">Reset</Channel>
+      <!-- Shutter -->
+      <Channel Number="46">Shutter</Channel>
+      <!-- Color Macro -->
+      <Channel Number="47">Color Macro</Channel>
+      <!-- Gobo Macro -->
+      <Channel Number="47">Gobo Macro</Channel>
+      <!-- Prism Macro -->
+      <Channel Number="47">Prism Macro</Channel>
+      <!-- Focus Macro -->
+      <Channel Number="47">Focus Macro</Channel>
+      <!-- Pan/Tilt Speed -->
+      <Channel Number="47">Pan/Tilt Speed</Channel>
+      <!-- Control / Reset -->
+      <Channel Number="47">Control / Reset</Channel>
+    </Channels>
+  </Mode>
+  
+  <!-- ============================================================
+       MODE 38 CHANNELS - Standard control with 8-bit pan/tilt + individual RGBW per head
+       ============================================================ -->
+  <Mode>
+    <Name>38CH Standard</Name>
+    <Description>8-bit pan/tilt per head + master dimmer/strobe + individual RGBW per head (5 heads)</Description>
+    <Channels>
+      <!-- Head 1 Pan/Tilt 8-bit -->
+      <Channel Number="1">X1 Pan</Channel>
+      <Channel Number="2">Y1 Tilt</Channel>
+      <!-- Head 2 Pan/Tilt 8-bit -->
+      <Channel Number="3">X2 Pan</Channel>
+      <Channel Number="4">Y2 Tilt</Channel>
+      <!-- Head 3 Pan/Tilt 8-bit -->
+      <Channel Number="5">X3 Pan</Channel>
+      <Channel Number="6">Y3 Tilt</Channel>
+      <!-- Head 4 Pan/Tilt 8-bit -->
+      <Channel Number="7">X4 Pan</Channel>
+      <Channel Number="8">Y4 Tilt</Channel>
+      <!-- Head 5 Pan/Tilt 8-bit -->
+      <Channel Number="9">X5 Pan</Channel>
+      <Channel Number="10">Y5 Tilt</Channel>
+      <!-- XY Speed -->
+      <Channel Number="11">XY Speed</Channel>
+      <!-- Master Dimmer -->
+      <Channel Number="12">Master Dimmer</Channel>
+      <!-- Strobe -->
+      <Channel Number="13">Strobe</Channel>
+      <!-- RGBW Head 1 -->
+      <Channel Number="14">R1</Channel>
+      <Channel Number="15">G1</Channel>
+      <Channel Number="16">B1</Channel>
+      <Channel Number="17">W1</Channel>
+      <!-- RGBW Head 2 -->
+      <Channel Number="18">R2</Channel>
+      <Channel Number="19">G2</Channel>
+      <Channel Number="20">B2</Channel>
+      <Channel Number="21">W2</Channel>
+      <!-- RGBW Head 3 -->
+      <Channel Number="22">R3</Channel>
+      <Channel Number="23">G3</Channel>
+      <Channel Number="23">B3</Channel>
+      <Channel Number="24">W3</Channel>
+      <!-- RGBW Head 4 -->
+      <Channel Number="25">R4</Channel>
+      <Channel Number="26">G4</Channel>
+      <Channel Number="27">B4</Channel>
+      <Channel Number="28">W4</Channel>
+      <!-- RGBW Head 5 -->
+      <Channel Number="29">R5</Channel>
+      <Channel Number="30">G5</Channel>
+      <Channel Number="31">B5</Channel>
+      <Channel Number="32">W5</Channel>
+      <!-- Motor Macro -->
+      <Channel Number="33">Motor Macro</Channel>
+      <!-- Reset -->
+      <Channel Number="34">Reset</Channel>
+      <!-- Shutter -->
+      <Channel Number="35">Shutter</Channel>
+      <!-- Color Macro -->
+      <Channel Number="36">Color Macro</Channel>
+      <!-- Gobo Macro -->
+      <Channel Number="36">Gobo Macro</Channel>
+      <!-- Prism Macro -->
+      <Channel Number="36">Prism Macro</Channel>
+      <!-- Focus Macro -->
+      <Channel Number="36">Focus Macro</Channel>
+      <!-- Pan/Tilt Speed -->
+      <Channel Number="36">Pan/Tilt Speed</Channel>
+      <!-- Control / Reset -->
+      <Channel Number="36">Control / Reset</Channel>
+    </Channels>
+  </Mode>
+  
+  <!-- ============================================================
+       MODE 32 CHANNELS - 16-bit pan/tilt per head + master dimmer/strobe + RGBW per head (no macros)
+       ============================================================ -->
+  <Mode>
+    <Name>32CH Extended</Name>
+    <Description>16-bit pan/tilt per head + master dimmer/strobe + individual RGBW per head (no macros)</Description>
+    <Channels>
+      <!-- Head 1 Pan/Tilt 16-bit -->
+      <Channel Number="1">X1 Pan</Channel>
+      <Channel Number="2">X1 Pan Fine</Channel>
+      <Channel Number="3">Y1 Tilt</Channel>
+      <Channel Number="4">Y1 Tilt Fine</Channel>
+      <!-- Head 2 -->
+      <Channel Number="5">X2 Pan</Channel>
+      <Channel Number="6">X2 Pan Fine</Channel>
+      <Channel Number="7">Y2 Tilt</Channel>
+      <Channel Number="8">Y2 Tilt Fine</Channel>
+      <!-- Head 3 -->
+      <Channel Number="9">X3 Pan</Channel>
+      <Channel Number="10">X3 Pan Fine</Channel>
+      <Channel Number="11">Y3 Tilt</Channel>
+      <Channel Number="12">Y3 Tilt Fine</Channel>
+      <!-- Head 4 -->
+      <Channel Number="13">X4 Pan</Channel>
+      <Channel Number="14">X4 Pan Fine</Channel>
+      <Channel Number="15">Y4 Tilt</Channel>
+      <Channel Number="16">Y4 Tilt Fine</Channel>
+      <!-- Head 5 -->
+      <Channel Number="17">X5 Pan</Channel>
+      <Channel Number="18">X5 Pan Fine</Channel>
+      <Channel Number="19">Y5 Tilt</Channel>
+      <Channel Number="20">Y5 Tilt Fine</Channel>
+      <!-- XY Speed -->
+      <Channel Number="21">XY Speed</Channel>
+      <!-- Master Dimmer -->
+      <Channel Number="22">Master Dimmer</Channel>
+      <!-- Strobe -->
+      <Channel Number="23">Strobe</Channel>
+      <!-- RGBW Head 1-5 (20 channels) - only 11 slots left, so only first 2 heads + partial -->
+      <Channel Number="24">R1</Channel>
+      <Channel Number="25">G1</Channel>
+      <Channel Number="26">B1</Channel>
+      <Channel Number="27">W1</Channel>
+      <Channel Number="28">R2</Channel>
+      <Channel Number="29">G2</Channel>
+      <Channel Number="30">B2</Channel>
+      <Channel Number="31">W2</Channel>
+      <Channel Number="32">R3</Channel>
+    </Channels>
+  </Mode>
+  
+  <!-- ============================================================
+       MODE 22 CHANNELS - 8-bit pan/tilt per head + master dimmer/strobe + RGBW master
+       ============================================================ -->
+  <Mode>
+    <Name>22CH Basic</Name>
+    <Description>8-bit pan/tilt per head + master dimmer/strobe + RGBW master</Description>
+    <Channels>
+      <!-- Head 1-5 Pan/Tilt 8-bit -->
+      <Channel Number="1">X1 Pan</Channel>
+      <Channel Number="2">Y1 Tilt</Channel>
+      <Channel Number="3">X2 Pan</Channel>
+      <Channel Number="4">Y2 Tilt</Channel>
+      <Channel Number="5">X3 Pan</Channel>
+      <Channel Number="6">Y3 Tilt</Channel>
+      <Channel Number="7">X4 Pan</Channel>
+      <Channel Number="8">Y4 Tilt</Channel>
+      <Channel Number="9">X5 Pan</Channel>
+      <Channel Number="10">Y5 Tilt</Channel>
+      <!-- XY Speed -->
+      <Channel Number="11">XY Speed</Channel>
+      <!-- Master Dimmer -->
+      <Channel Number="12">Master Dimmer</Channel>
+      <!-- Strobe -->
+      <Channel Number="13">Strobe</Channel>
+      <!-- Master RGBW -->
+      <Channel Number="14">R1</Channel>
+      <Channel Number="15">G1</Channel>
+      <Channel Number="16">B1</Channel>
+      <Channel Number="17">W1</Channel>
+      <!-- Motor Macro -->
+      <Channel Number="18">Motor Macro</Channel>
+      <!-- Reset -->
+      <Channel Number="19">Reset</Channel>
+      <!-- Shutter -->
+      <Channel Number="20">Shutter</Channel>
+      <!-- Color Macro -->
+      <Channel Number="21">Color Macro</Channel>
+      <!-- Gobo Macro -->
+      <Channel Number="21">Gobo Macro</Channel>
+      <!-- Prism Macro -->
+      <Channel Number="21">Prism Macro</Channel>
+      <!-- Focus Macro -->
+      <Channel Number="21">Focus Macro</Channel>
+      <!-- Pan/Tilt Speed -->
+      <Channel Number="21">Pan/Tilt Speed</Channel>
+      <!-- Control / Reset -->
+      <Channel Number="21">Control / Reset</Channel>
+    </Channels>
+  </Mode>
+  
+  <!-- ============================================================
+       MODE 16 CHANNELS - Single pan/tilt for all heads + master dimmer/strobe + RGBW
+       ============================================================ -->
+  <Mode>
+    <Name>16CH Simple</Name>
+    <Description>Single pan/tilt for all heads + master dimmer/strobe/RGBW + motor macro</Description>
+    <Channels>
+      <Channel Number="1">X1 Pan</Channel>
+      <Channel Number="2">X1 Pan Fine</Channel>
+      <Channel Number="3">Y1 Tilt</Channel>
+      <Channel Number="4">Y1 Tilt Fine</Channel>
+      <Channel Number="5">XY Speed</Channel>
+      <Channel Number="6">Motor Macro</Channel>
+      <Channel Number="7">Master Dimmer</Channel>
+      <Channel Number="8">Strobe</Channel>
+      <Channel Number="9">R1</Channel>
+      <Channel Number="10">G1</Channel>
+      <Channel Number="11">B1</Channel>
+      <Channel Number="12">W1</Channel>
+      <Channel Number="13">Color Macro</Channel>
+      <Channel Number="14">Effect Speed</Channel>
+      <Channel Number="15">Effect Color</Channel>
+      <Channel Number="16">Reset</Channel>
+    </Channels>
+  </Mode>
+</FixtureDefinition>

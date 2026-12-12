@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { clampRect } from '../components/clampedpopup';
 import { generateAllThumbnails, getVariantsForCategory, type ThumbnailVariant } from '../utils/fixtureThumbnails';
 import { useTranslation } from 'react-i18next';
-import { Plus, Play, Pause, Square, Trash2, GripVertical, Search, X, Edit2, Check, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Zap, Save, FolderPlus, Maximize2, Type, Copy } from 'lucide-react';
+import { Plus, Play, Pause, Square, Trash2, GripVertical, Search, X, Edit2, Check, AlertTriangle, ChevronDown, ChevronLeft, ChevronRight, Zap, Save, FolderPlus, Maximize2, Type, Copy, FileText } from 'lucide-react';
 import { useAppStore } from '../stores/appStore';
 import { useShowStore, getFixtureColor, type PatchedFixture, type FixtureGroup, type SavedScene, type SavedChaser, type ChaserStep, type SavedCueList, type CueListCue, type ShowUniverse, type StageScene } from '../stores/showStore';
 import { normalizeRoster, rosterFromBandConfig, type MusicianRoster } from '../utils/musicians';
@@ -8301,6 +8301,9 @@ const FixtureEditorModal: React.FC<{ onClose: () => void; preloadedFixture?: any
   const [tab, setTab] = useState<'create' | 'edit'>(preloadedFixture ? 'edit' : 'create');
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+  const [importDialogOpen, setImportDialogOpen] = useState(false);
+  const [importText, setImportText] = useState('');
+  const [importPreview, setImportPreview] = useState<{ channels: any[]; warnings: string[]; modeName?: string } | null>(null);
 
   // Create tab
   const [manufacturer, setManufacturer] = useState(preloadedFixture?.manufacturer || '');
@@ -8600,6 +8603,18 @@ const FixtureEditorModal: React.FC<{ onClose: () => void; preloadedFixture?: any
           {tab === 'create' ? (
             /* ── CREATE NEW TAB ── */
             <div className="space-y-4">
+              {/* Import from Text button */}
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-semibold text-gray-400 uppercase tracking-wider">Create New Fixture</h4>
+                <button
+                  onClick={() => { setImportDialogOpen(true); setImportText(''); setImportPreview(null); }}
+                  className="flex items-center gap-1 px-3 py-1.5 rounded-lg text-xs font-medium text-purple-400 hover:text-purple-300 bg-purple-600/10 hover:bg-purple-600/20 border border-purple-500/30 transition-colors"
+                >
+                  <FileText size={12} className="shrink-0" />
+                  Import from Text
+                </button>
+              </div>
+              
               <div className="grid grid-cols-3 gap-3">
                 <div className="space-y-1">
                   <label className="text-[10px] text-gray-500 uppercase tracking-wider">Manufacturer</label>
@@ -8778,6 +8793,119 @@ const FixtureEditorModal: React.FC<{ onClose: () => void; preloadedFixture?: any
           )}
         </div>
 
+        {/* Import from Text Dialog */}
+        {importDialogOpen && (
+          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80" onClick={() => setImportDialogOpen(false)}>
+            <div className="bg-[#12121a] border border-gray-700 rounded-xl shadow-2xl w-[600px] max-w-[95vw] max-h-[80vh] flex flex-col" onClick={(e) => e.stopPropagation()}>
+              <div className="px-5 py-3 border-b border-gray-800/50 flex items-center justify-between">
+                <h3 className="text-sm font-bold text-white">Import Fixture from Text</h3>
+                <button onClick={() => setImportDialogOpen(false)} className="text-gray-500 hover:text-white p-1"><X size={20} /></button>
+              </div>
+              <div className="flex-1 overflow-y-auto p-5 space-y-4">
+                <p className="text-[10px] text-gray-500">
+                  Paste a fixture channel table (copied from PDF, Excel, or website). Supported formats:
+                </p>
+                <ul className="text-[10px] text-gray-500 list-disc list-inside space-y-1">
+                  <li><code>1 | Pan | 0-255 | 540°</code> (pipe-separated)</li>
+                  <li><code>1\tPan\t0-255\t540°</code> (tab-separated)</li>
+                  <li><code>1,Pan,0-255,540°</code> (CSV)</li>
+                  <li><code>1 Pan 0-255 540°</code> (space-separated)</li>
+                </ul>
+                <div className="space-y-2">
+                  <label className="block text-[10px] text-gray-500 uppercase tracking-wider">Paste table here</label>
+                  <textarea
+                    value={importText}
+                    onChange={(e) => setImportText(e.target.value)}
+                    rows={10}
+                    className="w-full bg-gray-800/50 border border-gray-700 rounded px-3 py-2 text-xs text-gray-300 outline-none focus:border-purple-500/50 font-mono"
+                    placeholder="1 | Pan | 0-255 | 540°
+2 | Pan Fine | 0-255 | 16-bit
+3 | Tilt | 0-255 | 270°
+..."
+                    spellCheck={false}
+                  />
+                  <div className="flex gap-2">
+                    <button
+                      onClick={async () => {
+                        try {
+                          const { parseFixtureText } = await import('../utils/fixture-text-import');
+                          const result = parseFixtureText(importText);
+                          setImportPreview(result);
+                        } catch (e) {
+                          setError('Parse error: ' + (e as Error).message);
+                        }
+                      }}
+                      className="px-3 py-1.5 bg-purple-600/30 border border-purple-500/30 rounded-lg text-xs text-purple-200 hover:bg-purple-600/50 transition-colors font-medium"
+                    >
+                      Parse &amp; Preview
+                    </button>
+                    <button
+                      onClick={() => { setImportDialogOpen(false); setImportText(''); setImportPreview(null); }}
+                      className="px-3 py-1.5 bg-gray-800/50 border border-gray-700 rounded-lg text-xs text-gray-300 hover:bg-gray-700 transition-colors"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+                
+                {importPreview && (
+                  <div className="bg-[#0d0d14] border border-gray-800/50 rounded-lg p-3 space-y-2 max-h-60 overflow-y-auto">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-semibold text-gray-300">
+                        Preview: {importPreview.channels.length} channel{importPreview.channels.length !== 1 ? 's' : ''}
+                        {importPreview.modeName && <span className="ml-2 text-[10px] text-gray-500">({importPreview.modeName})</span>}
+                      </h4>
+                      {importPreview.warnings.length > 0 && (
+                        <span className="text-[9px] text-yellow-400">{importPreview.warnings.length} warning{importPreview.warnings.length !== 1 ? 's' : ''}</span>
+                      )}
+                    </div>
+                    {importPreview.warnings.length > 0 && (
+                      <div className="text-[9px] text-yellow-400 bg-yellow-900/10 border border-yellow-800/20 rounded p-2 max-h-24 overflow-y-auto">
+                        {importPreview.warnings.map((w, i) => <div key={i} className="font-mono">{w}</div>)}
+                      </div>
+                    )}
+                    <div className="space-y-1 max-h-40 overflow-y-auto">
+                      {importPreview.channels.map((ch, i) => (
+                        <div key={i} className="flex items-center gap-2 text-[10px] text-gray-300 bg-gray-800/30 rounded px-2 py-1">
+                          <span className="w-5 font-mono text-gray-500">{ch.number}</span>
+                          <span className="flex-1 truncate">{ch.name}</span>
+                          <span className="px-1.5 py-0.5 bg-purple-600/20 text-purple-300 rounded text-[9px]">{ch.type}</span>
+                          <span className="text-[9px] text-gray-500 font-mono">{ch.min}–{ch.max}</span>
+                          {ch.capabilities && ch.capabilities.length > 0 && (
+                            <span className="text-[9px] text-gray-500">{ch.capabilities.length} cap{ch.capabilities.length !== 1 ? 's' : ''}</span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                    <div className="flex justify-end gap-2 pt-2 border-t border-gray-800/30">
+                      <button
+                        onClick={() => { setImportPreview(null); setImportText(''); }}
+                        className="px-3 py-1.5 bg-gray-800/50 border border-gray-700 rounded-lg text-xs text-gray-300 hover:bg-gray-700"
+                      >
+                        Edit Text
+                      </button>
+                      <button
+                        onClick={async () => {
+                          const { parsedChannelsToEditorMode } = await import('../utils/fixture-text-import');
+                          const mode = parsedChannelsToEditorMode(importPreview, importPreview.modeName || 'Imported');
+                          setCreateModes(prev => [...prev, mode]);
+                          setImportDialogOpen(false);
+                          setImportPreview(null);
+                          setImportText('');
+                          setSuccess(`Mode "${mode.name}" imported with ${mode.channels.length} channels!`);
+                        }}
+                        className="px-3 py-1.5 bg-purple-600/30 border border-purple-500/30 rounded-lg text-xs text-purple-200 hover:bg-purple-600/50 transition-colors font-medium"
+                      >
+                        <Plus size={10} className="inline mr-1" /> Add as Mode
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+        
         {/* Footer */}
         <div className="px-5 py-3 border-t border-gray-800/50 flex items-center justify-between">
           <span className="text-[10px] text-gray-600">Fixture saved to user data folder</span>

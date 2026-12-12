@@ -628,13 +628,27 @@ export class FixtureLibrary {
     return undefined;
   }
 
+  // Strip namespace prefixes from all keys in an object recursively
+  private static stripNamespaces(obj: any): any {
+    if (!obj || typeof obj !== 'object') return obj;
+    if (Array.isArray(obj)) return obj.map(FixtureLibrary.stripNamespaces);
+    const result: any = {};
+    for (const [key, value] of Object.entries(obj)) {
+      // Strip namespace prefix: {namespace}key -> key
+      const cleanKey = key.replace(/^\{[^}]+\}/, '');
+      result[cleanKey] = FixtureLibrary.stripNamespaces(value);
+    }
+    return result;
+  }
+
   async parseQLC(xml: string, filePath?: string): Promise<FixtureDefinition | null> {
     try {
       const parsed = await parseStringPromise(xml, {
         explicitArray: true,
         mergeAttrs: false,
       });
-      const fixture = parsed.FixtureDefinition;
+      // Strip namespaces from all keys
+      const fixture = FixtureLibrary.stripNamespaces(parsed.FixtureDefinition);
 
       if (!fixture) return null;
 
@@ -692,12 +706,20 @@ export class FixtureLibrary {
       // ── Parse modes ─────────────────────────────────────
       const modes: FixtureMode[] = [];
       const modeList = Array.isArray(fixture.Mode) ? fixture.Mode : fixture.Mode ? [fixture.Mode] : [];
+      console.log('[parseQLC] modeList length:', modeList.length, 'fixture keys:', Object.keys(fixture));
 
       for (const mode of modeList) {
         const modeName = mode.$?.Name || 'Default';
         const channels: FixtureChannel[] = [];
 
-        const modeChList = Array.isArray(mode.Channel) ? mode.Channel : mode.Channel ? [mode.Channel] : [];
+        // Handle both <Channel> direct children and <Channels><Channel>...</Channels> wrapper
+        const modeChannelsWrapper = mode.Channels?.[0];
+        const modeChList = Array.isArray(mode.Channel) ? mode.Channel
+          : mode.Channel ? [mode.Channel]
+          : (modeChannelsWrapper && Array.isArray(modeChannelsWrapper.Channel) ? modeChannelsWrapper.Channel
+            : modeChannelsWrapper && modeChannelsWrapper.Channel ? [modeChannelsWrapper.Channel]
+            : []);
+        console.log('[parseQLC] mode:', modeName, 'channels:', modeChList.length);
         for (const mch of modeChList) {
           // Mode channels reference root channels by name (in text content _)
           const refName = (mch._ || mch.$?.Name || '').trim();

@@ -1,0 +1,432 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Fixture>
+  <Name>8-Segment RGB Bar 24CH</Name>
+  <Manufacturer>Generic Chinese</Manufacturer>
+  <Model>CN_8SEG_RGB_24CH</Model>
+  <Author>Extracted from JPEG EXIF/OCR</Author>
+  <Description>
+Barre / Panneau LED 8 segments RGB — 24 canaux DMX.
+Chaque segment dispose de 3 canaux (Rouge, Vert, Bleu) pour un contrôle couleur complet.
+Mode: 24CH (P0001) Eight-segment mode.
+
+CANAUX (24 CH):
+Segments 1 à 8, chacun: R, G, B (0-255 = dark to bright)
+
+CH1  = Segment 1 Red
+CH2  = Segment 1 Green
+CH3  = Segment 1 Blue
+CH4  = Segment 2 Red
+CH5  = Segment 2 Green
+CH6  = Segment 2 Blue
+CH7  = Segment 3 Red
+CH8  = Segment 3 Green
+CH9  = Segment 3 Blue
+CH10 = Segment 4 Red
+CH11 = Segment 4 Green
+CH12 = Segment 4 Blue
+CH13 = Segment 5 Red
+CH14 = Segment 5 Green
+CH15 = Segment 5 Blue
+CH16 = Segment 6 Red
+CH17 = Segment 6 Green
+CH18 = Segment 6 Blue
+CH19 = Segment 7 Red
+CH20 = Segment 7 Green
+CH21 = Segment 7 Blue
+CH22 = Segment 8 Red
+CH23 = Segment 8 Green
+CH24 = Segment 8 Blue
+
+Tous les canaux: 0 = éteint (dark), 255 = plein (bright).
+Pas de modes supplémentaires, pas de strobe, pas de macros — contrôle direct par segment.
+
+Usage: Barres LED, panneaux, lignes architecturales, pixel mapping.
+Compatible pixel mapping QLC+ (8 pixels RGB).
+
+Source: 20261211_155134.jpg
+  </Description>
+  <Type>Dimmer</Type>
+  <Channels>
+    <!-- Segment 1 -->
+    <Channel>
+      <Number>1</Number>
+      <Name>Segment 1 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>2</Number>
+      <Name>Segment 1 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>3</Number>
+      <Name>Segment 1 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 2 -->
+    <Channel>
+      <Number>4</Number>
+      <Name>Segment 2 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>5</Number>
+      <Name>Segment 2 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>6</Number>
+      <Name>Segment 2 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 3 -->
+    <Channel>
+      <Number>7</Number>
+      <Name>Segment 3 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>8</Number>
+      <Name>Segment 3 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>9</Number>
+      <Name>Segment 3 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 4 -->
+    <Channel>
+      <Number>10</Number>
+      <Name>Segment 4 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>11</Number>
+      <Name>Segment 4 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>12</Number>
+      <Name>Segment 4 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 5 -->
+    <Channel>
+      <Number>13</Number>
+      <Name>Segment 5 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>14</Number>
+      <Name>Segment 5 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>15</Number>
+      <Name>Segment 5 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 6 -->
+    <Channel>
+      <Number>16</Number>
+      <Name>Segment 6 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>17</Number>
+      <Name>Segment 6 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>18</Number>
+      <Name>Segment 6 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 7 -->
+    <Channel>
+      <Number>19</Number>
+      <Name>Segment 7 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>20</Number>
+      <Name>Segment 7 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>21</Number>
+      <Name>Segment 7 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- Segment 8 -->
+    <Channel>
+      <Number>22</Number>
+      <Name>Segment 8 Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>23</Number>
+      <Name>Segment 8 Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+    <Channel>
+      <Number>24</Number>
+      <Name>Segment 8 Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+  </Channels>
+  <Modes>
+    <Mode>
+      <Name>24 Channel (8-Segment RGB)</Name>
+      <Channels>1 2 3 4 5 6 7 8 9 10 11 12 13 14 15 16 17 18 19 20 21 22 23 24</Channels>
+    </Mode>
+  </Modes>
+</Fixture>

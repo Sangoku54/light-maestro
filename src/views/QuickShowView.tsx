@@ -43,6 +43,7 @@ import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
 import { QuickResourceLibrary, type QuickLibraryKind } from '../components/QuickResourceLibrary';
+import { THEME_PACKS } from '../engine/autoloop-themes';
 import { Stage3D } from './Stage3D';
 import TrackTimeline from './TrackTimeline';
 import type { EfxTrack, EfxTrackEntry, ColorTrack, ColorTrackEntry, StrobeTrack, StrobeTrackEntry, DimmerTrack, DimmerTrackEntry, ChaserTrack, ChaserTrackEntry, ShowTrack, ShowTrackEntry, SceneTrack, SceneTrackEntry, MatrixTrack, MatrixTrackEntry, BlackoutTrack, BlackoutTrackEntry } from './TrackTimeline';
@@ -2004,12 +2005,13 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
   const efxEntryMenuRef = useRef<HTMLDivElement>(null);
 
   const sceneEntities = useShowStore(s => s.scenes);
+  const sceneFolders = useShowStore(s => s.sceneFolders);
   const chaserEntities = useShowStore(s => s.chasers);
   const showEntities = useShowStore(s => s.shows);
   showsRef.current = showEntities;
   const cueListEntities = useShowStore(s => s.cueLists);
   const effectEntities = useShowStore(s => s.effects).filter((e: any) => !e.id.startsWith('builtin-efx-'));
-  const entitySceneList = useMemo(() => sceneEntities.map(s => ({ id: s.id, name: s.name })), [sceneEntities]);
+  const entitySceneList = useMemo(() => sceneEntities.map(s => ({ id: s.id, name: s.name, folder: s.folder })), [sceneEntities]);
   const entityChaserList = useMemo(() => chaserEntities.map(c => ({ id: c.id, name: c.name })), [chaserEntities]);
   const entityCueListList = useMemo(() => cueListEntities.map(cl => ({ id: cl.id, name: cl.name })), [cueListEntities]);
   const entityEffectList = useMemo(() => effectEntities.map(e => ({ id: e.id, name: e.name })), [effectEntities]);
@@ -4281,7 +4283,7 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     }));
   }, []);
   const handleBlackoutTrackContextMenu = useCallback((trackId: string, time: number, clientX: number, clientY: number) => {
-    // Ouvrir directement la modale de sélection pour ajouter une entrée sur cette piste
+    // Open the fixture selection modal to add a new blackout entry to this track
     setPendingBlackoutTrackId(trackId);
     setPendingBlackoutTime(time);
     setBlackoutSelectedFixtures(new Set(useShowStore.getState().patchedFixtures.map(f => f.id)));
@@ -4382,15 +4384,121 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     return id;
   }, [sceneTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, matrixTracks, pushHistory]);
 
-  const handleLibraryPick = useCallback((kind: QuickLibraryKind, resource?: any) => {
-    if (kind === 'banks') {
-      setLibraryOpen(false);
-      useAppStore.getState().setQuickSidebarTab('loops');
-      return;
-    }
+  const handleLibraryPick = useCallback(async (kind: QuickLibraryKind, resource?: any) => {
     if (kind === 'blackout') {
       setLibraryOpen(false);
       handleAddBlackoutTrack();
+      return;
+    }
+    if (kind === 'bank-loop') {
+      setLibraryOpen(false);
+      // resource = { packId, bankId, slot }
+      const { packId, bankId, slot } = resource;
+      if (!packId || !bankId || !slot) {
+        console.error('[bank-loop] missing resource fields', resource);
+        return;
+      }
+      // Get the pack
+      const pack = THEME_PACKS.find(p => p.id === packId) ?? THEME_PACKS[0];
+      if (!pack) {
+        console.error('[bank-loop] pack not found', packId);
+        return;
+      }
+      // Get patched fixtures
+      const showStore = useShowStore.getState();
+      if (!showStore) {
+        console.error('[bank-loop] showStore is undefined');
+        return;
+      }
+      const patchedFixtures = showStore.patchedFixtures ?? [];
+      if (patchedFixtures.length === 0) {
+        console.warn('[bank-loop] no patched fixtures');
+        return;
+      }
+      // Load fixture definitions
+      const defIds = [...new Set(patchedFixtures.map(f => f.fixtureDefId))];
+      const defs = await loadFixtureDefinitions(defIds);
+      if (!defs) {
+        console.error('[bank-loop] loadFixtureDefinitions returned undefined');
+        return;
+      }
+      const fixtureDefMap = new Map(defs.entries());
+      if (fixtureDefMap.size === 0) {
+        console.warn('[bank-loop] no fixture definitions loaded');
+        return;
+      }
+      // Build store facade for materializeAutoLoops
+      const storeFacade = {
+        scenes: showStore.scenes,
+        chasers: showStore.chasers,
+        createScene: (name: string) => showStore.createScene(name),
+        updateScene: (id: string, updates: any) => showStore.updateScene(id, updates),
+        deleteScene: (id: string) => showStore.deleteScene(id),
+        createChaser: (name: string) => showStore.createChaser(name),
+        updateChaser: (id: string, updates: any) => showStore.updateChaser(id, updates),
+        deleteChaser: (id: string) => showStore.deleteChaser(id),
+      };
+      // Import auto-loops functions
+      let autoLoopsModule;
+      try {
+        autoLoopsModule = await import('../engine/auto-loops');
+      } catch (e) {
+        console.error('[bank-loop] failed to import auto-loops module', e);
+        return;
+      }
+      const { generateLoopLibrary, buildColorBank, buildEffectBank, buildMatrixBank, buildMixBank, dominantCategory, toAutoloopFixtures, materializeThemeLoops } = autoLoopsModule;
+      if (!buildColorBank || !buildEffectBank || !buildMatrixBank || !buildMixBank || !dominantCategory || !toAutoloopFixtures || !materializeThemeLoops) {
+        console.error('[bank-loop] missing exports from auto-loops module');
+        return;
+      }
+      // Convert patched fixtures to autoloop fixtures
+      const universes = showStore.universes ?? [];
+      const fixturePositions = showStore.fixturePositions ?? {};
+      let autoloopFixtures;
+      try {
+        autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefMap, universes, fixturePositions);
+      } catch (e) {
+        console.error('[bank-loop] toAutoloopFixtures failed', e);
+        return;
+      }
+      if (!autoloopFixtures || autoloopFixtures.length === 0) {
+        console.warn('[bank-loop] no autoloop fixtures generated');
+        return;
+      }
+      // Build the bank for the selected theme/bank
+      const category = dominantCategory(autoloopFixtures);
+      if (!category) {
+        console.warn('[bank-loop] dominantCategory returned undefined');
+        return;
+      }
+      let bankLoops: any[] = [];
+      const bankTheme = bankId; // 'couleurs' | 'effets' | 'matrice' | 'mix'
+      try {
+        if (bankTheme === 'couleurs') bankLoops = buildColorBank(autoloopFixtures, category, pack);
+        else if (bankTheme === 'effets') bankLoops = buildEffectBank(autoloopFixtures, category, pack);
+        else if (bankTheme === 'matrice') bankLoops = buildMatrixBank(autoloopFixtures, category, pack);
+        else if (bankTheme === 'mix') bankLoops = buildMixBank(autoloopFixtures, category, pack);
+      } catch (e) {
+        console.error('[bank-loop] build bank failed', e);
+        return;
+      }
+      if (!bankLoops || bankLoops.length === 0) {
+        console.warn('[bank-loop] bank returned empty', bankTheme);
+        return;
+      }
+      // Get the specific slot (0-indexed)
+      const loop = bankLoops[slot - 1];
+      if (!loop) {
+        console.warn('[bank-loop] slot not found', slot, 'max:', bankLoops.length);
+        return;
+      }
+      // Materialize this single theme loop (AutoloopTimeline -> scenes + chaser)
+      const chaserIds = materializeThemeLoops([loop], storeFacade, autoloopFixtures, fixtureDefMap);
+      if (chaserIds.length === 0) return;
+      const chaserId = chaserIds[0];
+      // Insert into chaser track
+      const trackId = ensureLibraryTrack('chaser');
+      handleInsertChaserToTrack(trackId, 0, chaserId, loop.label);
       return;
     }
     const trackId = ensureLibraryTrack(kind);
@@ -7055,17 +7163,45 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
           }}
         />
       )}
-      {libraryOpen && (
-        <QuickResourceLibrary
-          scenes={sceneEntities.map(s => ({ id: s.id, name: s.name }))}
-          effects={effectEntities}
-          chasers={entityChaserList}
-          shows={showEntities.map(s => ({ id: s.id, name: s.name }))}
-          matrices={entityMatrixList}
-          onPick={handleLibraryPick}
-          onClose={() => setLibraryOpen(false)}
-        />
-      )}
+      <QuickResourceLibrary
+        scenes={entitySceneList}
+        effects={effectEntities}
+        chasers={entityChaserList}
+        shows={showEntities.map(s => ({ id: s.id, name: s.name }))}
+        matrices={entityMatrixList}
+        sceneFolders={sceneFolders}
+        themePacks={THEME_PACKS}
+        generateBankLoops={async (packId, bankId) => {
+          const pack = THEME_PACKS.find(p => p.id === packId) ?? THEME_PACKS[0];
+          const showStore = useShowStore.getState();
+          const patchedFixtures = showStore.patchedFixtures ?? [];
+          if (patchedFixtures.length === 0) return [];
+          const defIds = [...new Set(patchedFixtures.map(f => f.fixtureDefId))];
+          const defs = await loadFixtureDefinitions(defIds);
+          if (!defs) return [];
+          const fixtureDefMap = new Map(defs.entries());
+          if (fixtureDefMap.size === 0) return [];
+          const { buildColorBank, buildEffectBank, buildMatrixBank, buildMixBank, dominantCategory, toAutoloopFixtures } = await import('../engine/auto-loops');
+          const universes = showStore.universes ?? [];
+          const fixturePositions = showStore.fixturePositions ?? {};
+          const autoloopFixtures = toAutoloopFixtures(patchedFixtures, fixtureDefMap, universes, fixturePositions);
+          if (!autoloopFixtures || autoloopFixtures.length === 0) return [];
+          const category = dominantCategory(autoloopFixtures);
+          let bankLoops: any[] = [];
+          if (bankId === 'couleurs') bankLoops = buildColorBank(autoloopFixtures, category, pack);
+          else if (bankId === 'effets') bankLoops = buildEffectBank(autoloopFixtures, category, pack);
+          else if (bankId === 'matrice') bankLoops = buildMatrixBank(autoloopFixtures, category, pack);
+          else if (bankId === 'mix') bankLoops = buildMixBank(autoloopFixtures, category, pack);
+          return bankLoops.slice(0, 32).map((loop, i) => ({
+            slot: i + 1,
+            label: loop.label ?? `Slot ${i + 1}`,
+            swatch: loop.swatch,
+          }));
+        }}
+        onPick={handleLibraryPick}
+        onClose={() => setLibraryOpen(false)}
+        isOpen={libraryOpen}
+      />
     </div>
   );
 };

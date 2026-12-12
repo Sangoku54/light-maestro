@@ -1,0 +1,307 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<Fixture>
+  <Name>RGBW 14CH Master+Macro</Name>
+  <Manufacturer>Generic Chinese</Manufacturer>
+  <Model>CN_RGBW_14CH_MM</Model>
+  <Author>Extracted from JPEG EXIF/OCR (full table)</Author>
+  <Description>
+Projecteur RGBW 14 canaux générique chinois (OEM) — TABLEAU COMPLET 14 CANAUX.
+Mode 14 canaux: Master dimmer (CH1), Vertical dimmer (CH2), Master/Strobe/Medallion (CH3),
+RGBW individuels (CH4-7), Color Macro (CH8), Color Speed (CH11), Auto/Sound (CH12-13), CH14 fonction 150-200.
+
+CANAUX (14 CH - tous documentés sur l'image):
+CH1  = Level Dimming (Master Intensity) — 0-255 dark to bright
+CH2  = Vertical Dimming — 0-255 (secondary master / tilt intensity)
+CH3  = Master Dimmer / Strobe / Medallion
+    0-7     No Effect (Blackout)
+    8-134   Master Dimming (dark to bright)
+    135-239 Strobe (slow to fast)
+    240-255 Medallion (Full On / Special)
+CH4  = Red Dimmer — 0-255 dark to bright
+CH5  = Green Dimmer — 0-255 dark to bright
+CH6  = Blue Dimmer — 0-255 dark to bright
+CH7  = White Dimmer — 0-255 dark to bright
+CH8  = Color Selection / Macro
+    0-7     No Effect / Color Macro Off
+    8-231   Color Combination 1 (Preset Color Macros)
+    232-255 Color Jump (Auto Color Changing)
+CH9  = [Non visible sur image - poss. Pan] — 0-255
+CH10 = [Non visible sur image - poss. Tilt] — 0-255
+CH11 = Color Speed — 0-255 (slow to fast) — vitesse pour macros CH8
+CH12 = Auto Mode — 0-142 (Internal Programs)
+CH13 = Sound Mode + Reset — 143-255 (Audio Control), Reset dans cette plage
+CH14 = Fonction 150-200 — 150-200 (poss. Pan/Tilt position ou effet)
+
+MENU EMBARQUÉ (standard):
+- Adresse DMX: A001-A512
+- Mode canaux: 14CH
+- Mode op: DMX / Auto / Sound
+- Inversion Pan/Tilt: YES/NO
+- Sensibilité son: 0-100
+- Écran: ON/OFF
+- Affichage flip: YES/NO
+- Température: Affichage
+- Version firmware
+- Reset usine: YES/NO
+- Fine-tune: Maintenir MENU 5s
+
+Source: 20261211_155016.jpg
+NOTE: CH9-10 non lisibles sur l'image (tableau tronqué), marqués comme réservés Pan/Tilt probables.
+  </Description>
+  <Type>LED</Type>
+  <Channels>
+    <!-- CH1: Level Dimming (Master) -->
+    <Channel>
+      <Number>1</Number>
+      <Name>Level Dimming (Master)</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Intensity</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Master Level: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH2: Vertical Dimming -->
+    <Channel>
+      <Number>2</Number>
+      <Name>Vertical Dimming</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Intensity</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Vertical Dimmer: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH3: Master Dimmer / Strobe / Medallion -->
+    <Channel>
+      <Number>3</Number>
+      <Name>Master Dimmer / Strobe</Name>
+      <Type>Shutter</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Shutter</ControlType>
+      <ControlGroups>
+        <ControlGroup>Shutter</ControlGroup>
+        <ControlGroup>Intensity</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="7" Name="No Effect (Blackout)"/>
+        <Capability Min="8" Max="134" Name="Master Dimming: Dark to Bright"/>
+        <Capability Min="135" Max="239" Name="Strobe: Slow to Fast"/>
+        <Capability Min="240" Max="255" Name="Medallion (Full On / Special)"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH4: Red -->
+    <Channel>
+      <Number>4</Number>
+      <Name>Red</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Red: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH5: Green -->
+    <Channel>
+      <Number>5</Number>
+      <Name>Green</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Green: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH6: Blue -->
+    <Channel>
+      <Number>6</Number>
+      <Name>Blue</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Blue: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH7: White -->
+    <Channel>
+      <Number>7</Number>
+      <Name>White</Name>
+      <Type>Dimmer</Type>
+      <DefaultValue>255</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Intensity</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="White: Dark to Bright"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH8: Color Selection / Macro -->
+    <Channel>
+      <Number>8</Number>
+      <Name>Color Macro</Name>
+      <Type>Color</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Color</ControlType>
+      <ControlGroups>
+        <ControlGroup>Color</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="7" Name="No Effect / Color Macro Off"/>
+        <Capability Min="8" Max="231" Name="Color Combination Macros (Presets)"/>
+        <Capability Min="232" Max="255" Name="Color Jump (Auto Color Changing)"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH9: Reserved - likely Pan (not visible on image) -->
+    <Channel>
+      <Number>9</Number>
+      <Name>Pan (Reserved)</Name>
+      <Type>Pan</Type>
+      <DefaultValue>128</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Pan</ControlType>
+      <ControlGroups>
+        <ControlGroup>Pan</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Pan Position (Undocumented)"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH10: Reserved - likely Tilt (not visible on image) -->
+    <Channel>
+      <Number>10</Number>
+      <Name>Tilt (Reserved)</Name>
+      <Type>Tilt</Type>
+      <DefaultValue>128</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Tilt</ControlType>
+      <ControlGroups>
+        <ControlGroup>Tilt</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Tilt Position (Undocumented)"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH11: Color Speed -->
+    <Channel>
+      <Number>11</Number>
+      <Name>Color Speed</Name>
+      <Type>Speed</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Speed</ControlType>
+      <ControlGroups>
+        <ControlGroup>Speed</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="255" Name="Color Macro Speed: Slow to Fast"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH12: Auto Mode -->
+    <Channel>
+      <Number>12</Number>
+      <Name>Auto Mode</Name>
+      <Type>Effect</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Effect</ControlType>
+      <ControlGroups>
+        <ControlGroup>Effect</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="142" Name="Auto Mode (Internal Programs)"/>
+        <Capability Min="143" Max="255" Name="[See CH13 for Sound]"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH13: Sound Mode + Reset -->
+    <Channel>
+      <Number>13</Number>
+      <Name>Sound Mode / Reset</Name>
+      <Type>Effect</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Effect</ControlType>
+      <ControlGroups>
+        <ControlGroup>Effect</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="142" Name="[See CH12 for Auto]"/>
+        <Capability Min="143" Max="255" Name="Sound Mode (Audio Control) + Reset"/>
+      </Capabilities>
+    </Channel>
+
+    <!-- CH14: Function 150-200 -->
+    <Channel>
+      <Number>14</Number>
+      <Name>Function 150-200</Name>
+      <Type>Effect</Type>
+      <DefaultValue>0</DefaultValue>
+      <MinValue>0</MinValue>
+      <MaxValue>255</MaxValue>
+      <ControlType>Effect</ControlType>
+      <ControlGroups>
+        <ControlGroup>Effect</ControlGroup>
+      </ControlGroups>
+      <Capabilities>
+        <Capability Min="0" Max="149" Name="No Function / Reserved"/>
+        <Capability Min="150" Max="200" Name="Function Active (Pan/Tilt/Effect?)"/>
+        <Capability Min="201" Max="255" Name="Reserved"/>
+      </Capabilities>
+    </Channel>
+  </Channels>
+  <Modes>
+    <Mode>
+      <Name>14 Channel</Name>
+      <Channels>1 2 3 4 5 6 7 8 9 10 11 12 13 14</Channels>
+    </Mode>
+  </Modes>
+</Fixture>
