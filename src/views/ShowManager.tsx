@@ -20,6 +20,7 @@ import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
 import { audioKeyOf, audioSourceForShowItem, resolveAudioUrlWithFallback } from '../utils/project-audio';
 import { lastAudioRemember } from '../utils/last-audio';
+import { filterAvailableAudioPresets } from '../utils/audio-resource-filter';
 import { audioCacheKey } from '../utils/audio-cache-key';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
@@ -82,6 +83,20 @@ export const ShowManager: React.FC = () => {
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
   const [addItemTrackId, setAddItemTrackId] = useState<string | null>(null);
   const [addItemBtnRect, setAddItemBtnRect] = useState<DOMRect | null>(null);
+  // Presets audio dont le fichier existe VRAIMENT (base64 embarqué, blob
+  // userData présent ou secours last-audio) : le bouton ♫ et les chips ne
+  // doivent proposer que des pistes jouables — un preset dont l'audio a
+  // disparu n'a pas lieu d'être listé (clic = item muet). `null` = vérif IPC
+  // en cours (existence des blobs seulement, aucun octet audio chargé).
+  const [audioPresets, setAudioPresets] = useState<any[] | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    setAudioPresets(null);
+    filterAvailableAudioPresets(songPresets)
+      .then((list) => { if (!cancelled) setAudioPresets(list); })
+      .catch(() => { if (!cancelled) setAudioPresets([]); });
+    return () => { cancelled = true; };
+  }, [songPresets]);
   const [audioIssues, setAudioIssues] = useState<Record<string, string>>({});
   const [saveError, setSaveError] = useState<string | null>(null);
   const setAudioIssue = useCallback((itemId: string, message?: string) => {
@@ -1575,7 +1590,7 @@ export const ShowManager: React.FC = () => {
           });
           // Durée réelle depuis l'analyse du preset (secondes → ms), repli 30s :
           // une durée codée en dur écrasait tout le contenu à gauche quand le show est plus long.
-          if (track.type === 'audio') return songPresets.map((p) => {
+          if (track.type === 'audio') return (audioPresets ?? []).map((p) => {
             const sec = (p as any).trackAnalysis?.duration;
             const durMs = Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 30000;
             return { id: p.id, name: p.audioFileName || p.name, duration: durMs, audioFileBase64: p.audioFileBase64, audioRef: p.audioRef };
@@ -1598,7 +1613,11 @@ export const ShowManager: React.FC = () => {
               </div>
               {resources.length === 0 ? (
                 <div className="px-3 py-2 text-[10px] text-gray-600">
-                  No {track.type === 'efx' ? 'EFX effects' : track.type} available
+                  {track.type === 'audio'
+                    ? (audioPresets === null
+                      ? 'Vérification des pistes audio…'
+                      : 'Aucune piste audio exploitable — importez un fichier avec le bouton dossier ci-dessous')
+                    : `No ${track.type === 'efx' ? 'EFX effects' : track.type} available`}
                 </div>
               ) : (
                 resources.map((res) => (
@@ -1761,7 +1780,7 @@ export const ShowManager: React.FC = () => {
                 🎞️ {chaser.name}
               </button>
             )})}
-            {selTrack?.type === 'audio' && songPresets.map((p) => (
+            {selTrack?.type === 'audio' && (audioPresets ?? []).map((p) => (
               <button
                 key={p.id}
                 onClick={() => {
@@ -1785,8 +1804,10 @@ export const ShowManager: React.FC = () => {
                 <Crosshair size={12} className="inline mr-1" /> {efx.name}
               </button>
             ))}
-            {(!selTrack || (selTrack.type === 'scene' && scenes.length === 0) || (selTrack.type === 'chaser' && chasers.length === 0) || (selTrack.type === 'audio' && songPresets.length === 0) || (selTrack.type === 'efx' && effects.length === 0)) && (
-              <span className="text-xs text-gray-600">No {selTrack?.type === 'efx' ? 'EFX effects' : selTrack?.type || 'resources'} available. Create them in the Configuration tab first.</span>
+            {(!selTrack || (selTrack.type === 'scene' && scenes.length === 0) || (selTrack.type === 'chaser' && chasers.length === 0) || (selTrack.type === 'audio' && (audioPresets?.length ?? 0) === 0) || (selTrack.type === 'efx' && effects.length === 0)) && (
+              <span className="text-xs text-gray-600">{selTrack?.type === 'audio'
+                ? 'Aucune piste audio exploitable — importez un fichier via le bouton + de la piste (icône dossier).'
+                : `No ${selTrack?.type === 'efx' ? 'EFX effects' : selTrack?.type || 'resources'} available. Create them in the Configuration tab first.`}</span>
             )}
           </div>
         </div>
