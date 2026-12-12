@@ -83,6 +83,45 @@ export function pickAudioUrl(fileAudio: string | undefined | null, storeAudio: s
 }
 
 /**
+ * Récupère les octets d'une valeur audio : base64 nu, data URL ou vraie URL
+ * (http/https, blob, file).
+ *
+ * Les `data:` URL (payload base64) sont décodées EN PROCÈS (atob) au lieu de
+ * passer par fetch() : un WAV lourd donne une data URL de 120+ Mo, et le
+ * fetch de data URL volumineux est fragile (copie d'URL dans l'analyseur,
+ * limites internes) alors qu'un atob direct n'a pas de plafond de taille et
+ * évite un passage de plus. Le base64 nu est normalisé d'abord — fetch()
+ * d'un base64 nu échouait SILENCIEUSEMENT (URL relative → 404) : c'était un
+ * trou « audio indisponible » latent sur les anciens .lmpreset/.lmshow.
+ *
+ * Retourne null si l'input est manquant ou illisible (le caller décide de la
+ * politique de repli — jamais de crash).
+ */
+export async function audioUrlToBytes(input: string | undefined | null): Promise<ArrayBuffer | null> {
+  const target = normalizeAudioUrl(input);
+  if (!target) return null;
+  const marker = ';base64,';
+  if (target.startsWith('data:') && target.includes(marker)) {
+    try {
+      const b64 = target.slice(target.indexOf(marker) + marker.length);
+      const bin = atob(b64); // chaîne binaire : 1 octet par caractère
+      const bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      return bytes.buffer;
+    } catch {
+      return null; // base64 corrompu / tronqué
+    }
+  }
+  try {
+    const resp = await fetch(target);
+    if (!resp.ok) return null;
+    return await resp.arrayBuffer();
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Decode a base64 data URL (or any URL) into an AudioBuffer.
  * Concurrent calls for the same URL share a single decode promise.
  * Returns null when the input is missing or decoding fails.
@@ -100,8 +139,8 @@ export async function decodeAudioUrl(url: string | undefined | null): Promise<Au
 
   const p = (async () => {
     try {
-      const resp = await fetch(target);
-      const ab = await resp.arrayBuffer();
+      const ab = await audioUrlToBytes(target);
+      if (!ab) return null;
       const ctx = getSharedCtx();
       const buffer = await ctx.decodeAudioData(ab);
       _bufferCache.set(target, buffer);

@@ -56,7 +56,7 @@ export const VC_PLAYBACK_SOURCE_ID = 'vc-playback';
 export const VC_SHOW_SOURCE_ID = 'vc-show';
 try { dmxBridge.registerSource(VC_PLAYBACK_SOURCE_ID, 'ltp', 78); } catch { /* arbitre indisponible */ }
 try { dmxBridge.registerSource(VC_SHOW_SOURCE_ID, 'ltp', 77); } catch { /* arbitre indisponible */ }
-import { decodeAudioUrl, normalizeAudioUrl } from '../utils/audio-cache';
+import { decodeAudioUrl, audioUrlToBytes } from '../utils/audio-cache';
 import { loadFixtureDefinitions, type CueInput } from '../hooks/dmx-cues';
 import {
   computeDmxForCue,
@@ -494,8 +494,12 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
     let analysis = config.audioAnalysis;
     if (!analysis?.sections?.length) {
       console.log('[VC audioAutoScript] ré-analyse de l\'audio');
-      const resp = await fetch(normalizeAudioUrl(config.audioDataUrl) as string);
-      const buf = await resp.arrayBuffer();
+      const buf = await audioUrlToBytes(config.audioDataUrl);
+      if (!buf) {
+        console.warn('[VC audioAutoScript] audio du widget illisible — reprise sur les cues existants');
+        if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues ?? []);
+        return;
+      }
       const ctx = new AudioContext();
       const ab = await ctx.decodeAudioData(buf);
       analysis = await analyzeAudioBuffer(ab, config.audioFileName || 'audio.mp3', buf.byteLength);
@@ -685,10 +689,13 @@ async function activateLoadShow(widgetId: string, config: any): Promise<void> {
       t.type === 'audio' && (t.items || []).length > 0);
     if (!hasAudioTrack && p.audioFileBase64 && p.audioFileName) {
       try {
-        const resp = await fetch(p.audioFileBase64);
-        const blob = await resp.blob();
-        const file = new File([blob], p.audioFileName, { type: 'audio/wav' });
-        (window as any).__lm_loadAudioFile?.(file);
+        // audioUrlToBytes accepte le base64 nu (fetch() d'un base64 nu
+        // échouait SILENCIEUSEMENT avant : le widget restait muet).
+        const bytes = await audioUrlToBytes(p.audioFileBase64);
+        if (bytes) {
+          const file = new File([bytes], p.audioFileName, { type: 'audio/wav' });
+          (window as any).__lm_loadAudioFile?.(file);
+        }
       } catch { /* audio indisponible */ }
     }
 

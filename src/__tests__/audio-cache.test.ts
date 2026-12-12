@@ -50,28 +50,41 @@ describe('pickAudioUrl (audio robuste des presets — pas de perte de son)', () 
 });
 
 describe('decodeAudioUrl — base64 brut et décodages en vol', () => {
-  it('préfixe le base64 brut et partage le décodage avec la data URL équivalente', async () => {
-    const oldFetch = globalThis.fetch;
+  it('data: URL décodées EN PROCÈS (plus de fetch fragile sur les gros payloads)', async () => {
     const oldWindow = (globalThis as any).window;
-    const calls: string[] = [];
-    const raw = 'UklGRkFCQ0Q=';
+    const oldFetch = globalThis.fetch;
+    const fetched: string[] = [];
+    const decodes: ArrayBuffer[] = [];
     globalThis.fetch = vi.fn(async (input: any) => {
-      calls.push(String(input));
-      return { arrayBuffer: async () => new ArrayBuffer(8) } as any;
+      fetched.push(String(input));
+      return { ok: true, arrayBuffer: async () => new ArrayBuffer(8) } as any;
     });
     (globalThis as any).window = {
       AudioContext: class {
-        async decodeAudioData() {
+        async decodeAudioData(ab: ArrayBuffer) {
+          decodes.push(ab);
           return { length: 1, numberOfChannels: 1, sampleRate: 44100 };
         }
       },
     };
     try {
+      const raw = 'UklGRkFCQ0Q=';
       const [a, b] = await Promise.all([decodeAudioUrl(raw), decodeAudioUrl(raw)]);
       expect(a).toBe(b);
-      expect(calls).toEqual([`data:audio/mpeg;base64,${raw}`]);
+      // Aucun fetch pour les data: URL — le payload est atob'directement.
+      expect(fetched).toHaveLength(0);
+      // decodeAudioData a reçu les octets DÉCODÉS (RIFDFBCDE), pas la chaîne.
+      expect(decodes).toHaveLength(1);
+      expect(Array.from(new Uint8Array(decodes[0]))).toEqual([0x52, 0x49, 0x46, 0x46, 0x41, 0x42, 0x43, 0x44]);
+      // La data URL équivalente partage le cache (même clé normalisée) :
+      // aucun second décodage, aucun second fetch.
       await decodeAudioUrl(`data:audio/mpeg;base64,${raw}`);
-      expect(calls).toHaveLength(1);
+      expect(decodes).toHaveLength(1);
+      expect(fetched).toHaveLength(0);
+      // Les vraies URLs passent toujours par fetch.
+      await decodeAudioUrl('https://cdn.example.com/song.mp3');
+      expect(fetched).toEqual(['https://cdn.example.com/song.mp3']);
+      expect(decodes).toHaveLength(2);
     } finally {
       globalThis.fetch = oldFetch;
       if (oldWindow === undefined) delete (globalThis as any).window;

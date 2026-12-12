@@ -19,7 +19,7 @@ import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/cust
 import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
 import { audioKeyOf, audioSourceForShowItem, resolveAudioUrlWithFallback } from '../utils/project-audio';
-import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
+import { lastAudioRemember } from '../utils/last-audio';
 import { audioCacheKey } from '../utils/audio-cache-key';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
@@ -226,16 +226,19 @@ export const ShowManager: React.FC = () => {
   const startPlayback = useCallback(async () => {
     if (!selectedShow || selectedShow.tracks.length === 0) return;
 
-    const generation = ++playbackGenerationRef.current;
     const isResuming = playState === 'paused';
     if (!isResuming) {
-      // Full reset only when starting from stopped
+      // Full reset only when starting from stopped. ATTENTION : stopPlayback
+      // bump la génération — le capture doit se faire APRÈS, sinon cette
+      // lecture se voit invalider par son propre stop et retourne avant de
+      // démarrer le tick (Play mort sur tout show portant des items audio).
       stopPlayback();
     } else {
       // Clean up stale frame without resetting playhead/DMX (preserve pause position)
       if (playTimerRef.current) { cancelAnimationFrame(playTimerRef.current); playTimerRef.current = null; }
       audioSourcesRef.current = [];
     }
+    const generation = ++playbackGenerationRef.current;
 
     getAudioCtx(); // ensure context exists (unlocks audio on first user gesture)
 
@@ -254,15 +257,17 @@ export const ShowManager: React.FC = () => {
     // synchrone).
     const itemAudioUrls = new Map<string, string>();
 
-    // Résoudre toutes les URLs audio AVANT de démarrer le tick
-    const needsLastAudio = trackItems.some((track) => track.type === 'audio'
-      && track.items.some((item) => !item.audioFileBase64));
-    const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
+    // Résoudre toutes les URLs audio AVANT de démarrer le tick.
+    // PAS de préchargement du registre last-audio (180 Mo sur une machine
+    // réelle) : resolveAudioUrlWithFallback le charge paresseusement, UNIQUE-
+    // MENT si un item ne se résout pas par base64 direct / blob userData /
+    // preset jumeau. Le cas courant (blob sur disque) ne gelait plus le
+    // renderer à chaque Play.
     for (const track of trackItems) {
       if (track.type !== 'audio') continue;
       for (const item of track.items) {
         if (generation !== playbackGenerationRef.current) return;
-        const url = await resolveItemAudio(item, lastAudio);
+        const url = await resolveItemAudio(item);
         if (url) {
           itemAudioUrls.set(item.id, url);
           setAudioIssue(item.id);
@@ -447,10 +452,11 @@ export const ShowManager: React.FC = () => {
       const source = audio
         ? audioSourceForShowItem({ ...audio, resourceId: (audio as any).id }, songPresets)
         : audio;
-      const lastAudio = source?.audioFileBase64 ? {} : await lastAudioLoad();
+      // Pas de préchargement du registre last-audio : la charge paresseuse vit
+      // dans resolveAudioUrlWithFallback (le registre n'est lu que si l'item
+      // ne se résout ni par base64 ni par blob userData).
       const audioUrl = await resolveAudioUrlWithFallback(source, {
         siblings: songPresets,
-        lastAudio,
         name: source?.name,
       });
       if (!audioUrl) {
@@ -463,6 +469,19 @@ export const ShowManager: React.FC = () => {
         const realMs = Math.round(buffer.duration * 1000);
         if (!Number.isFinite(realMs) || realMs <= 0) return;
         setAudioIssue(itemId);
+        // La durée du SHOW doit couvrir la fin de l'item : le tick arrête le
+        // show (et coupe l'audio) à `show.duration` — une chanson de 4 min
+        // ajoutée sur un show de 60 s (défaut) serait coupée en plein milieu.
+        {
+          const stShow = useShowStore.getState();
+          const showForItem = stShow.shows.find((s) => s.tracks.some((tt) => tt.id === trackId));
+          if (showForItem) {
+            const itemEnd = startTime + realMs;
+            if (itemEnd > showForItem.duration) {
+              stShow.updateShow(showForItem.id, { duration: itemEnd });
+            }
+          }
+        }
         if (Math.abs(realMs - assumedMs) <= 1000) return;
         const st = useShowStore.getState();
         const show = st.shows.find((s) => s.tracks.some((t) => t.id === trackId));
@@ -777,13 +796,14 @@ export const ShowManager: React.FC = () => {
     // Avec 13 items audio, 13 `storage.get` de 55 Mo partaient d'un coup
     // (~700 Mo de pic) alors que le plafond annoncé était de 8.
     const loadAll = async () => {
-      const needsLastAudio = audioTracks.some((track) => track.items.some((item) => !item.audioFileBase64));
-      const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
+      // Pas de préchargement du registre last-audio (180 Mo possible) : le
+      // chargement paresseux vit dans la chaîne de fallback de
+      // resolveItemAudio (lu seulement si l'item n'a ni base64 ni blob).
       for (const track of audioTracks) {
         for (const item of track.items) {
           if (cancelled) return;
           if (budget <= 0) return;
-          const audioUrl = await resolveItemAudio(item, lastAudio);
+          const audioUrl = await resolveItemAudio(item);
           if (!audioUrl) {
             setAudioIssue(item.id, 'Audio indisponible');
             console.warn(`[ShowManager] waveform sans source audio : ${item.name}`);
@@ -1628,7 +1648,17 @@ export const ShowManager: React.FC = () => {
                     // (projet ouvert sur une autre machine, enveloppe sans
                     // blob) — c'est LE trou par lequel l'audio redevenait NULL.
                     void lastAudioRemember(result.fileName, result.dataUrl, result.fileName);
-                    handleAddItemToTrack(track.id, 'local-' + Date.now(), result.fileName, dur, result.dataUrl, undefined, undefined, localAudioRef);
+                    const id = handleAddItemToTrack(track.id, 'local-' + Date.now(), result.fileName, dur, result.dataUrl, undefined, undefined, localAudioRef);
+                    // Étend la durée du show à la fin de l'item (sinon le tick
+                    // arrête le show + coupe l'audio à show.duration). Le
+                    // décodage est déjà en cache (ligne 1615) : quasi gratuit.
+                    if (id) {
+                      correctAudioItemDuration(track.id, id, playheadTime, dur, {
+                        name: result.fileName,
+                        audioFileBase64: result.dataUrl,
+                        audioRef: localAudioRef,
+                      });
+                    }
                   }}
                   className="w-full text-left px-3 py-1.5 text-xs text-purple-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors border-t border-gray-700/50"
                 >

@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
+import { lastAudioInvalidate } from '../utils/last-audio';
 
 /**
  * Régression : charger un show ne doit PAS remplacer le ROUTAGE de sortie
@@ -139,6 +140,7 @@ describe('buildShowFilePayload — le .lmshow embarque son audio', () => {
     expect(payload.tracks[0].items[0].audioFileBase64).toBe('LASTAUDIO');
 
     (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({});
+    lastAudioInvalidate(); // la mémo de session garde l'état précédent sinon
     await expect(buildShowFilePayload({ show, strictAudio: true } as any))
       .rejects.toThrow('Export annulé : audio introuvable');
     delete (globalThis as any).window;
@@ -164,6 +166,7 @@ describe('buildShowFilePayload — le .lmshow embarque son audio', () => {
     (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({
       'Show global': { base64: 'SHOWAUDIO', fileName: 'global.mp3', ts: 'now' },
     });
+    lastAudioInvalidate(); // re-mock IPC : la mémo doit relire le nouvel état
     const resolved = await buildShowFilePayload({ show, strictAudio: true } as any);
     expect(resolved.audioFileBase64).toBe('SHOWAUDIO');
     expect(resolved.audioRef).toBeUndefined();
@@ -212,6 +215,7 @@ describe('buildShowFilePayload — le .lmshow embarque son audio', () => {
     (globalThis as any).window.lightMaestro.lastAudio.load = async () => ({
       'Preset B': { base64: 'LASTB', fileName: 'b.wav', ts: 'now' },
     });
+    lastAudioInvalidate(); // re-mock IPC : la mémo doit relire le nouvel état
     const payloadB = await buildShowFilePayload({ show: showB, songPresets: [presetWithoutRef], strictAudio: true } as any);
     expect(payloadB.tracks[0].items[0].audioFileBase64).toBe('LASTB');
     delete (globalThis as any).window;

@@ -24,7 +24,7 @@ import { generateLoopLibrary, loopToRecipe, LOOP_KIND_ORDER, type AutoLoop, type
 import { toAutoloopFixtures } from '../engine/autoloop-runtime';
 import { buildThemedBanks, BANK_THEMES } from '../engine/autoloop-themes';
 import type { BankManager } from '../engine/autoloop-banks';
-import { preloadAudioUrl, decodeAudioUrl, normalizeAudioUrl } from '../utils/audio-cache';
+import { preloadAudioUrl, decodeAudioUrl, normalizeAudioUrl, audioUrlToBytes } from '../utils/audio-cache';
 import { generateEfxPanTilt } from '../hooks/fixture-tracks';
 import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/show-playback';
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
@@ -1602,9 +1602,10 @@ const AudioAutoScriptConfig: React.FC<{
     setStatusText('Analyzing...');
 
     try {
-      // 1. Decode audio
-      const resp = await fetch(audioDataUrl);
-      const arrayBuffer = await resp.arrayBuffer();
+      // 1. Decode audio (atob en procès pour les data: volumineuses — plus de
+      //    fetch fragile sur un WAV de 90+ Mo).
+      const arrayBuffer = await audioUrlToBytes(audioDataUrl);
+      if (!arrayBuffer) throw new Error('Audio data illisible');
       const audioCtx = new AudioContext();
       const audioBuffer = await audioCtx.decodeAudioData(arrayBuffer);
 

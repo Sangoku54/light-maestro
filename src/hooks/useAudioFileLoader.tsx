@@ -3,6 +3,7 @@ import { useTranslation } from 'react-i18next';
 import { Upload, Play, Pause, SkipBack, SkipForward } from 'lucide-react';
 import { analyzeAudioBuffer, TrackAnalysis, TrackSection, SECTION_COLORS } from './audio-analysis';
 import type { GenreProfile } from './audio-analysis';
+import { audioUrlToBytes } from '../utils/audio-cache';
 
 /**
  * Audio File Loader — Upload & analyze MP3/WAV/FLAC for AutoScript
@@ -78,15 +79,11 @@ export function useAudioFileLoader() {
   const restoreWithAudio = useCallback(async (analysis: TrackAnalysis, dataUrl: string) => {
     setState(s => ({ ...s, isAnalyzing: true, error: null }));
     try {
-      // Use fetch to decode the data URL — handles base64 natively, no atob/corruption
-      // Normalize: if dataUrl is raw base64 (no data: prefix), prepend the audio data URL scheme
-      let audioUrl = dataUrl;
-      if (audioUrl && !audioUrl.startsWith('data:') && !audioUrl.startsWith('http')) {
-        audioUrl = 'data:audio/mp3;base64,' + audioUrl;
-      }
-      const response = await fetch(audioUrl);
-      if (!response.ok) throw new Error('Failed to fetch data URL');
-      const buf = await response.arrayBuffer();
+      // Décodage EN PROCÈS de la data URL (atob) : plus de fetch (data URL de
+      // 120+ Mo sur un gros WAV), et le base64 nu est accepté (le fetch
+      // échouait SILENCIEUSEMENT sur celui-ci).
+      const buf = await audioUrlToBytes(dataUrl);
+      if (!buf) throw new Error('Failed to load audio data');
       const ctx = getAudioContext();
       // decodeAudioData DÉTACHE buf : sa byteLength tombe à zéro. Créer le File
       // AVANT le décodage, sinon le preset suivant est sauvegardé SANS audio.
