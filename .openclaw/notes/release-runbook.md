@@ -1,6 +1,6 @@
 # Runbook — Release Windows + auto-update LWS
 
-**Dernière release : 1.0.47 (2026-11-20).** Ce document encode les pièges
+**Dernière release : 1.0.48 (2026-12-12, version écrasée avec le fix audio ShowManager).** Ce document encode les pièges
 rencontrés sur les releases. À relire AVANT chaque build de release.
 
 ---
@@ -81,6 +81,28 @@ immédiatement (taille et sha512 divergents).
 Symptôme caractéristique : le site annonce la bonne version, mais
 `latest.yml` pointe encore sur l'ancienne → « la page est à jour, la MAJ
 n'est pas proposée ».
+
+---
+
+## 0 quater. Écrasement d'une version déjà publiée (même numéro) — 1.0.48 (12/12/2026)
+
+Re-publier la même version avec un nouveau binaire (fix) :
+- GitHub : `publish:github -- <version> --tag <commit> --replace` (tag forcée +
+  remplacement des assets, `latest.yml` en dernier). Vérifié : 0 échec.
+- LWS : mêmes noms de fichiers → écrasement direct des 6 fichiers. **`latest.yml`
+  est le maillon qui échoue en silence** : un upload qui l'oublie laisse le
+  manifeste de l'ancienne version → l'auto-update reste bloqué sur l'ancienne.
+- **Piège rencontre (12/12)** : `release/` est régénéré EN PLACE par `npm run
+  dist`. Un upload du dossier fait AVANT le dernier `dist` contient les
+  binaires de l'ancienne build (tailles presque identiques, 395 o d'écart sur
+  le setup — `verify:release` le détecte par taille + sha512). Toujours uploader
+  APRÈS le `dist` final et comparer la taille exacte dans le panneau.
+- **Conséquence durable : une app déjà installée EN 1.0.48 ne se mettra JAMAIS
+  à jour vers le 1.0.48 réécrasé** (même numéro → electron-updater « à jour »)
+  → re-téléchargement manuel du setup. Les versions strictement inférieures
+  (1.0.47) se mettront à jour normalement vers le 1.0.48 réécrasé.
+- Les 3 exes 1.0.47 orphelins de `/download/` peuvent être supprimés (le
+  manifeste ne les référence plus).
 
 ---
 
