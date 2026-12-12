@@ -18,8 +18,8 @@ import { dmxBridge } from '../utils/dmx-bridge';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { mergeShowUniverses, mergeShowPatches } from '../utils/show-merge';
 import { buildShowFilePayload } from '../utils/show-file';
-import { audioSourceForShowItem, resolveAudioUrlWithFallback } from '../utils/project-audio';
-import { lastAudioLoad } from '../utils/last-audio';
+import { audioKeyOf, audioSourceForShowItem, resolveAudioUrlWithFallback } from '../utils/project-audio';
+import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
 import { audioCacheKey } from '../utils/audio-cache-key';
 import { decodeAudioUrl } from '../utils/audio-cache';
 import { sceneTouchesFixture } from '../utils/scene-fixtures';
@@ -223,7 +223,7 @@ export const ShowManager: React.FC = () => {
     return buffer;
   }, [getAudioCtx]);
 
-  const startPlayback = useCallback(() => {
+  const startPlayback = useCallback(async () => {
     if (!selectedShow || selectedShow.tracks.length === 0) return;
 
     const generation = ++playbackGenerationRef.current;
@@ -253,26 +253,24 @@ export const ShowManager: React.FC = () => {
     // userData). Résolu UNE fois avant la lecture (le tick RAF reste
     // synchrone).
     const itemAudioUrls = new Map<string, string>();
-    {
-      void (async () => {
-        const needsLastAudio = trackItems.some((track) => track.type === 'audio'
-          && track.items.some((item) => !item.audioFileBase64));
-        const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
-        for (const track of trackItems) {
-          if (track.type !== 'audio') continue;
-          for (const item of track.items) {
-            if (generation !== playbackGenerationRef.current) return;
-            const url = await resolveItemAudio(item, lastAudio);
-            if (url) {
-              itemAudioUrls.set(item.id, url);
-              setAudioIssue(item.id);
-            } else {
-              setAudioIssue(item.id, 'Audio indisponible');
-              console.warn(`[ShowManager] audio indisponible : ${item.name}`);
-            }
-          }
+
+    // Résoudre toutes les URLs audio AVANT de démarrer le tick
+    const needsLastAudio = trackItems.some((track) => track.type === 'audio'
+      && track.items.some((item) => !item.audioFileBase64));
+    const lastAudio = needsLastAudio ? await lastAudioLoad() : {};
+    for (const track of trackItems) {
+      if (track.type !== 'audio') continue;
+      for (const item of track.items) {
+        if (generation !== playbackGenerationRef.current) return;
+        const url = await resolveItemAudio(item, lastAudio);
+        if (url) {
+          itemAudioUrls.set(item.id, url);
+          setAudioIssue(item.id);
+        } else {
+          setAudioIssue(item.id, 'Audio indisponible');
+          console.warn(`[ShowManager] audio indisponible : ${item.name}`);
         }
-      })();
+      }
     }
 
     const tick = () => {
@@ -299,11 +297,18 @@ export const ShowManager: React.FC = () => {
 
       // ── Audio Track Item ───────────────────────────────────────────────
       // L'audio peut être en base64 direct OU référencé (audioRef → userData).
+      const warnedNoUrl = new Set<string>();
       for (const item of frame.endedAudioItems) startedAudios.delete(item.id);
       for (const item of frame.audioItems) {
         if (startedAudios.has(item.id)) continue;
         const itemAudioUrl = itemAudioUrls.get(item.id);
-        if (!itemAudioUrl) continue;
+        if (!itemAudioUrl) {
+          if (!warnedNoUrl.has(item.id)) {
+            warnedNoUrl.add(item.id);
+            console.warn(`[ShowManager] pas d'URL audio pour l'item ${item.id} (${item.name}) : tile marquée « Audio indisponible »`);
+          }
+          continue;
+        }
         startedAudios.add(item.id);
         const itemStart = item.startTime;
         getAudioBuffer(itemAudioUrl).then((buffer) => {
@@ -327,7 +332,7 @@ export const ShowManager: React.FC = () => {
           };
         }).catch((error) => {
           setAudioIssue(item.id, 'Audio illisible');
-          console.warn(`[ShowManager] décodage audio impossible : ${item.name}`, error);
+          console.warn('[ShowManager] décodage audio impossible : ' + item.name, error);
         });
       }
 
@@ -482,7 +487,7 @@ export const ShowManager: React.FC = () => {
     })();
   };
 
-  const handleAddItemToTrack = (trackId: string, resourceId: string, name: string, duration?: number, audioFileBase64?: string, fadeIn?: number, fadeOut?: number): string | null => {
+  const handleAddItemToTrack = (trackId: string, resourceId: string, name: string, duration?: number, audioFileBase64?: string, fadeIn?: number, fadeOut?: number, audioRef?: string): string | null => {
     if (!selectedShow) return null;
     const itemId = 'tmi-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     const itemDur = duration ?? 5000;
@@ -495,6 +500,12 @@ export const ShowManager: React.FC = () => {
       fadeOut: fadeOut ?? 500,
       name,
       audioFileBase64,
+      // L'item porte SA référence blob (pas seulement le resourceId du preset) :
+      // après chargement de projet, le store ne garde que des refs (pas de
+      // base64) — sans audioRef sur l'item, la résolution audio reposait sur la
+      // présence du preset en mémoire et le blob userData restait le seul
+      // secours (NULL s'il manquait, ex. projet portable).
+      ...(audioRef ? { audioRef } : {}),
     };
     const itemEnd = playheadTime + itemDur;
     // Read fresh show state from store to avoid stale closure issues
@@ -1575,7 +1586,7 @@ export const ShowManager: React.FC = () => {
                     key={res.id}
                     onClick={() => {
                       const t0 = playheadTime;
-                      const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64);
+                      const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64, undefined, undefined, (res as any).audioRef);
                       if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
                     }}
                     className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
@@ -1597,7 +1608,27 @@ export const ShowManager: React.FC = () => {
                       const buffer = await getAudioBuffer(result.dataUrl);
                       dur = Math.round(buffer.duration * 1000);
                     } catch (e) { console.error('Failed to decode audio duration:', e); }
-                    handleAddItemToTrack(track.id, 'local-' + Date.now(), result.fileName, dur, result.dataUrl);
+                    // Persistance IMMÉDIATE du blob audio dans le userData
+                    // (audio-<sha256>.json) : l'item porte cette clé en
+                    // `audioRef` → l'audio survit à la sauvegarde/rechargement
+                    // du projet (le blob est déjà là, dedup par `has`) et
+                    // l'enveloppe .lmproj l'embarque via `blobKeys`.
+                    let localAudioRef: string | undefined;
+                    try {
+                      localAudioRef = await audioKeyOf(result.dataUrl);
+                      const storage = window.lightMaestro?.storage;
+                      if (localAudioRef && localAudioRef !== 'audio-invalid' && storage?.has && !(await storage.has(localAudioRef))) {
+                        await storage.set?.(localAudioRef, { audioFileBase64: result.dataUrl });
+                      }
+                    } catch (e) {
+                      console.warn('[ShowManager] blob audio non persisté dans le userData (le secours last-audio reste actif) :', e);
+                    }
+                    // Dernier filet : le registre last-audio (clé = nom de
+                    // fichier) retrouve le son même si le userData perd le blob
+                    // (projet ouvert sur une autre machine, enveloppe sans
+                    // blob) — c'est LE trou par lequel l'audio redevenait NULL.
+                    void lastAudioRemember(result.fileName, result.dataUrl, result.fileName);
+                    handleAddItemToTrack(track.id, 'local-' + Date.now(), result.fileName, dur, result.dataUrl, undefined, undefined, localAudioRef);
                   }}
                   className="w-full text-left px-3 py-1.5 text-xs text-purple-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors border-t border-gray-700/50"
                 >
@@ -1707,7 +1738,7 @@ export const ShowManager: React.FC = () => {
                   const sec = (p as any).trackAnalysis?.duration;
                   const durMs = Number.isFinite(sec) && sec > 0 ? Math.round(sec * 1000) : 30000;
                   const t0 = playheadTime;
-                  const id = handleAddItemToTrack(selectedTrackId, p.id, p.audioFileName || p.name, durMs, p.audioFileBase64);
+                  const id = handleAddItemToTrack(selectedTrackId, p.id, p.audioFileName || p.name, durMs, p.audioFileBase64, undefined, undefined, p.audioRef);
                   correctAudioItemDuration(selectedTrackId, id, t0, durMs, p);
                 }}
                 className="px-3 py-1.5 rounded-lg text-xs bg-blue-600/10 border border-blue-500/20 text-blue-300 hover:bg-blue-600/20 transition-colors"

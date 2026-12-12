@@ -28,6 +28,7 @@ import { intensityBand } from '../engine/dmx-color';
 import { normalizeRoster, type MusicianRoster } from '../utils/musicians';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
+import { resolveAudioUrlWithFallback } from '../utils/project-audio';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { sceneEntryDurationSeconds } from '../utils/show-items';
@@ -5453,7 +5454,37 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <button onClick={() => audioFile.seek(0)} className="p-1.5 rounded text-gray-500 hover:text-gray-300 hover:bg-gray-800 transition-colors" title={t('quickshow.transportStart')}>
           <SkipBack size={14} />
         </button>
-        <button onClick={audioFile.isPlaying ? audioFile.pause : audioFile.play} className="p-2 rounded-full bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 transition-colors" title={audioFile.isPlaying ? t('quickshow.transportPause') : t('quickshow.transportPlay')}>
+        <button onClick={async () => {
+          if (audioFile.isPlaying) {
+            audioFile.pause();
+          } else {
+            // Charger l'audio du show (depuis le song preset) si pas déjà chargé
+            if (!audioFile.audioBuffer && resolvedAnalysis) {
+              try {
+                const songPresets = useShowStore.getState().songPresets;
+                const preset = songPresets.find(p => p.name === resolvedAnalysis.fileName?.replace(/\.[^/.]+$/, ''));
+                if (preset) {
+                  const audioUrl = await resolveAudioUrlWithFallback(preset, {
+                    siblings: songPresets,
+                    name: preset.name,
+                  });
+                  if (audioUrl) {
+                    await audioFile.restoreWithAudio(resolvedAnalysis, audioUrl);
+                  } else {
+                    console.warn('[QuickShow] No audioUrl resolved');
+                  }
+                }
+              } catch (e) {
+                console.error('Failed to load show audio:', e);
+              }
+              // Play AFTER audio is loaded (or if load failed)
+              audioFile.play();
+            } else {
+              // Already has buffer or no analysis - just play
+              audioFile.play();
+            }
+          }
+        }} className="p-2 rounded-full bg-purple-600/20 text-purple-300 hover:bg-purple-600/30 transition-colors" title={audioFile.isPlaying ? t('quickshow.transportPause') : t('quickshow.transportPlay')}>
           {audioFile.isPlaying ? <Pause size={16} /> : <Play size={16} />}
         </button>
         <button onClick={() => audioFile.stop()} className="p-1.5 rounded text-gray-500 hover:text-gray-300 hover:bg-gray-800 transition-colors" title={t('common.stop')}>

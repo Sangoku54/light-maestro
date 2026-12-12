@@ -4,6 +4,7 @@ import {
   extractAudioField,
   externalizeProjectAudio,
   resolveAudioUrl,
+  resolveAudioUrlWithFallback,
   resolveProjectAudio,
   resolveWidgetAudio,
   writeAudioBlobs,
@@ -181,5 +182,98 @@ describe('project-audio — externalisation des blobs du .lmproj', () => {
     expect(await resolveAudioUrl(backP[0], get)).toBe(audio);
     expect(await resolveAudioUrl(backS[0], get)).toBe(audio);
     expect(await resolveAudioUrl(backS[0].tracks[0].items[0], get)).toBe(audio);
+  });
+
+  it('externalizeProjectAudio : item à la fois b64 direct ET audioRef (upload local) → ref recalculée sur le contenu, blob dédupliqué', async () => {
+    const dataUrl = `data:audio/mpeg;base64,${b64(4096, 11)}`;
+    const ref = await audioKeyOf(dataUrl);
+    const shows = [
+      {
+        id: 's1',
+        name: 'Show',
+        tracks: [
+          { id: 'tr1', type: 'audio', items: [{ id: 'i1', name: 'file.mp3', audioFileBase64: dataUrl, audioRef: ref }] },
+        ],
+      },
+    ];
+    const { shows: outS, blobs, blobKeys } = await externalizeProjectAudio([], shows);
+    const item = outS[0].tracks[0].items[0];
+    // Le b64 est externalisé ; la ref est recalculée sur le CONTENU (même clé que l'upload).
+    expect(item.audioFileBase64).toBeUndefined();
+    expect(item.audioRef).toBe(ref);
+    // Le blob existe dans la liste à embarquer (le userData le garde si déjà écrit).
+    expect(blobKeys).toContain(ref);
+    expect(blobs.some((b) => b.key === ref && b.audioFileBase64 === dataUrl)).toBe(true);
+  });
+});
+
+describe('project-audio — résolution complète (resolveAudioUrlWithFallback)', () => {
+  const audio = b64(4096, 7);
+  const dataUrl = `data:audio/mpeg;base64,${audio}`;
+  const lastAudio = { '4-Until.mp3': { base64: dataUrl, fileName: '4-Until.mp3', ts: '2026-01-01T00:00:00Z' } };
+
+  // `resolveAudioUrl` lit le blob userData via window.lightMaestro.storage.get
+  // (getter par défaut) : on le mocke par test, comme dans show-merge.test.ts.
+  const mockStorage = (get: (key: string) => any) => {
+    (globalThis as any).window = { lightMaestro: { storage: { get } } };
+  };
+  const clearStorage = () => {
+    delete (globalThis as any).window;
+  };
+
+  it('b64 direct : toujours prioritaire, même avec audioRef', async () => {
+    mockStorage(async () => null);
+    try {
+      const url = await resolveAudioUrlWithFallback(
+        { name: 'X', audioFileBase64: dataUrl, audioRef: 'audio-x' },
+        { lastAudio },
+      );
+      expect(url).toBe(dataUrl);
+    } finally { clearStorage(); }
+  });
+
+  it('ref seule + blob présent dans le userData : le blob est résolu', async () => {
+    mockStorage(async (k: string) => (k === 'audio-abc' ? { audioFileBase64: dataUrl } : null));
+    try {
+      const url = await resolveAudioUrlWithFallback({ name: 'X', audioRef: 'audio-abc' }, { lastAudio });
+      expect(url).toBe(dataUrl);
+    } finally { clearStorage(); }
+  });
+
+  it('ref seule + blob MANQUANT + last-audio (clé = nom du fichier) : le son est retrouvé', async () => {
+    // Scénario de l'upload local après rechargement de projet : l'item ne porte
+    // plus que sa audioRef, le blob userData a disparu (machine portable /
+    // enveloppe sans blob) — le registre last-audio (rempli à l'upload) est le
+    // filet qui évite le « Audio indisponible ».
+    mockStorage(async () => null);
+    try {
+      const url = await resolveAudioUrlWithFallback(
+        { id: 'i1', name: '4-Until.mp3', resourceId: 'local-123', audioRef: 'audio-missing' },
+        { siblings: [], lastAudio },
+      );
+      expect(url).toBe(dataUrl);
+    } finally { clearStorage(); }
+  });
+
+  it('ref seule + blob manquant + rien dans last-audio : null (source réellement absente)', async () => {
+    mockStorage(async () => null);
+    try {
+      const url = await resolveAudioUrlWithFallback(
+        { id: 'i2', name: 'inconnu.mp3', resourceId: 'local-456', audioRef: 'audio-missing' },
+        { siblings: [], lastAudio: {} },
+      );
+      expect(url).toBeNull();
+    } finally { clearStorage(); }
+  });
+
+  it('jumeau preset (même nom, b64 présent) : le son du preset est réutilisé', async () => {
+    mockStorage(async () => null);
+    try {
+      const url = await resolveAudioUrlWithFallback(
+        { id: 'i3', name: '4-Until', audioRef: 'audio-missing' },
+        { siblings: [{ id: 'p1', name: '4-Until', audioFileBase64: dataUrl }], lastAudio: {} },
+      );
+      expect(url).toBe(dataUrl);
+    } finally { clearStorage(); }
   });
 });
