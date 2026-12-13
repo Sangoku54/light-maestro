@@ -1116,19 +1116,15 @@ export function genCues(
       if (sceneRng() < weight) {
         const sc = scenes[Math.floor(sceneRng() * scenes.length)];
         if (sc && sc.channels && Object.keys(sc.channels).length > 0) {
-          // Extrait une couleur dominante de la scène (moyenne des canaux RGB si >3 canaux, sinon couleur brute)
-          const vals = Object.values(sc.channels) as number[];
-          const avg = vals.reduce((a,b)=>a+b,0)/vals.length;
-          const isBright = avg > 80;
-          // Heuristique simple : si la scène a un nom, on l'utilise comme effet
+          // Les canaux RÉELS de la scène voyagent avec la cue : le moteur les
+          // applique aux fixtures couvertes (computeDmxForCue + tick live).
+          // Avant : la scène était réduite à une couleur dérivée du hash de
+          // son NOM (hslToHex ci-dessous supprimé) et `forcedSceneId` n'était
+          // lu NULLE PART → les scènes programmées dans Configuration
+          // n'étaient jamais jouées par l'autoscript.
           (cue as any).forcedSceneId = sc.id;
           (cue as any).forcedSceneName = sc.name;
-          // On force une couleur issue de la scène (teinte stable par scène → hex, car le canvas fait `color + '80'` → hsl+80 crash)
-          const h = sc.name.split('').reduce((a,c)=>a+c.charCodeAt(0),0) % 360;
-          const hslToHex = (hh:number,s:number,l:number):string=>{const c=(1-Math.abs(2*l/100-1))*s/100;const x=c*(1-Math.abs((hh/60)%2-1));const m=l/100-c/2;let r=0,g=0,b=0;if(hh<60){r=c;g=x;}else if(hh<120){r=x;g=c;}else if(hh<180){g=c;b=x;}else if(hh<240){g=x;b=c;}else if(hh<300){r=x;b=c;}else{r=c;b=x;}const toHex=(v:number)=>Math.round((v+m)*255).toString(16).padStart(2,'0');return `#${toHex(r)}${toHex(g)}${toHex(b)}`;};
-          cue.colors = [hslToHex(h,75,55), hslToHex((h+30)%360,70,50)];
-          cue.color = cue.colors[0];
-          if (isBright) cue.intensity = 'high';
+          (cue as any).forcedSceneChannels = { ...sc.channels };
         }
       }
     }

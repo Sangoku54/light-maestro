@@ -1415,6 +1415,31 @@ export function useDmxPlayback(options: {
         }
       } catch { sceneCtlFrame = new Map<string, Record<number, number>>(); }
 
+      // Scène forcée par l'autoscript (useScenesInAutoscript) : la cue active
+      // transporte les canaux RÉELS de la scène utilisateur. Elle est écrite
+      // SOUS les takeovers (chaser < show < scene) : mergeFrame avant eux.
+      let forcedSceneFrame = new Map<string, Record<number, number>>();
+      try {
+        const fsCh = (active as any)?.forcedSceneChannels as Record<number, number> | undefined;
+        if (fsCh && Object.keys(fsCh).length > 0) {
+          const addrs = new Set(Object.keys(fsCh).map(Number));
+          for (const pf of patchedFixturesRef.current) {
+            const base = pf.startAddress, limit = base + pf.channelCount;
+            let hit = false;
+            for (let a = base; a < limit; a++) if (addrs.has(a)) { hit = true; break; }
+            if (!hit) continue;
+            const cmap: Record<number, number> = {};
+            for (const [addrStr, raw] of Object.entries(fsCh)) {
+              const a = Number(addrStr);
+              if (a < base || a >= limit) continue;
+              const v = Number(raw);
+              cmap[a] = Math.max(0, Math.min(255, Math.round(Number.isFinite(v) ? v : 0)));
+            }
+            if (Object.keys(cmap).length > 0) forcedSceneFrame.set(pf.id, cmap);
+          }
+        }
+      } catch { forcedSceneFrame = new Map<string, Record<number, number>>(); }
+
       // Debug périodique : dump ~4/s avec le flag (window.__LM_DEBUG_PRIO__=true ou
       // localStorage lmPrio=1), et automatiquement ~1/2s (sans flag) dès qu'il y a
       // des entrées de pistes ou un takeover actif — pour que le test soit toujours
@@ -2482,6 +2507,8 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
             }
           }
         }
+        // Scène forcée par l'autoscript : sous les takeovers utilisateur.
+        if (forcedSceneFrame.size > 0) mergeFrame(forcedSceneFrame);
         mergeFrame(chaserCtlFrame);
         mergeFrame(showCtlFrame);
         mergeFrame(sceneCtlFrame);
@@ -3267,6 +3294,23 @@ export function computeDmxForCue(
         computeLaserChannels(fa, pf, chVals, cue.time, energy, paletteColor, {
           blankWhenStrobe: (isDrop || isChorus) && !!cue.strobe,
         });
+      }
+    }
+
+    // Scène forcée par l'autoscript (useScenesInAutoscript) : les canaux RÉELS
+    // de la scène utilisateur sont écrits sur les fixtures qu'elle couvre,
+    // AVANT les takeovers (chaser/show/scene tracks) qui gardent la priorité.
+    const forcedSceneCh = (cue as any).forcedSceneChannels as Record<number, number> | undefined;
+    if (forcedSceneCh) {
+      for (const fa of fixtures) {
+        const pf = fa.fixture;
+        const base = pf.startAddress, limit = base + pf.channelCount;
+        for (const [addrStr, raw] of Object.entries(forcedSceneCh)) {
+          const addr = Number(addrStr);
+          if (addr < base || addr >= limit) continue;
+          const v = Number(raw);
+          chVals[addr] = Math.max(0, Math.min(255, Math.round(Number.isFinite(v) ? v : 0)));
+        }
       }
     }
 
