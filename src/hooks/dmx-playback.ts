@@ -2207,6 +2207,10 @@ if (fa.isLaser) {
                   // TOUJOURS appliqué : le renderer 3D clampe également, un
                   // bypass ici montrait un faisceau 3D sous l'horizon alors
                   // que le matériel vise le sol (écart jusqu'à ~21°).
+                  // Tête suspendue : le neutre mécanique 128 = vertical bas.
+                  // Recentre le balayage autoscript sur 0 = horizontal AVANT
+                  // (au lieu de laisser le faisceau balayer sol + arrière).
+                  if (fp?.mountMode === 'hanging') tv -= 128;
                   tv = clampTiltZoneDmx(tv, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
                   chVals[pf.startAddress+fa.tiltOffsets[m]] = Math.round(tv);
                   // Canal "fine" 16 bits (idem pan).
@@ -2232,7 +2236,8 @@ if (fa.isLaser) {
                 const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
                 const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
                 const restPan = Math.round(Math.max(0,Math.min(255,128+zeroPd)));
-                const restTilt = Math.round(Math.max(0,Math.min(255,128+zeroTd)));
+                // Repos hanging : 0 = horizontal avant (128 = vertical bas).
+                const restTilt = Math.round(Math.max(0,Math.min(255,128+zeroTd)) - (fp?.mountMode === 'hanging' ? 128 : 0));
                 for(const po of fa.panOffsets)chVals[pf.startAddress+po]=Math.round(Math.max(panLo,Math.min(panHi,restPan)));
                 for(const pfo of fa.panFineOffsets)if(pfo!==null)chVals[pf.startAddress+pfo]=0;
                 for(const to of fa.tiltOffsets)chVals[pf.startAddress+to]=Math.round(Math.max(tiltLo,Math.min(tiltHi,restTilt)));
@@ -2422,6 +2427,9 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               if (optimizedDmx[addr] === undefined || !allowed(addr)) continue;
               let value = zeroTd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampTiltToStage(optimizedDmx[addr], fp.y) : optimizedDmx[addr]);
               value = Math.max(128 + zeroTd - tiltLimit, Math.min(128 + zeroTd + tiltLimit, value));
+              // Hanging : recentre le sweep timeline (neutre 128 = bas) sur
+              // 0 = horizontal avant, puis clamp hémisphère avant.
+              if (fp?.mountMode === 'hanging') value -= 128;
               chVals[addr] = Math.round(clampTiltZoneDmx(value, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt));
               if (offset === fa.tiltOffsets[0]) chaserHoldRef.current.set(pf.id, {
                 ...(chaserHoldRef.current.get(pf.id) ?? { pan: 128, tilt: 128 }), tilt: chVals[addr],
@@ -3194,6 +3202,8 @@ export function computeDmxForCue(
               const fp = posById?.[pf.id];
               let tv = (zTd !== 0 && fp) ? raw : (fp ? clampTiltToStage(raw, fp.y) : raw);
               // Zone TILT moteur (miroir 3D) — TOUJOURS appliquée (capté compris).
+              // Hanging : recentre le sweep sur 0 = horizontal avant.
+              if (fp?.mountMode === 'hanging') tv -= 128;
               tv = clampTiltZoneDmx(tv, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
               chVals[pf.startAddress + fa.tiltOffsets[m]] = Math.round(tv);
               // Canal "fine" 16 bits (idem pan).
@@ -3217,7 +3227,7 @@ export function computeDmxForCue(
           const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
           const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
           const restPan = Math.round(Math.max(panLo, Math.min(panHi, Math.round(Math.max(0, Math.min(255, 128 + zPd))))));
-          const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, Math.round(Math.max(0, Math.min(255, 128 + zTd))))));
+          const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, Math.round(Math.max(0, Math.min(255, 128 + zTd)) - (fp?.mountMode === 'hanging' ? 128 : 0)))));
           for (const po of fa.panOffsets) chVals[pf.startAddress + po] = restPan;
           for (const to of fa.tiltOffsets) chVals[pf.startAddress + to] = restTilt;
           for (const pfo of fa.panFineOffsets) if (pfo !== null) chVals[pf.startAddress + pfo] = 0;

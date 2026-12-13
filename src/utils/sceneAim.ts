@@ -155,7 +155,11 @@ export function computeAimDMX(target: AimTarget, ctx: AimFixtureContext): AimRes
   const mountModeRaw = pos.mountMode ?? 'top';
   const mountMode = inferMountMode(pos, mountModeRaw);
   const headingRad = headingRadForPos(pos, mountModeRaw, stageDims, ctx.hasPanTilt ?? true);
-  const mountTilt = mountTiltForMode(mountMode);
+  // Tête suspendue : modèle tilt inversé (0 = horizontal avant, 128 = bas,
+  // 255 = horizontal arrière) — la compensation est nulle et le tilt calculé
+  // par le solveur (modèle non inversé) est converti par 255 - tilt.
+  const isHanging = mountModeRaw === 'hanging';
+  const mountTilt = isHanging ? 0 : mountTiltForMode(mountMode);
   const staticTilt = ((pos.tilt ?? 0) * Math.PI) / 180;
   const zeroPanRad = ((pos.zeroPan ?? 0) * Math.PI) / 180;
   const zeroTiltRad = ((pos.zeroTilt ?? 0) * Math.PI) / 180;
@@ -177,5 +181,5 @@ export function computeAimDMX(target: AimTarget, ctx: AimFixtureContext): AimRes
   });
 
   if (!result) return null;
-  return { pan: result.pan, tilt: result.tilt };
+  return { pan: result.pan, tilt: isHanging ? 255 - result.tilt : result.tilt };
 }

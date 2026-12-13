@@ -66,9 +66,21 @@ export function clampTiltZoneDmx(
    const deg = Math.max(1, tiltMaxDeg); // avoid division by zero on malformed defs
    // élévation (deg) = (val - 127.5) / 255 * tiltMax + s + z
    const valOf = (elev: number): number => 127.5 + ((elev - s - z) / deg) * 255;
+  if (mountMode === 'hanging') {
+    // Tête SUSPENDUE : axe tilt INVERSÉ (mesuré : 0 = horizontal avant,
+    // 128 = vertical bas, 255 = horizontal arrière). L'écriture est recentrée
+    // sur l'hémisphère AVANT (élévation 0 = bas → 90 = horizontal avant) :
+    //   val = 127.5 - ((elev - s - z) / deg) * 255
+    // → zone utile [0, 127.5] : le faisceau ne part JAMAIS vers l'arrière.
+    const valOfInv = (elev: number): number => 127.5 - ((elev - s - z) / deg) * 255;
+    const a = valOfInv(0);   // vertical bas (neutre mécanique 128)
+    const b = valOfInv(90);  // horizontal avant (cible autoscript)
+    const lo2 = Math.min(a, b), up2 = Math.max(a, b);
+    return Math.max(0, Math.min(255, Math.max(lo2, Math.min(up2, tiltDmx))));
+  }
   const lo = mountMode === 'ground' ? valOf(0) : valOf(-90);
   const up = valOf(90);
-  return Math.max(lo, Math.min(up, tiltDmx));
+  return Math.max(0, Math.min(255, Math.max(lo, Math.min(up, tiltDmx))));
 }
 
 // Mapping: section → best suited movement patterns per fixture (ordered by energy)

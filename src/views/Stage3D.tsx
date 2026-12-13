@@ -3216,7 +3216,7 @@ export const Stage3D: React.FC<{
           // Zone TILT : élévation ∈ [-90°, +90°] ; au sol, jamais sous l'horizon
           // — SAUF en mode Target (libre).
           // head = _mountTilt + élévation (invariant validé pour les 3 modes).
-          const dmxTilt = ((tiltVal / 255) - 0.5) * tiltRangeRad;
+          const dmxTilt = ((f3d.mountMode === 'hanging' ? -1 : 1) * ((tiltVal / 255) - 0.5)) * tiltRangeRad;
           const rawElev = dmxTilt + (f3d._staticTilt ?? 0) + (f3d._zeroTiltDeg * Math.PI) / 180;
           const elevation = (freeAim || aimed) ? rawElev : clampTiltZone(rawElev, f3d.mountMode);
           const tiltTarget = (f3d._baseTilt ?? 0) + elevation;
@@ -3233,7 +3233,7 @@ export const Stage3D: React.FC<{
         // Tilt: only for arm-based extra heads (has valid tiltOffset > 0 or from tiltOffsets)
         if (eh.rgbSegmentIdx === undefined && eh.tiltOffset > 0) {
           const ehTiltVal = panTiltRead(eh.tiltOffset);
-          const dmxTilt = ((ehTiltVal / 255) - 0.5) * tiltRangeRad;
+          const dmxTilt = ((f3d.mountMode === 'hanging' ? -1 : 1) * ((ehTiltVal / 255) - 0.5)) * tiltRangeRad;
           const rawEhElev = dmxTilt + (f3d._staticTilt ?? 0) + (f3d._zeroTiltDeg * Math.PI) / 180;
           const ehElevation = (freeAim || aimed) ? rawEhElev : clampTiltZone(rawEhElev, f3d.mountMode);
           const ehTarget = (eh._mountTilt ?? 0) + ehElevation;
@@ -3646,6 +3646,7 @@ export const Stage3D: React.FC<{
       const pose: FixtureAimPose = {
         headingRad: f3d._headingRad,
         mountTilt: f3d._baseTilt ?? 0,
+        tiltSign: f3d.mountMode === 'hanging' ? -1 : 1,
         staticTilt: f3d._staticTilt ?? 0,
         zeroPanRad: (f3d._zeroPanDeg * Math.PI) / 180,
         zeroTiltRad: (f3d._zeroTiltDeg * Math.PI) / 180,
@@ -3667,6 +3668,9 @@ export const Stage3D: React.FC<{
         },
       );
       if (!solved) continue;
+      // Tête suspendue : le solveur travaille dans le modèle non inversé ;
+      // conversion vers l'axe inversé (0 = horizontal avant, 128 = bas).
+      if (f3d.mountMode === 'hanging') solved.tilt = 255 - solved.tilt;
       // Écriture programmeur (LTP 85) — même signature que le drag Direct.
       const writePan = (v: number) => {
         for (const off of (cm.panOffsets ?? [])) setCh(pf.startAddress + off, v);

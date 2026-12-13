@@ -66,12 +66,31 @@ export const DEFAULT_TILT_SPAN_RAD = (180 * Math.PI) / 180;
 
 /**
  * Compensation de montage (radians).
- *   rear / ground / hanging -> PI/2 : au neutre (DMX 128) le faisceau est
- *                              horizontal vers le public (compensation 3D).
- *   top                    -> 0    : au neutre le faisceau pointe vers le bas.
+ *   rear / ground -> PI/2 : au neutre (DMX 128) le faisceau est horizontal
+ *                          vers le public (compensation 3D).
+ *   hanging       -> 0    : tête SUSPENDUE — au neutre (DMX 128) le faisceau
+ *                          est VERTICAL BAS (mesuré sur les mini moving head
+ *                          gobo light du projet Yolo, 13/12/2026), pas
+ *                          horizontal. L'axe tilt est de plus INVERSÉ (voir
+ *                          tiltSignForMode) : 0 = horizontal avant,
+ *                          128 = vertical bas, 255 = horizontal arrière.
+ *   top           -> 0    : au neutre le faisceau pointe vers le bas.
  */
 export function mountTiltForMode(mode?: string): number {
-  return mode === 'rear' || mode === 'ground' || mode === 'hanging' ? Math.PI / 2 : 0;
+  if (mode === 'hanging') return 0;
+  return mode === 'rear' || mode === 'ground' ? Math.PI / 2 : 0;
+}
+
+/**
+ * Signe de l'axe tilt DMX pour un mode de montage.
+ * Une tête suspendue ('hanging') a son axe tilt INVERSÉ par rapport au modèle
+ * debout : alpha = -dmxTilt + tares (mesuré : tilt 0 = horizontal avant,
+ * 128 = vertical bas, 255 = horizontal arrière). Sans cette inversion, la 3D
+ * montrait un faisceau horizontal avant à 128 alors que le réel visait le sol,
+ * et l'autoscript balayait l'hémisphère arrière.
+ */
+export function tiltSignForMode(mode?: string): 1 | -1 {
+  return mode === 'hanging' ? -1 : 1;
 }
 
 /** True si la fixture a au moins un canal pan/tilt DMX (fixture motorisee). */
@@ -145,6 +164,8 @@ export interface FixtureAimPose {
   headingRad: number;
   /** Compensation de montage (rad). */
   mountTilt: number;
+  /** Signe de l'axe tilt DMX (tête suspendue = -1). */
+  tiltSign: 1 | -1;
   /** Tare statique du tilt (rad) — `pos.tilt`. */
   staticTilt: number;
   /** Tare visuelle du pan (rad) — `pos.zeroPan`. */
@@ -172,6 +193,7 @@ export function poseFromPos(
   return {
     headingRad: headingRadForPos(pos, mountMode, stageDims, hasPanTilt),
     mountTilt: mountTiltForMode(mountMode),
+    tiltSign: tiltSignForMode(mountMode),
     staticTilt: ((pos.tilt ?? 0) * Math.PI) / 180,
     zeroPanRad: ((pos.zeroPan ?? 0) * Math.PI) / 180,
     zeroTiltRad: ((pos.zeroTilt ?? 0) * Math.PI) / 180,
@@ -218,7 +240,7 @@ export function renderDirFromDmx(panVal: number, tiltVal: number, pose: FixtureA
   const rawPan = ((panVal / 255) - 0.5) * pose.panSpanRad + pose.zeroPanRad;
   const phi = pose.headingRad + rawPan;
   const dmxTilt = ((tiltVal / 255) - 0.5) * pose.tiltSpanRad;
-  const alpha = pose.mountTilt + dmxTilt + pose.staticTilt + pose.zeroTiltRad;
+  const alpha = pose.mountTilt + (pose.tiltSign ?? 1) * dmxTilt + pose.staticTilt + pose.zeroTiltRad;
   return {
     x: -Math.sin(alpha) * Math.sin(phi),
     y: -Math.cos(alpha),

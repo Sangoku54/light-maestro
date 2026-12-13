@@ -285,7 +285,9 @@ export function dir3D(panVal: number, tiltVal: number, pose: FixtureAimPose, mod
   const panAbs = pose.headingRad + rawPan;
   const panTarget = clampPanZone(panAbs, pose.headingRad);
   const dmxTilt = ((tiltVal / 255) - 0.5) * pose.tiltSpanRad;
-  const rawElev = dmxTilt + pose.staticTilt + pose.zeroTiltRad;
+  // Tête suspendue : axe tilt inversé (signe -1)
+  const tiltSign = (pose as any).tiltSign ?? 1;
+  const rawElev = dmxTilt * tiltSign + pose.staticTilt + pose.zeroTiltRad;
   const elev = clampTiltZone(rawElev, mode);
   const alpha = pose.mountTilt + elev;
   return {
@@ -303,7 +305,9 @@ export function dirPhys(panVal: number, tiltVal: number, pose: FixtureAimPose): 
   const rawPan = ((panVal / 255) - 0.5) * pose.panSpanRad + pose.zeroPanRad;
   const phi = pose.headingRad + rawPan;
   const dmxTilt = ((tiltVal / 255) - 0.5) * pose.tiltSpanRad;
-  const alpha = pose.mountTilt + dmxTilt + pose.staticTilt + pose.zeroTiltRad;
+  // Tête suspendue : axe tilt inversé (modèle physique mesuré)
+  const tiltSign = (pose as any).tiltSign ?? 1;
+  const alpha = pose.mountTilt + dmxTilt * tiltSign + pose.staticTilt + pose.zeroTiltRad;
   return {
     x: -Math.sin(alpha) * Math.sin(phi),
     y: -Math.cos(alpha),

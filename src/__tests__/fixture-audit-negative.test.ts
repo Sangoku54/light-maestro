@@ -212,16 +212,16 @@ describe('audit negatif — la comparaison 3D / materiel detecte un byte hors zo
   );
 
   it('un byte dans la zone designe le MEME faisceau en 3D et sur le materiel', () => {
-    const d3d = dir3D(128, 128, pose, 'hanging');
-    const dphys = dirPhys(128, 128, pose);
+    // hanging : tilt=0 = horizontal avant (mesure réelle)
+    const d3d = dir3D(128, 0, pose, 'hanging');
+    const dphys = dirPhys(128, 0, pose);
     expect((angleBetween(d3d, dphys) * 180) / Math.PI).toBeLessThan(0.01);
   });
 
   it('un byte HORS zone fait diverger les deux vues', () => {
-    // pan = 192 → +136,6° mecaniques : la 3D le ramene a +90° (zone de
-    // balayage), le materiel garde +136,6° → 46,6° d'ecart.
-    const d3d = dir3D(192, 128, pose, 'hanging');
-    const dphys = dirPhys(192, 128, pose);
+    // pan = 192 → hors zone ±90° ; tilt=0 = horizontal avant pour voir la divergence pan
+    const d3d = dir3D(192, 0, pose, 'hanging');
+    const dphys = dirPhys(192, 0, pose);
     const delta = (angleBetween(d3d, dphys) * 180) / Math.PI;
     expect(delta, 'un byte hors zone doit produire un ecart 3D/materiel > 0,5°').toBeGreaterThan(0.5);
   });

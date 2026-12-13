@@ -63,8 +63,9 @@ function expectedDirTag(pos: { x: number; y: number }, mode: string): string {
     if (pos.y < 0.25) return 'arriere';
     return 'centre';
   }
-  // hanging : vers le public
-  return 'public';
+  // hanging : modèle mesuré (têtes suspendues) : neutre DMX 128/128 = VERTICAL BAS
+  // (tilt 128 = bas, 0 = horizontal avant, 255 = horizontal arrière)
+  return 'bas';
 }
 
 function dirMatchesTag(d: { x: number; y: number; z: number }, tag: string): boolean {
@@ -163,7 +164,8 @@ describe('SONDE — grille de placement par defaut : position, montage, directio
     expect(byZone.get('rear -> public')).toBeGreaterThan(0);
     expect(byZone.get('ground -> arriere')).toBeGreaterThan(0);
     expect(byZone.get('ground -> centre')).toBeGreaterThan(0);
-    expect(byZone.get('hanging -> public')).toBeGreaterThan(0);
+    // Hanging : neutre = bas (modèle mesuré), pas public
+    expect(byZone.get('hanging -> bas')).toBeGreaterThan(0);
   });
 
   it('l aller-retour DMX est exact : viser un point puis relire le DMX', () => {

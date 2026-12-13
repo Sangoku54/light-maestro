@@ -109,10 +109,9 @@ describe('CONTRAINTE pan/tilt — zones laterales au sol', () => {
     expect(d.x).toBeLessThan(-0.5); // vers la gauche
   });
 
-  it('fixture pendue au centre : DMX neutre => vers le public, horizontal', () => {
+  it('fixture pendue au centre : DMX neutre (128/128) => VERTICAL BAS (mesure réelle têtes suspendues)', () => {
     const d = neutralDir({ x: 0.5, y: 0.5, h: 4, mountMode: 'hanging' }, 'hanging');
-    expect(d.z).toBeLessThan(-0.99);
-    expect(Math.abs(d.y)).toBeLessThan(0.01);
+    expect(d.y).toBeLessThan(-0.95); // quasi vertical bas
   });
 
   it('fixture au plafond (top) : DMX neutre => faisceau vers le bas', () => {
@@ -161,9 +160,14 @@ describe('CONTRAINTE portee par les CANAUX DMX (et pas seulement par le rendu 3D
     // ground : elevation ∈ [0, +90] => DMX ∈ [127.5, 255]
     expect(clampTiltZoneDmx(0, 180, 'ground', 0, 0)).toBeCloseTo(127.5, 5);
     expect(clampTiltZoneDmx(255, 180, 'ground', 0, 0)).toBeCloseTo(255, 5);
-    // rear / hanging : elevation ∈ [-90, +90] => DMX ∈ [0, 255]
+    // rear : elevation ∈ [-90, +90] => DMX ∈ [0, 255]
     expect(clampTiltZoneDmx(0, 180, 'rear', 0, 0)).toBeCloseTo(0, 5);
-    expect(clampTiltZoneDmx(255, 180, 'hanging', 0, 0)).toBeCloseTo(255, 5);
+    expect(clampTiltZoneDmx(255, 180, 'rear', 0, 0)).toBeCloseTo(255, 5);
+    // hanging : modèle mesuré (têtes suspendues) : axe inversé, 0 = horizontal avant,
+    // 128 = vertical bas, 255 = horizontal arrière. Le clamp borne l'hémisphère
+    // AVANT [0, 127.5] (jamais l'arrière) :
+    expect(clampTiltZoneDmx(0, 180, 'hanging', 0, 0)).toBeCloseTo(0, 5);
+    expect(clampTiltZoneDmx(255, 180, 'hanging', 0, 0)).toBeCloseTo(127.5, 5);
   });
 });
 
