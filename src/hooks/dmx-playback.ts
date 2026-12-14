@@ -1604,6 +1604,14 @@ if (fa.isLaser) {
               }
             }
 
+            // Ouvre le shutter/strobe par défaut pour les fixtures ACTIVES
+            // (sinon le strobe reste à 0 = fermé = pas de lumière).
+            if (!_fixtureInactive && dimmerVal > 0) {
+              if (fa.shutterOffset !== null) chVals[pf.startAddress + fa.shutterOffset] = 255;
+              // Strobe : valeur "ouvert" = 255 (pas de strobe, juste ouvert).
+              if (fa.strobeOffset !== null) chVals[pf.startAddress + fa.strobeOffset] = 255;
+            }
+
           let paletteColor = (() => {
             // Color track override (highest priority)
             if (colorTrackColors.has(pf.id)) {
@@ -2640,6 +2648,13 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
                   chVals[addr] = Math.round(chVals[addr] * dimmerMul);
                 }
               }
+              // Ouvre shutter/strobe par défaut si intensité > 0 (sinon fermé = pas de lumière)
+              const hasIntensity = (fa.intensityOffset !== null && chVals[base + fa.intensityOffset] !== undefined && chVals[base + fa.intensityOffset] > 0)
+                || (fa.ledIntensityOffsets || []).some(li => chVals[base + li] !== undefined && chVals[base + li] > 0);
+              if (hasIntensity) {
+                if (fa.shutterOffset !== null) chVals[base + fa.shutterOffset] = 255;
+                if (fa.strobeOffset !== null) chVals[base + fa.strobeOffset] = 255;
+              }
               // RGB segments (scale color values proportionally)
               for (const seg of (fa.rgbSegments || [])) {
                 for (const ch of [seg.r, seg.g, seg.b, seg.w].filter(v => v !== null && v !== undefined)) {
@@ -2946,6 +2961,14 @@ export function computeDmxForCue(
        // Main intensity channel already written above; this ensures LED heads 2..N stay in sync.
        for (const li of (fa.ledIntensityOffsets || [])) chVals[pf.startAddress + li] = dimmerVal;
 
+        // Ouvre le shutter/strobe par défaut pour les fixtures ACTIVES
+        // (sinon le strobe reste à 0 = fermé = pas de lumière).
+        if (dimmerVal > 0) {
+          if (fa.shutterOffset !== null) chVals[pf.startAddress + fa.shutterOffset] = 255;
+          if (fa.strobeOffset !== null) chVals[pf.startAddress + fa.strobeOffset] = 255;
+        }
+
+
       // Color track > fixture track > cue color
       let paletteColor = (colorTrackColors?.has(pf.id))
         ? colorTrackColors.get(pf.id)!
@@ -3115,6 +3138,9 @@ export function computeDmxForCue(
           const speed2 = Math.min(strobeTrackStrobe2?.speed || trackStrobe2?.speed || (cue as any).strobeSpeed || 10, clampStrobeLimit(strobeLimit ?? 10));
           // Même mapping que le live : la limite photosensible est respectée.
           chVals[stAddr2] = Math.min(250, Math.max(8, Math.round(speed2 * 255 / 30)));
+        } else if (dimmerVal > 0) {
+          // Pas de strobe explicite mais intensité > 0 : ouvre le strobe (ouvert = 255)
+          chVals[stAddr2] = 255;
         } else {
           chVals[stAddr2] = 0;
         }
@@ -3366,7 +3392,7 @@ export function computeDmxForCue(
       }
     }
 
-    results.push({ universe: uniIdx, channelValues: chVals });
+        results.push({ universe: uniIdx, channelValues: chVals });
   }
 
   return results.filter(r => Object.keys(r.channelValues).length > 0);
