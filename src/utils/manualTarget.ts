@@ -67,3 +67,59 @@ export function clearAllManualTargets(): void {
 export function hasManualTarget(fixtureId: string): boolean {
   return manualTargetRef.has(fixtureId);
 }
+
+/**
+ * Override live pour les faders "Direct" de la modale 3D.
+ *
+ * Les faders "Direct" de la modale 3D doivent écrire DIRECTEMENT sur la
+ * sortie live (priorité max), pas dans le programmer (qui sert à l'enregistrement).
+ * Avant ce fix, ils écrivaient dans le programmer -> l'autoscript les écrasait
+ * au tick suivant, et toucher un fader remettait l'autre axe à 128 (valeur
+ * par défaut du programmer vide).
+ *
+ * Cet override est appliqué APRÈS les takeovers (chaser/show/scène) et les
+ * cibles manuelles (applyAimTarget), donc il a la priorité ABSOLUE.
+ */
+export interface FaderOverride {
+  pan: number;
+  tilt: number;
+  tiltByOffset?: Record<number, number>;
+}
+
+export const faderOverrideRef = new Map<string, FaderOverride>();
+
+export function setFaderOverride(
+  fixtureId: string,
+  pan: number,
+  tilt: number,
+  tiltByOffset?: Record<number, number>,
+): void {
+  const clamp = (v: number) => Math.max(0, Math.min(255, Math.round(Number.isFinite(v) ? v : 128)));
+  const entry: FaderOverride = { pan: clamp(pan), tilt: clamp(tilt) };
+  if (tiltByOffset) {
+    const map: Record<number, number> = {};
+    for (const [off, val] of Object.entries(tiltByOffset)) {
+      const o = Number(off);
+      if (!Number.isFinite(o) || o < 0) continue;
+      map[o] = Math.max(0, Math.min(255, Math.round(Number(val))));
+    }
+    if (Object.keys(map).length > 0) entry.tiltByOffset = map;
+  }
+  faderOverrideRef.set(fixtureId, entry);
+}
+
+export function getFaderOverride(fixtureId: string): FaderOverride | undefined {
+  return faderOverrideRef.get(fixtureId);
+}
+
+export function clearFaderOverride(fixtureId: string): void {
+  faderOverrideRef.delete(fixtureId);
+}
+
+export function clearAllFaderOverrides(): void {
+  faderOverrideRef.clear();
+}
+
+export function hasFaderOverride(fixtureId: string): boolean {
+  return faderOverrideRef.has(fixtureId);
+}

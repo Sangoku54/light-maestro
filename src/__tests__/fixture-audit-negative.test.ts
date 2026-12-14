@@ -212,9 +212,9 @@ describe('audit negatif — la comparaison 3D / materiel detecte un byte hors zo
   );
 
   it('un byte dans la zone designe le MEME faisceau en 3D et sur le materiel', () => {
-    // hanging : tilt=0 = horizontal avant (mesure réelle)
-    const d3d = dir3D(128, 0, pose, 'hanging');
-    const dphys = dirPhys(128, 0, pose);
+    // pan 0 = public (au centre de la zone hanging) : 3D et matériel identiques
+    const d3d = dir3D(0, 0, pose, 'hanging');
+    const dphys = dirPhys(0, 0, pose);
     expect((angleBetween(d3d, dphys) * 180) / Math.PI).toBeLessThan(0.01);
   });
 
@@ -227,7 +227,7 @@ describe('audit negatif — la comparaison 3D / materiel detecte un byte hors zo
   });
 
   it('le clamp moteur resorbe le byte hors zone : plus aucun ecart', () => {
-    const bounded = clampPanZoneDmx(192, 540, 0);
+    const bounded = clampPanZoneDmx(192, 540, 0, 'hanging');
     expect(bounded).toBeLessThanOrEqual(170);
     const d3d = dir3D(bounded, 128, pose, 'hanging');
     const dphys = dirPhys(bounded, 128, pose);

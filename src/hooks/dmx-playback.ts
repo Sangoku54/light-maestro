@@ -547,7 +547,7 @@ import { useAppStore } from '../stores/appStore';
 import { useProgrammerStore } from '../stores/programmerStore';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { recordAudioTick } from '../utils/latency-meter';
-import { manualTargetRef } from '../utils/manualTarget';
+import { manualTargetRef, faderOverrideRef } from '../utils/manualTarget';
 import { computeBlackoutTrackOverrides, type BlackoutTrackRef } from '../utils/blackoutTrack';
 import { hasSceneAim, getSceneAim, computeAimDMX } from '../utils/sceneAim';
 import { deckTopAt, type StageDeck } from '../utils/stage-decks';
@@ -2183,7 +2183,10 @@ if (fa.isLaser) {
                   // Appliqué TOUJOURS (capté compris) : le renderer 3D clampe
                   // lui aussi, donc un bypass ici montrait un faisceau 3D
                   // différent du faisceau réel (jusqu'à 90° d'écart).
-                  pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan);
+                  // Tête suspendue : pan 0 = public (pas 128). Recentre le
+                  // balayage autoscript sur 0 = horizontal AVANT.
+                  if (fp?.mountMode === 'hanging') pv -= 128;
+                  pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
                   chVals[pf.startAddress+fa.panOffsets[m]] = Math.round(pv);
                   // Canal "fine" 16 bits : la fraction de la position cible
                   // part dans le canal fine (le coarse porte la partie entiere).
@@ -2231,11 +2234,12 @@ if (fa.isLaser) {
                 // l'horizon : la vue 3D (qui clampe) montrait un faisceau
                 // horizontal la ou le materiel visait le sol (~89° d'ecart).
                 const fp = fixturePositions?.[pf.id];
-                const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan);
-                const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan);
+                const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
+                const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
                 const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
                 const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
-                const restPan = Math.round(Math.max(0,Math.min(255,128+zeroPd)));
+                // Repos hanging : pan 0 = public (au lieu de 128 = droite).
+                const restPan = Math.round(Math.max(0,Math.min(255,128+zeroPd)) - (fp?.mountMode === 'hanging' ? 128 : 0));
                 // Repos hanging : 0 = horizontal avant (128 = vertical bas).
                 const restTilt = Math.round(Math.max(0,Math.min(255,128+zeroTd)) - (fp?.mountMode === 'hanging' ? 128 : 0));
                 for(const po of fa.panOffsets)chVals[pf.startAddress+po]=Math.round(Math.max(panLo,Math.min(panHi,restPan)));
@@ -2417,7 +2421,9 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               if (optimizedDmx[addr] === undefined || !allowed(addr)) continue;
               let value = zeroPd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr]);
               value = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, value));
-              chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan));
+              // Hanging : recentre le sweep pan sur 0 = public.
+              if (fp?.mountMode === 'hanging') value -= 128;
+              chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode));
               if (offset === fa.panOffsets[0]) chaserHoldRef.current.set(pf.id, {
                 ...(chaserHoldRef.current.get(pf.id) ?? { pan: 128, tilt: 128 }), pan: chVals[addr],
               });
@@ -2480,6 +2486,27 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               });
             };
             applyAimTarget(chVals, pfx.startAddress, pfx.id, fa, resolver);
+          }
+        }
+
+        // ── Fader overrides (modale 3D "Direct") : priorité ABSOLUE ──
+        // Appliqué APRÈS les cibles manuelles (applyAimTarget) pour que les
+        // faders "Direct" de la modale aient la priorité sur TOUT.
+        if (faderOverrideRef.size > 0) {
+          for (const [fid, override] of faderOverrideRef.entries()) {
+            const pf = patchedFixtures.find((f) => f.id === fid);
+            if (!pf) continue;
+            const fa = analyzeChannels(pf, fixtureDefs.get(pf.fixtureDefId));
+            const base = pf.startAddress;
+            for (const off of fa.panOffsets) {
+              const addr = base + off;
+              chVals[addr] = Math.max(0, Math.min(255, Math.round(override.pan)));
+            }
+            for (const off of fa.tiltOffsets) {
+              const addr = base + off;
+              const tiltVal = override.tiltByOffset?.[off] ?? override.tilt;
+              chVals[addr] = Math.max(0, Math.min(255, Math.round(tiltVal)));
+            }
           }
         }
 
@@ -3185,7 +3212,8 @@ export function computeDmxForCue(
               // Zone 180° moteur (option B) — TOUJOURS appliquée (capté compris) :
               // le renderer 3D clampe aussi, un bypass montrait un faisceau 3D
               // différent du faisceau réel.
-              pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan);
+              if (fp?.mountMode === 'hanging') pv -= 128; // recentre pan sur 0 = public
+              pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
               chVals[pf.startAddress + fa.panOffsets[m]] = Math.round(pv);
               // Canal "fine" 16 bits : la fraction de la cible part dans le fine.
               const pFine = fa.panFineOffsets[m] ?? null;
@@ -3222,11 +3250,11 @@ export function computeDmxForCue(
           const fp = posById?.[pf.id];
           const zPd = zeroDmxOffset(fp?.centerPan, 'pan');
           const zTd = zeroDmxOffset(fp?.centerTilt, 'tilt');
-          const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan);
-          const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan);
+          const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
+          const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
           const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
           const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
-          const restPan = Math.round(Math.max(panLo, Math.min(panHi, Math.round(Math.max(0, Math.min(255, 128 + zPd))))));
+          const restPan = Math.round(Math.max(panLo, Math.min(panHi, Math.round(Math.max(0, Math.min(255, 128 + zPd)) - (fp?.mountMode === 'hanging' ? 128 : 0)))));
           const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, Math.round(Math.max(0, Math.min(255, 128 + zTd)) - (fp?.mountMode === 'hanging' ? 128 : 0)))));
           for (const po of fa.panOffsets) chVals[pf.startAddress + po] = restPan;
           for (const to of fa.tiltOffsets) chVals[pf.startAddress + to] = restTilt;

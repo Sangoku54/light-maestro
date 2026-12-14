@@ -190,15 +190,22 @@ export function poseFromPos(
 ): FixtureAimPose {
   const panMax = spans?.panMaxDeg;
   const tiltMax = spans?.tiltMaxDeg;
+  // Tête SUSPENDUE (mesures PC live, mini moving head gobo light, 14/12/2026) :
+  // la course PAN est de 180° (pas 540°) et le zéro est au PUBLIC (pan 0 =
+  // public, pan 128 = droite, pan 255 = arrière). On force donc panSpan=180°
+  // et zeroPan=+90° par défaut pour que pan 0 = direction de zone (public).
+  const isHanging = mountMode === 'hanging';
+  const zeroPanDeg = isHanging ? (pos.zeroPan ?? 90) : (pos.zeroPan ?? 0);
+  const panSpanDeg = isHanging ? 180 : (panMax && panMax > 0 ? panMax : 540);
   return {
     headingRad: headingRadForPos(pos, mountMode, stageDims, hasPanTilt),
     mountTilt: mountTiltForMode(mountMode),
     tiltSign: tiltSignForMode(mountMode),
     staticTilt: ((pos.tilt ?? 0) * Math.PI) / 180,
-    zeroPanRad: ((pos.zeroPan ?? 0) * Math.PI) / 180,
+    zeroPanRad: (zeroPanDeg * Math.PI) / 180,
     zeroTiltRad: ((pos.zeroTilt ?? 0) * Math.PI) / 180,
     armRotX: 0,
-    panSpanRad: panMax && panMax > 0 ? (panMax * Math.PI) / 180 : DEFAULT_PAN_SPAN_RAD,
+    panSpanRad: (panSpanDeg * Math.PI) / 180,
     tiltSpanRad: tiltMax && tiltMax > 0 ? (tiltMax * Math.PI) / 180 : DEFAULT_TILT_SPAN_RAD,
   };
 }

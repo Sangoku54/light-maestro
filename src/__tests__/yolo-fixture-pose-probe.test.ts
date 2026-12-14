@@ -198,12 +198,13 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — positions reelles et D
       // Valeurs moteur AU REPOS : centre capture (ou neutre) + zone moteur.
       const zeroPd = Math.round(((pos.centerPan ?? 0) / 540) * 255);
       const zeroTd = Math.round(((pos.centerTilt ?? 0) / 180) * 255);
-      const panLo = clampPanZoneDmx(0, panMax, pos.zeroPan);
-      const panHi = clampPanZoneDmx(255, panMax, pos.zeroPan);
+      const panLo = clampPanZoneDmx(0, panMax, pos.zeroPan, mode);
+      const panHi = clampPanZoneDmx(255, panMax, pos.zeroPan, mode);
       const tiltLo = clampTiltZoneDmx(0, tiltMax, mode, pos.tilt, pos.zeroTilt);
       const tiltHi = clampTiltZoneDmx(255, tiltMax, mode, pos.tilt, pos.zeroTilt);
-      const restPan = Math.round(Math.max(panLo, Math.min(panHi, 128 + zeroPd)));
-      const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, 128 + zeroTd)));
+      // Hanging : le tick recentre pan/tilt sur 0 = horizontal avant (128 = bas/droite)
+      const restPan = Math.round(Math.max(panLo, Math.min(panHi, 128 + zeroPd - (mode === 'hanging' ? 128 : 0))));
+      const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, 128 + zeroTd - (mode === 'hanging' ? 128 : 0))));
 
       const d3dIdle = dir3D(restPan, restTilt, pose, mode);
       const dPhysIdle = dirPhys(restPan, restTilt, pose);
@@ -284,8 +285,8 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — positions reelles et D
       }
 
       // Borne moteur : la valeur ecrite doit etre DANS la zone.
-      const panLo = clampPanZoneDmx(0, m.panMax, m.pos.zeroPan);
-      const panHi = clampPanZoneDmx(255, m.panMax, m.pos.zeroPan);
+      const panLo = clampPanZoneDmx(0, m.panMax, m.pos.zeroPan, m.mode);
+      const panHi = clampPanZoneDmx(255, m.panMax, m.pos.zeroPan, m.mode);
       const tiltLo = clampTiltZoneDmx(0, m.tiltMax, m.mode, m.pos.tilt, m.pos.zeroTilt);
       const tiltHi = clampTiltZoneDmx(255, m.tiltMax, m.mode, m.pos.tilt, m.pos.zeroTilt);
       for (const v of panVals) {

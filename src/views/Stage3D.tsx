@@ -66,7 +66,7 @@ import { fixtureTestState } from '../utils/fixture-test-state';
 import { generateAllThumbnails, getVariantsForCategory } from '../utils/fixtureThumbnails';
 import { useProgrammerStore } from '../stores/programmerStore';
 import { applyTrussVisibility } from '../utils/stage-truss-visibility';
-import { setManualTarget, clearManualTarget, hasManualTarget } from '../utils/manualTarget';
+import { setManualTarget, clearManualTarget, hasManualTarget, setFaderOverride, clearFaderOverride, clearAllFaderOverrides } from '../utils/manualTarget';
 import { setSceneAim, clearSceneAim, hasSceneAim } from '../utils/sceneAim';
 
 // --- Constants -----------------------------------------------
@@ -594,7 +594,7 @@ function livePoseChannels(prog: Record<number, number>, f3dMap: Map<string, any>
  * permet à « Rec Scene » / « Rec Show » de capturer la position réelle.
  * Souscrit réactivement au programmer → valeurs à jour en direct.
  */
-function DirectPTFaders({ panAddrs, tiltAddrs }: { panAddrs: number[]; tiltAddrs: number[] }) {
+function DirectPTFaders({ panAddrs, tiltAddrs, fixtureIds }: { panAddrs: number[]; tiltAddrs: number[]; fixtureIds: string[] }) {
   const { t } = useTranslation();
   const chans = useProgrammerStore((s) => s.channels);
   const setCh = useProgrammerStore((s) => s.setChannel);
@@ -607,20 +607,26 @@ function DirectPTFaders({ panAddrs, tiltAddrs }: { panAddrs: number[]; tiltAddrs
     const unique = Array.from(new Set(addrs));
     for (const a of unique) setCh(a, Math.max(0, Math.min(255, Math.round(v))));
   };
-  const row = (label: string, val: number, addrs: number[]) => (
+  const setFaderLive = (panVal: number, tiltVal: number) => {
+    // Écrit dans l'override LIVE (priorité max) pour chaque fixture sélectionnée
+    for (const fid of fixtureIds) {
+      setFaderOverride(fid, panVal, tiltVal);
+    }
+  };
+  const row = (label: string, val: number, addrs: number[], isPan: boolean) => (
     <div className="space-y-1">
       <div className="flex justify-between text-[10px]"><span className="text-gray-500">{label}</span><span className="text-violet-300 font-mono">{val}</span></div>
       <div className="flex items-center gap-1">
-        <button onClick={() => setAll(addrs, val - 1)} className="w-6 h-6 rounded bg-gray-800 text-gray-300 hover:bg-gray-700 text-[11px] shrink-0">-</button>
-        <input type="range" min={0} max={255} value={val} onChange={(e) => setAll(addrs, Number(e.target.value))} className="flex-1 h-1 accent-violet-500 cursor-pointer" />
-        <button onClick={() => setAll(addrs, val + 1)} className="w-6 h-6 rounded bg-gray-800 text-gray-300 hover:bg-gray-700 text-[11px] shrink-0">+</button>
+        <button onClick={() => { setAll(addrs, val - 1); setFaderLive(isPan ? val - 1 : pan, isPan ? tilt : val - 1); }} className="w-6 h-6 rounded bg-gray-800 text-gray-300 hover:bg-gray-700 text-[11px] shrink-0">-</button>
+        <input type="range" min={0} max={255} value={val} onChange={(e) => { const v = Number(e.target.value); setAll(addrs, v); setFaderLive(isPan ? v : pan, isPan ? tilt : v); }} className="flex-1 h-1 accent-violet-500 cursor-pointer" />
+        <button onClick={() => { setAll(addrs, val + 1); setFaderLive(isPan ? val + 1 : pan, isPan ? tilt : val + 1); }} className="w-6 h-6 rounded bg-gray-800 text-gray-300 hover:bg-gray-700 text-[11px] shrink-0">+</button>
       </div>
     </div>
   );
   return (
     <>
-      {hasPan && row(t('stage3D.faderPan'), pan, panAddrs)}
-      {hasTilt && row(t('stage3D.faderTilt'), tilt, tiltAddrs)}
+      {hasPan && row(t('stage3D.faderPan'), pan, panAddrs, true)}
+      {hasTilt && row(t('stage3D.faderTilt'), tilt, tiltAddrs, false)}
     </>
   );
 }
@@ -847,6 +853,7 @@ export const Stage3D: React.FC<{
   useEffect(() => {
     targetModeRef.current = targetMode;
     if (!targetMode && targetMarkerRef.current) targetMarkerRef.current.visible = false;
+    if (targetMode) clearAllFaderOverrides(); // Target mode prend le relais -> clear faders
   }, [targetMode]);
 
   const selectSingleFixture = useCallback((fid: string) => {
@@ -871,6 +878,7 @@ export const Stage3D: React.FC<{
     setMultiSelectedIds(new Set());
     setSelectedFixtureId(null);
     setTargetMode(false);
+    clearAllFaderOverrides();
     if (targetMarkerRef.current) targetMarkerRef.current.visible = false;
   }, []);
 
@@ -900,6 +908,7 @@ export const Stage3D: React.FC<{
     for (const fid of ids) {
       clearManualTarget(fid);
       clearSceneAim(fid);
+      clearFaderOverride(fid);
     }
     bumpTargets();
   }, [getActionFixtureIds, bumpTargets]);
@@ -3181,7 +3190,7 @@ export const Stage3D: React.FC<{
       // Plages RÉELLES de la fixture (QXF <Physical> PanMax/TiltMax) — le
       // mapping 3D suit la mécanique vraie (540° pan ACCU ≠ 360° d'un autre).
       // Défauts = convention historique de l'app : 540° pan / 180° tilt.
-      const panRangeRad = ((cm.panMaxDeg ?? 540) * Math.PI) / 180;
+      const panRangeRad = (f3d.mountMode === 'hanging' ? 180 : (cm.panMaxDeg ?? 540)) * Math.PI / 180;
       const tiltRangeRad = ((cm.tiltMaxDeg ?? 180) * Math.PI) / 180;
       // Si aucune valeur DMX n'a été lue (buffer frais), ne pas écraser le
       // heading de zone : conserver l'orientation par défaut de la fixture.
@@ -3198,7 +3207,9 @@ export const Stage3D: React.FC<{
           // Zéro VISUEL (rendu) : décalage persistant du faisceau (tare à DMX=128).
           // Zone PAN : ±90° autour de la direction par défaut (jamais derrière)
           // — SAUF en mode Target (libre).
-          const rawPan = ((panVal / 255) - 0.5) * panRangeRad + (f3d._zeroPanDeg * Math.PI) / 180;
+          // Hanging : zeroPan par défaut = +90° (pan 0 = public), span 180°.
+          const zeroPanDeg = f3d.mountMode === 'hanging' && !f3d._zeroPanDeg ? 90 : f3d._zeroPanDeg;
+          const rawPan = ((panVal / 255) - 0.5) * panRangeRad + (zeroPanDeg * Math.PI) / 180;
           const panAbs = f3d._headingRad + rawPan;
           const panTarget = (freeAim || aimed) ? panAbs : clampPanZone(panAbs, f3d._headingRad);
           // panTarget est absolu (heading + offset). armGroup.rotation.y est RELATIF au
@@ -5489,7 +5500,7 @@ export const Stage3D: React.FC<{
                     if (cm.tiltOffset !== null && !tiltAddrs.includes(pf.startAddress + cm.tiltOffset)) tiltAddrs.push(pf.startAddress + cm.tiltOffset);
                     for (const o of cm.tiltOffsets ?? []) if (!tiltAddrs.includes(pf.startAddress + o)) tiltAddrs.push(pf.startAddress + o);
                   }
-                  return <DirectPTFaders panAddrs={panAddrs} tiltAddrs={tiltAddrs} />;
+                  return <DirectPTFaders panAddrs={panAddrs} tiltAddrs={tiltAddrs} fixtureIds={getActionFixtureIds()} />;
                 })()}
                 <div className="flex gap-1">
                   {['#ff0000','#00ff00','#0000ff','#ffff00','#ffffff'].map(hex=>(

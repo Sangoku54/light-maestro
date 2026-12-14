@@ -161,9 +161,9 @@ export function computeAimDMX(target: AimTarget, ctx: AimFixtureContext): AimRes
   const isHanging = mountModeRaw === 'hanging';
   const mountTilt = isHanging ? 0 : mountTiltForMode(mountMode);
   const staticTilt = ((pos.tilt ?? 0) * Math.PI) / 180;
-  const zeroPanRad = ((pos.zeroPan ?? 0) * Math.PI) / 180;
+  const zeroPanRad = ((isHanging ? (pos.zeroPan ?? 90) : (pos.zeroPan ?? 0)) * Math.PI) / 180;
   const zeroTiltRad = ((pos.zeroTilt ?? 0) * Math.PI) / 180;
-  const panSpanRad = ctx.panMaxDeg && ctx.panMaxDeg > 0 ? (ctx.panMaxDeg * Math.PI) / 180 : DEFAULT_PAN_SPAN_RAD;
+  const panSpanRad = isHanging ? Math.PI : (ctx.panMaxDeg && ctx.panMaxDeg > 0 ? (ctx.panMaxDeg * Math.PI) / 180 : DEFAULT_PAN_SPAN_RAD);
   const tiltSpanRad = ctx.tiltMaxDeg && ctx.tiltMaxDeg > 0 ? (ctx.tiltMaxDeg * Math.PI) / 180 : DEFAULT_TILT_SPAN_RAD;
 
   const origin = aimOriginMeters(pos, stageDims, ctx.deckHeight ?? 0);

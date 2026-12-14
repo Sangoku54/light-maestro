@@ -37,10 +37,10 @@ describe('modèle tilt hanging — compensation et signe', () => {
   });
 
   it('tilt=0 → horizontal AVANT (dir.z < 0), tilt=255 → horizontal ARRIÈRE (dir.z > 0)', () => {
-    const front = renderDirFromDmx(128, 0, pose);
+    const front = renderDirFromDmx(0, 0, pose);
     expect(Math.abs(front.y)).toBeLessThan(0.05);
     expect(front.z).toBeLessThan(-0.5); // vers le public
-    const back = renderDirFromDmx(128, 255, pose);
+    const back = renderDirFromDmx(0, 255, pose);
     expect(Math.abs(back.y)).toBeLessThan(0.05);
     expect(back.z).toBeGreaterThan(0.5); // vers l'arrière
   });
@@ -69,7 +69,7 @@ describe('autoscript hanging — recentrage 128 → 0 (horizontal avant)', () =>
     const rest = 128 - 128;
     const tv = clampTiltZoneDmx(rest, 180, 'hanging', 0, 0);
     expect(tv).toBe(0);
-    const d = renderDirFromDmx(128, tv, pose);
+    const d = renderDirFromDmx(0, tv, pose);
     expect(Math.abs(d.y)).toBeLessThan(0.05); // horizontal
     expect(d.z).toBeLessThan(-0.5);            // vers le public
   });
@@ -77,7 +77,7 @@ describe('autoscript hanging — recentrage 128 → 0 (horizontal avant)', () =>
   it('le balayage reste dans l\'hémisphère AVANT sur toute l\'amplitude', () => {
     for (let raw = 85; raw <= 170; raw += 5) {
       const tv = clampTiltZoneDmx(raw - 128, 180, 'hanging', 0, 0);
-      const d = renderDirFromDmx(128, tv, pose);
+      const d = renderDirFromDmx(0, tv, pose);
       expect(d.z, `raw=${raw} tv=${tv}`).toBeLessThanOrEqual(0.02); // jamais vers l'arrière
     }
   });

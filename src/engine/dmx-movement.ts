@@ -41,12 +41,19 @@ export function zeroDmxOffset(deg: number | undefined, axis: 'pan' | 'tilt'): nu
  * Contournement : une visée délibérée (centre capturé) BYPASSE ce clamp
  * (convention identique à clampPanToStage).
  */
-export function clampPanZoneDmx(panDmx: number, panMaxDeg: number, zeroPanDeg: number | undefined): number {
+export function clampPanZoneDmx(panDmx: number, panMaxDeg: number, zeroPanDeg: number | undefined, mountMode?: string): number {
+   if (mountMode === 'hanging') {
+     // Tête SUSPENDUE : course PAN = 180° avec pan 0 = public, 128 = droite,
+     // 255 = arrière (mesures PC live, mini moving head gobo light). La zone
+     // utile est l'hémisphère AVANT-DROIT : DMX [0, 127.5] (rawPan 0° → 90°).
+     // L'autoscript est recentré sur 0 = public par le tick avant ce clamp.
+     return Math.max(0, Math.min(127.5, Math.max(0, Math.min(255, panDmx))));
+   }
    const z = Number.isFinite(zeroPanDeg) ? (zeroPanDeg as number) : 0;
    const deg = Math.max(1, panMaxDeg); // avoid division by zero on malformed defs
    const up = 127.5 + ((90 - z) / deg) * 255;
    const lo = 127.5 - ((90 + z) / deg) * 255;
-   return Math.max(lo, Math.min(up, panDmx));
+   return Math.max(0, Math.min(255, Math.max(lo, Math.min(up, panDmx))));
 }
 
 /**
