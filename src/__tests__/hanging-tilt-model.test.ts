@@ -37,10 +37,13 @@ describe('modèle tilt hanging — compensation et signe', () => {
   });
 
   it('tilt=0 → horizontal AVANT (dir.z < 0), tilt=255 → horizontal ARRIÈRE (dir.z > 0)', () => {
-    const front = renderDirFromDmx(0, 0, pose);
+    // PAN = 128 (repos du modèle unifié = heading avant) : le test porte sur
+    // l'axe TILT, indépendamment du pan. (L'ancien modèle hang avait pan 0 =
+    // public ; depuis la unification du pan, le repos avant est 128.)
+    const front = renderDirFromDmx(128, 0, pose);
     expect(Math.abs(front.y)).toBeLessThan(0.05);
     expect(front.z).toBeLessThan(-0.5); // vers le public
-    const back = renderDirFromDmx(0, 255, pose);
+    const back = renderDirFromDmx(128, 255, pose);
     expect(Math.abs(back.y)).toBeLessThan(0.05);
     expect(back.z).toBeGreaterThan(0.5); // vers l'arrière
   });
@@ -65,11 +68,12 @@ describe('clampTiltZoneDmx hanging — zone hémisphère avant', () => {
 
 describe('autoscript hanging — recentrage 128 → 0 (horizontal avant)', () => {
   it('au repos (128), le faisceau est horizontal AVANT, plus vertical bas', () => {
-    // Le tick soustrait 128 pour hanging AVANT le clamp :
+    // Le tick soustrait 128 pour hanging AVANT le clamp (modèle TILT conservé) :
     const rest = 128 - 128;
     const tv = clampTiltZoneDmx(rest, 180, 'hanging', 0, 0);
     expect(tv).toBe(0);
-    const d = renderDirFromDmx(0, tv, pose);
+    // PAN = 128 (repos avant du modèle unifié) — le test porte sur le tilt.
+    const d = renderDirFromDmx(128, tv, pose);
     expect(Math.abs(d.y)).toBeLessThan(0.05); // horizontal
     expect(d.z).toBeLessThan(-0.5);            // vers le public
   });
@@ -77,7 +81,7 @@ describe('autoscript hanging — recentrage 128 → 0 (horizontal avant)', () =>
   it('le balayage reste dans l\'hémisphère AVANT sur toute l\'amplitude', () => {
     for (let raw = 85; raw <= 170; raw += 5) {
       const tv = clampTiltZoneDmx(raw - 128, 180, 'hanging', 0, 0);
-      const d = renderDirFromDmx(0, tv, pose);
+      const d = renderDirFromDmx(128, tv, pose); // pan 128 = heading avant
       expect(d.z, `raw=${raw} tv=${tv}`).toBeLessThanOrEqual(0.02); // jamais vers l'arrière
     }
   });

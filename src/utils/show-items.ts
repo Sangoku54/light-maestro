@@ -11,7 +11,7 @@ import type { ShowTrack } from '../stores/showStore';
 export function showItemDuration(trackType: ShowTrack['type'], duration?: number): number {
   if (Number.isFinite(duration) && (duration as number) > 0) return duration as number;
   if (trackType === 'efx') return 4000;
-  if (trackType === 'chaser' || trackType === 'matrix') return 10000;
+  if (trackType === 'chaser' || trackType === 'matrix' || trackType === 'bankloop') return 10000;
   if (trackType === 'scene') return 10000;
   return 5000;
 }

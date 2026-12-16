@@ -25,8 +25,10 @@ export interface PanTiltOpts {
   /** Rotation Y du groupe (heading, radians). */
   headingRad: number;
   /**
-   * Compensation de montage (radians) : PI/2 pour rear/ground/hanging
-   * (au neutre le faisceau est horizontal vers le public), 0 pour top.
+   * Compensation de montage (radians) : PI/2 pour rear/ground (au neutre le
+   * faisceau est horizontal vers le public), 0 pour hanging (tête suspendue,
+   * axe tilt INVERSÉ — au neutre le faisceau est vertical bas) et top.
+   * Voir `mountTiltForMode` (utils/fixture-pose).
    */
   mountTilt: number;
   /** Tare visuelle du tilt (radians) : _staticTilt + _zeroTiltDeg. */

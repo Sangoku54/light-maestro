@@ -1681,6 +1681,10 @@ export const Stage3D: React.FC<{
       _staticTilt: (pos.tilt ?? 0) * Math.PI / 180,
       _mountTilt: baseTilt,
       _baseTilt: baseTilt,
+      // Tare pan explicite (pos.zeroPan) ou 0 par défaut (convention standard :
+      // pan 128 = centre mécanique = devant). Les gobos utilisateur nécessitent
+      // zeroPan = -90° (réglable dans la modale 3D) pour calibrer leur matériel
+      // non-standard (devant au byte pan 0).
       _zeroPanDeg: pos.zeroPan ?? 0,
       _zeroTiltDeg: pos.zeroTilt ?? 0,
       _headingRad: phi,
@@ -2747,7 +2751,7 @@ export const Stage3D: React.FC<{
       f3d.group.rotation.x = 0;
       if (f3d.armGroup) f3d.armGroup.rotation.x = 0;
        f3d._staticTilt = ((pos.tilt ?? 0) * Math.PI) / 180;
-      f3d._zeroPanDeg = pos.zeroPan ?? 0;
+       f3d._zeroPanDeg = pos.zeroPan ?? 0;
       f3d._zeroTiltDeg = pos.zeroTilt ?? 0;
       if (pos.beamAngle !== undefined && f3d.beamCone) {
         f3d.beamAngle = pos.beamAngle;
@@ -3187,10 +3191,10 @@ export const Stage3D: React.FC<{
       // source DMX (tick setInterval non synchronisé avec le rendu → aliasing
       // = micro-saccades visibles, critique en capture vidéo).
       const settleK = Math.min(1, dt * 25);
-      // Plages RÉELLES de la fixture (QXF <Physical> PanMax/TiltMax) — le
-      // mapping 3D suit la mécanique vraie (540° pan ACCU ≠ 360° d'un autre).
-      // Défauts = convention historique de l'app : 540° pan / 180° tilt.
-      const panRangeRad = (f3d.mountMode === 'hanging' ? 180 : (cm.panMaxDeg ?? 540)) * Math.PI / 180;
+      // PAN RANGE : modèle unifié (16/12/2026) — course 540° pour TOUS les montages.
+      // La 3D doit utiliser la MÊME course que le moteur (clampPanUnified / poseFromPos),
+      // sinon parité 3D/matériel cassée (amplitude 2× trop petite pour hanging).
+      const panRangeRad = (cm.panMaxDeg ?? 540) * Math.PI / 180;
       const tiltRangeRad = ((cm.tiltMaxDeg ?? 180) * Math.PI) / 180;
       // Si aucune valeur DMX n'a été lue (buffer frais), ne pas écraser le
       // heading de zone : conserver l'orientation par défaut de la fixture.
@@ -3207,8 +3211,8 @@ export const Stage3D: React.FC<{
           // Zéro VISUEL (rendu) : décalage persistant du faisceau (tare à DMX=128).
           // Zone PAN : ±90° autour de la direction par défaut (jamais derrière)
           // — SAUF en mode Target (libre).
-          // Hanging : zeroPan par défaut = +90° (pan 0 = public), span 180°.
-          const zeroPanDeg = f3d.mountMode === 'hanging' && !f3d._zeroPanDeg ? 90 : f3d._zeroPanDeg;
+           // Tare pan effective (deja -90 pour hanging, voir effectiveZeroPanDeg).
+           const zeroPanDeg = f3d._zeroPanDeg;
           const rawPan = ((panVal / 255) - 0.5) * panRangeRad + (zeroPanDeg * Math.PI) / 180;
           const panAbs = f3d._headingRad + rawPan;
           const panTarget = (freeAim || aimed) ? panAbs : clampPanZone(panAbs, f3d._headingRad);

@@ -356,12 +356,25 @@ export function computeShowTrackOverrides(
     const show = shows.find(s => s.id === entry.showId);
     if (!show || !show.tracks) { prioLog('show-track: show introuvable', entry.showId, 'lib=', shows.length, 'ct=', currentTime.toFixed(2)); continue; }
     const elapsed = (currentTime - entry.time) * 1000; // show time in ms
+    // Slots de banques (pistes bankloop du .lmshow) : la matrice 4 × 32 est
+    // lue depuis le cache synchrone ; si le show en contient et que le build
+    // n'a jamais tourné, on le déclenche (les frames suivantes l'ont).
+    const bankLoops = getShowBankLoopsSync()?.map;
+    if (show.tracks.some((t) => (t as any).type === 'bankloop')) {
+      // Packs référencés par les blocs : construits en fire-and-forget si le
+      // cache ne les a pas encore (les frames suivantes les ont).
+      const ids = show.tracks.filter((t) => (t as any).type === 'bankloop').flatMap((t) => t.items.map((it) => it.resourceId));
+      void ensureShowBankLoopsForItems(ids).catch(() => {});
+    }
+    const clockBpm = useClockStore.getState().bpm;
     const frame = computeShowFrame(show.tracks as any, {
       scenes: scenes as any,
       chasers: chasers as any,
       effects: resources.effects ?? [],
       patchedFixtures: patchedFixtures as any,
       fixtureDefs: resources.fixtureDefs,
+      bankLoops,
+      bankLoopBpm: clockBpm > 0 ? clockBpm : 120,
     }, elapsed);
     const merged = frame.merged;
     if (Object.keys(merged).length===0 && frame.activeMatrixIds.size===0) continue;
@@ -540,8 +553,9 @@ import type { RgbSegment } from '../engine/dmx-color';
 import { hexToRgb, applyHueShift, TIER_HUE, classifyColor, mapIntensity, tierIntensityMultiplier, findBestWheelCap, wheelDegeneratePosition, splitRgbw } from '../engine/dmx-color';
 import type { ChannelAnalysis } from '../engine/fixture-analyzer';
 import { analyzeChannels, capMid, pickLaserModeCap, laserGateValue, mapIntensityVal, type FixtureChannelAnalysis } from '../engine/fixture-analyzer';
-import { writeCapabilityChannels, writeAxisPair, snapValueToCaps, writeLaserGates, writeRgbSegment, scaleRgbSegment, writeNominalChannels, writeFinePairs, writeCmyChannels, writeWhitePixels, writeExtraColourChannels, writeAuxColourChannels } from '../engine/fixture-writers';
+import { writeCapabilityChannels, writeAxisPair, snapValueToCaps, stablePrismCaps, writeLaserGates, writeRgbSegment, scaleRgbSegment, writeNominalChannels, writeFinePairs, writeCmyChannels, writeWhitePixels, writeExtraColourChannels, writeAuxColourChannels } from '../engine/fixture-writers';
 import { clampPanToStage, clampTiltToStage, SMART_MOVEMENTS, DEFAULT_SMART_MOVEMENTS, getSectionMovement, spatialPhaseFor, zeroDmxOffset, clampPanZoneDmx, clampTiltZoneDmx } from '../engine/dmx-movement';
+import { clampPanUnified, panFrontByte } from '../utils/fixture-pose';
 import { computeGoboValue } from '../engine/gobo-engine';
 import { useAppStore } from '../stores/appStore';
 import { useProgrammerStore } from '../stores/programmerStore';
@@ -556,6 +570,8 @@ import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { fixtureChannelFamilies, optimizedChannelAllowed, applyEmissionFallbackMask, type AutoscriptChannelPriority } from '../engine/autoscript-channel-mask';
 import { activeBlackoutIds, applyEmissionFade, applyFinalBlackout, clampFramePanTilt } from '../engine/dmx-frame-safety';
 import { computeShowFrame } from '../engine/show-playback';
+import { ensureShowBankLoopsForItems, getShowBankLoopsSync } from '../engine/show-bankloops';
+import { useClockStore } from '../stores/clockStore';
 import { hasTrackActivityAt } from '../engine/track-activity';
 
 /**
@@ -1604,12 +1620,12 @@ if (fa.isLaser) {
               }
             }
 
-            // Ouvre le shutter/strobe par défaut pour les fixtures ACTIVES
-            // (sinon le strobe reste à 0 = fermé = pas de lumière).
+            // Ouvre le shutter par défaut pour les fixtures ACTIVES (shutter 255 = ouvert).
+            // PAS de canal Strobe dédié ici : 0 = pas de strobe (ouvert), 255 = strobe MAX
+            // (faisceau invisible). Le canal Strobe est écrit plus bas (ligne ~1939) avec
+            // la valeur de strobe ou 0.
             if (!_fixtureInactive && dimmerVal > 0) {
               if (fa.shutterOffset !== null) chVals[pf.startAddress + fa.shutterOffset] = 255;
-              // Strobe : valeur "ouvert" = 255 (pas de strobe, juste ouvert).
-              if (fa.strobeOffset !== null) chVals[pf.startAddress + fa.strobeOffset] = 255;
             }
 
           let paletteColor = (() => {
@@ -1923,7 +1939,7 @@ if (fa.isLaser) {
             // de 10 Hz → le double de la vitesse photosensible demandée.
             chVals[stAddr]=useStrobe
               ? Math.min(250,Math.max(8,Math.round(strobeSpeed*255/30)))
-              : 0;
+              : 0; // 0 = pas de strobe (ouvert). JAMAIS 255 : sur un canal Strobe dédié, 255 = strobe vitesse MAX → faisceau invisible.
           }
           // No dedicated shutter channel: simulate strobe by oscillating dimmer/intensity
           if(fa.shutterOffset===null&&fa.strobeOffset===null){
@@ -2178,24 +2194,32 @@ if (fa.isLaser) {
                 const panLimit = trackMovement ? 128 : (pfl?.pan ?? panTiltLimits.pan);
                 const tiltLimit = trackMovement ? 128 : (pfl?.tilt ?? panTiltLimits.tilt);
                 if(m<panCount){
-                  const ampPan = movementAmp(blendAmp, 128 + zeroPd, panLimit);
-                  const raw = Math.max(0,Math.min(255,Math.round(128+zeroPd + px*ampPan)));
                   const fp = fixturePositions?.[pf.id];
-                  // Fixture avec centre capturé : on ne rencentre PAS vers la zone
-                  // de scène (clampPanToStage annulerait le point visé) — on ne
-                  // borne que autour du centre capturé.
-                  let pv = (zeroPd !== 0 && fp) ? raw : (fp ? clampPanToStage(raw, fp.x) : raw);
-                  pv = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, pv));
-                  // Zone 180° (option B) : le pan ÉCRIT reste dans ±90° de la
-                  // direction par défaut → le matériel ne va jamais derrière.
-                  // Appliqué TOUJOURS (capté compris) : le renderer 3D clampe
-                  // lui aussi, donc un bypass ici montrait un faisceau 3D
-                  // différent du faisceau réel (jusqu'à 90° d'écart).
-                  // Tête suspendue : pan 0 = public (pas 128). Recentre le
-                  // balayage autoscript sur 0 = horizontal AVANT.
-                  if (fp?.mountMode === 'hanging') pv -= 128;
-                  pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
-                  chVals[pf.startAddress+fa.panOffsets[m]] = Math.round(pv);
+                  // Centre du balayage = le DEVANT réel de la fixture (panFrontByte),
+                  // pas le centre mécanique 128. Défaut 128 (standard inchangé) ;
+                  // gobos suspendus Yolo : devant au pan 0 → centre 170 (voir
+                  // panFrontByte). Sans ça, le balayage (autour de 128) part à
+                  // droite → décalage 90° (bug 16/12/2026).
+                  const panFront = panFrontByte(fp?.zeroPan, fa.panMaxDeg ?? 540);
+                  const ampPan = movementAmp(blendAmp, panFront + zeroPd, panLimit);
+                  const raw = Math.max(0,Math.min(255,Math.round(panFront+zeroPd + px*ampPan)));
+                  // Sécurité scène TOUJOURS appliquée — y compris avec centre capturé.
+                  // BUG (gobos Yolo, 15/12) : le centre capturé court-circuitait
+                  // clampPanToStage ; le balayage autoscript (rawPan ±90° autour du
+                  // centre) poussait alors phi = heading + rawPan au-delà de 90° →
+                  // faisceau DERRIÈRE la scène pour une fixture de côté (heading incliné).
+                  // clampPanToStage borne le pan vers l'intérieur selon X : le centre
+                  // capturé reste le CENTRE du balayage (zeroPd), la sécurité ne borne
+                  // que les extrêmes. Vérifié : les 4 gobos restent devant (z<0).
+                  let pv = fp ? clampPanToStage(raw, fp.x) : raw;
+                  pv = Math.max(panFront + zeroPd - panLimit, Math.min(panFront + zeroPd + panLimit, pv));
+                  // Clamp PAN UNIFIÉ (zone ±90° autour du heading + sécurité
+                  // azimut « jamais derrière »). Le modèle pan est désormait le
+                  // même au sol et suspendu (défaut au centre → balayage
+                  // BIDIRECTIONNEL). TOUJOURS appliqué (capté compris) : le
+                  // renderer 3D applique la même zone, donc parité 3D/matériel.
+                  pv = clampPanUnified(pv, fa.panMaxDeg, fp, stageDimsRef?.current ?? { width: 10, depth: 8 });
+                  chVals[pf.startAddress+fa.panOffsets[m]] = pv;
                   // Canal "fine" 16 bits : la fraction de la position cible
                   // part dans le canal fine (le coarse porte la partie entiere).
                   const panFineOff = fa.panFineOffsets[m] ?? null;
@@ -2242,15 +2266,15 @@ if (fa.isLaser) {
                 // l'horizon : la vue 3D (qui clampe) montrait un faisceau
                 // horizontal la ou le materiel visait le sol (~89° d'ecart).
                 const fp = fixturePositions?.[pf.id];
-                const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
-                const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
                 const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
                 const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
-                // Repos hanging : pan 0 = public (au lieu de 128 = droite).
-                const restPan = Math.round(Math.max(0,Math.min(255,128+zeroPd)) - (fp?.mountMode === 'hanging' ? 128 : 0));
-                // Repos hanging : 0 = horizontal avant (128 = vertical bas).
+                // Repos PAN UNIFIÉ (tous montages) : centre = le DEVANT réel de la
+                // fixture (panFrontByte, parité avec le balayage), borné zone moteur
+                // + hémisphère avant.
+                const restPan = clampPanUnified(panFrontByte(fp?.zeroPan, fa.panMaxDeg ?? 540) + zeroPd, fa.panMaxDeg, fp, stageDimsRef?.current ?? { width: 10, depth: 8 });
+                // Repos hanging tilt : 0 = horizontal avant (128 = vertical bas).
                 const restTilt = Math.round(Math.max(0,Math.min(255,128+zeroTd)) - (fp?.mountMode === 'hanging' ? 128 : 0));
-                for(const po of fa.panOffsets)chVals[pf.startAddress+po]=Math.round(Math.max(panLo,Math.min(panHi,restPan)));
+                for(const po of fa.panOffsets)chVals[pf.startAddress+po]=restPan;
                 for(const pfo of fa.panFineOffsets)if(pfo!==null)chVals[pf.startAddress+pfo]=0;
                 for(const to of fa.tiltOffsets)chVals[pf.startAddress+to]=Math.round(Math.max(tiltLo,Math.min(tiltHi,restTilt)));
                 for(const tfo of fa.tiltFineOffsets)if(tfo!==null)chVals[pf.startAddress+tfo]=0;
@@ -2291,7 +2315,10 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
           if(fa.prismOffset!==null){const pAddr=pf.startAddress+fa.prismOffset;
             // Valeur ramenee dans une cap reelle (ex. Open 0-9 / Prism In
             // 10-63 / CW 64-159) : sinon le prisme reste en rotation CW.
-            chVals[pAddr]=snapValueToCaps(64+Math.sin(fxPhase2*0.7)*128*fxEnergy, fa.prismCaps);
+            // ZONE STABLE uniquement (stablePrismCaps) : une valeur de sinus
+            // qui tomberait dans « ROTATE SLOW TO FAST » mettrait le prisme
+            // en rotation = scintillement du faisceau (bug signale).
+            chVals[pAddr]=snapValueToCaps(64+Math.sin(fxPhase2*0.7)*128*fxEnergy, stablePrismCaps(fa.prismCaps));
           }
           if(fa.zoomOffset!==null){const zAddr=pf.startAddress+fa.zoomOffset;
             chVals[zAddr]=snapValueToCaps(64+Math.sin(fxPhase2*0.4)*96*(_fxP[1]+(_fxP[2]-_fxP[1])*fxEnergy)+64*fxEnergy, fa.zoomCaps);
@@ -2427,11 +2454,15 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
             for (const offset of fa.panOffsets) {
               const addr = base + offset;
               if (optimizedDmx[addr] === undefined || !allowed(addr)) continue;
-              let value = zeroPd !== 0 && fp ? optimizedDmx[addr] : (fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr]);
+              // Sécurité scène TOUJOURS appliquée (cf. chemin legacy) : un centre
+              // capturé ne doit PAS court-circuiter clampPanToStage — sinon le
+              // balayage timeline pousse phi = heading + rawPan au-delà de 90° et
+              // le faisceau part DERRIÈRE la scène (bug gobos Yolo).
+              let value = fp ? clampPanToStage(optimizedDmx[addr], fp.x) : optimizedDmx[addr];
               value = Math.max(128 + zeroPd - panLimit, Math.min(128 + zeroPd + panLimit, value));
-              // Hanging : recentre le sweep pan sur 0 = public.
-              if (fp?.mountMode === 'hanging') value -= 128;
-              chVals[addr] = Math.round(clampPanZoneDmx(value, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode));
+              // Clamp PAN UNIFIÉ (zone ±90° + sécurité azimut avant) — même modèle
+              // au sol et suspendu, balayage bidirectionnel autour du heading.
+              chVals[addr] = clampPanUnified(value, fa.panMaxDeg, fp, stageDimsRef?.current ?? { width: 10, depth: 8 });
               if (offset === fa.panOffsets[0]) chaserHoldRef.current.set(pf.id, {
                 ...(chaserHoldRef.current.get(pf.id) ?? { pan: 128, tilt: 128 }), pan: chVals[addr],
               });
@@ -2648,12 +2679,12 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
                   chVals[addr] = Math.round(chVals[addr] * dimmerMul);
                 }
               }
-              // Ouvre shutter/strobe par défaut si intensité > 0 (sinon fermé = pas de lumière)
+              // Ouvre le shutter par défaut si intensité > 0 (shutter 255 = ouvert).
+              // PAS de Strobe dédié : 0 = ouvert, 255 = strobe max (faisceau invisible).
               const hasIntensity = (fa.intensityOffset !== null && chVals[base + fa.intensityOffset] !== undefined && chVals[base + fa.intensityOffset] > 0)
                 || (fa.ledIntensityOffsets || []).some(li => chVals[base + li] !== undefined && chVals[base + li] > 0);
               if (hasIntensity) {
                 if (fa.shutterOffset !== null) chVals[base + fa.shutterOffset] = 255;
-                if (fa.strobeOffset !== null) chVals[base + fa.strobeOffset] = 255;
               }
               // RGB segments (scale color values proportionally)
               for (const seg of (fa.rgbSegments || [])) {
@@ -2961,11 +2992,10 @@ export function computeDmxForCue(
        // Main intensity channel already written above; this ensures LED heads 2..N stay in sync.
        for (const li of (fa.ledIntensityOffsets || [])) chVals[pf.startAddress + li] = dimmerVal;
 
-        // Ouvre le shutter/strobe par défaut pour les fixtures ACTIVES
-        // (sinon le strobe reste à 0 = fermé = pas de lumière).
+        // Ouvre le shutter par défaut pour les fixtures ACTIVES (shutter 255 = ouvert).
+        // PAS de Strobe dédié : 0 = ouvert, 255 = strobe max (faisceau invisible).
         if (dimmerVal > 0) {
           if (fa.shutterOffset !== null) chVals[pf.startAddress + fa.shutterOffset] = 255;
-          if (fa.strobeOffset !== null) chVals[pf.startAddress + fa.strobeOffset] = 255;
         }
 
 
@@ -3138,10 +3168,9 @@ export function computeDmxForCue(
           const speed2 = Math.min(strobeTrackStrobe2?.speed || trackStrobe2?.speed || (cue as any).strobeSpeed || 10, clampStrobeLimit(strobeLimit ?? 10));
           // Même mapping que le live : la limite photosensible est respectée.
           chVals[stAddr2] = Math.min(250, Math.max(8, Math.round(speed2 * 255 / 30)));
-        } else if (dimmerVal > 0) {
-          // Pas de strobe explicite mais intensité > 0 : ouvre le strobe (ouvert = 255)
-          chVals[stAddr2] = 255;
         } else {
+          // Pas de strobe explicite : 0 = ouvert (convention DMX canal Strobe dédié).
+          // JAMAIS 255 : sur un canal Strobe, 255 = vitesse MAX → faisceau invisible.
           chVals[stAddr2] = 0;
         }
       }
@@ -3231,20 +3260,25 @@ export function computeDmxForCue(
             if (m < panCount) {
               const rp = posById?.[pf.id];
               const zPd = zeroDmxOffset(rp?.centerPan, 'pan');
-              const ampPan = movementAmp(amplitude, 128 + zPd, 128);
-              const raw = Math.max(0, Math.min(255, Math.round(128 + zPd + px * ampPan)));
+              // Centre du balayage = le DEVANT réel de la fixture (parité tick live).
+              const panFront = panFrontByte(rp?.zeroPan, fa.panMaxDeg ?? 540);
+              const ampPan = movementAmp(amplitude, panFront + zPd, 128);
+              const raw = Math.max(0, Math.min(255, Math.round(panFront + zPd + px * ampPan)));
               const fp = posById?.[pf.id];
-              let pv = (zPd !== 0 && fp) ? raw : (fp ? clampPanToStage(raw, fp.x) : raw);
-              // Zone 180° moteur (option B) — TOUJOURS appliquée (capté compris) :
-              // le renderer 3D clampe aussi, un bypass montrait un faisceau 3D
-              // différent du faisceau réel.
-              if (fp?.mountMode === 'hanging') pv -= 128; // recentre pan sur 0 = public
-              pv = clampPanZoneDmx(pv, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
-              chVals[pf.startAddress + fa.panOffsets[m]] = Math.round(pv);
+              // Sécurité scène TOUJOURS appliquée (parité avec le tick live) — un
+              // centre capturé ne doit PAS court-circuiter clampPanToStage, sinon
+              // phi = heading + rawPan dépasse 90° et le faisceau part DERRIÈRE
+              // (bug gobos Yolo). Le centre capturé reste le CENTRE du balayage.
+              let pv = fp ? clampPanToStage(raw, fp.x) : raw;
+              // Clamp PAN UNIFIÉ (zone ±90° + sécurité azimut avant) — parité avec
+              // le tick live : même modèle au sol et suspendu, heading calculé
+              // comme la 3D. stageDims lus dans le store (source de vérité prod).
+              pv = clampPanUnified(pv, fa.panMaxDeg, fp, useShowStore.getState().stageDims);
+              chVals[pf.startAddress + fa.panOffsets[m]] = pv;
               // Canal "fine" 16 bits : la fraction de la cible part dans le fine.
               const pFine = fa.panFineOffsets[m] ?? null;
               if (pFine !== null) {
-                if (pv === raw) writeAxisPair(chVals, pf.startAddress + fa.panOffsets[m], pf.startAddress + pFine, 128 + zPd + px * ampPan);
+                if (pv === raw) writeAxisPair(chVals, pf.startAddress + fa.panOffsets[m], pf.startAddress + pFine, panFront + zPd + px * ampPan);
                 else chVals[pf.startAddress + pFine] = 0;
               }
             }
@@ -3254,7 +3288,8 @@ export function computeDmxForCue(
               const ampTilt = movementAmp(amplitude, 128 + zTd, 128);
               const raw = Math.max(0, Math.min(255, Math.round(128 + zTd + py * ampTilt)));
               const fp = posById?.[pf.id];
-              let tv = (zTd !== 0 && fp) ? raw : (fp ? clampTiltToStage(raw, fp.y) : raw);
+              // Sécurité scène TOUJOURS appliquée (parité avec le tick live, pan).
+              let tv = fp ? clampTiltToStage(raw, fp.y) : raw;
               // Zone TILT moteur (miroir 3D) — TOUJOURS appliquée (capté compris).
               // Hanging : recentre le sweep sur 0 = horizontal avant.
               if (fp?.mountMode === 'hanging') tv -= 128;
@@ -3276,11 +3311,12 @@ export function computeDmxForCue(
           const fp = posById?.[pf.id];
           const zPd = zeroDmxOffset(fp?.centerPan, 'pan');
           const zTd = zeroDmxOffset(fp?.centerTilt, 'tilt');
-          const panLo = clampPanZoneDmx(0, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
-          const panHi = clampPanZoneDmx(255, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode);
           const tiltLo = clampTiltZoneDmx(0, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
           const tiltHi = clampTiltZoneDmx(255, fa.tiltMaxDeg ?? 180, fp?.mountMode, fp?.tilt, fp?.zeroTilt);
-          const restPan = Math.round(Math.max(panLo, Math.min(panHi, Math.round(Math.max(0, Math.min(255, 128 + zPd)) - (fp?.mountMode === 'hanging' ? 128 : 0)))));
+          // Repos PAN UNIFIÉ (tous montages) — parité avec le tick live : centre
+          // = le DEVANT réel de la fixture (panFrontByte).
+          const restPan = clampPanUnified(panFrontByte(fp?.zeroPan, fa.panMaxDeg ?? 540) + zPd, fa.panMaxDeg, fp, useShowStore.getState().stageDims);
+          // Repos hanging tilt : 0 = horizontal avant (128 = vertical bas).
           const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, Math.round(Math.max(0, Math.min(255, 128 + zTd)) - (fp?.mountMode === 'hanging' ? 128 : 0)))));
           for (const po of fa.panOffsets) chVals[pf.startAddress + po] = restPan;
           for (const to of fa.tiltOffsets) chVals[pf.startAddress + to] = restTilt;
@@ -3317,7 +3353,9 @@ export function computeDmxForCue(
       }
 
       if (fa.prismOffset !== null) {
-        chVals[pf.startAddress + fa.prismOffset] = snapValueToCaps(64 + Math.sin(fxPhase2 * 0.7) * 128 * fxEnergy, fa.prismCaps);
+        // Zone STABLE uniquement (cf. stablePrismCaps) : jamais la zone de
+        // rotation du prisme (faisceau qui scintille par réfraction).
+        chVals[pf.startAddress + fa.prismOffset] = snapValueToCaps(64 + Math.sin(fxPhase2 * 0.7) * 128 * fxEnergy, stablePrismCaps(fa.prismCaps));
       }
 
       if (fa.zoomOffset !== null) {

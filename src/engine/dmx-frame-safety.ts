@@ -26,7 +26,13 @@ export function clampFramePanTilt(
     for (const offset of fa.panOffsets) {
       const address = base + offset;
       if (channels[address] === undefined) continue;
-      channels[address] = Math.round(clampPanZoneDmx(channels[address], fa.panMaxDeg ?? 540, position?.zeroPan));
+      // PAN UNIFIÉ (16/12/2026) : clampPanZoneDmx applique désormais la MÊME
+      // zone ±90° (autour du centre mécanique = heading) à tous les montages —
+      // plus de branche hanging [0;127,5]. Le clamp final miroite donc le clamp
+      // 3D (`clampPanZone`) pour hang comme pour ground : parité préservée, et
+      // le balayage autoscript (déjà borné par clampPanUnified au tick) ne peut
+      // pas être ré-aplati par ce clamp final.
+      channels[address] = Math.round(clampPanZoneDmx(channels[address], fa.panMaxDeg ?? 540, position?.zeroPan, position?.mountMode));
     }
     for (const offset of fa.tiltOffsets) {
       const address = base + offset;

@@ -9,9 +9,11 @@
 
 import React, { useRef, useEffect, useState, useCallback, useMemo } from 'react';
 import { useTranslation } from 'react-i18next';
-import { useShowStore, getFixtureColor, type PatchedFixture } from '../stores/showStore';
+import { useShowStore, getFixtureColor, type PatchedFixture, type FixturePos } from '../stores/showStore';
 import { deckRectMeters } from '../utils/stage-decks';
 import { computeStageFrame } from '../utils/stage-frame';
+import { poseFromPos, clampPanZone, clampTiltZone } from '../utils/fixture-pose';
+import { clampPanZoneDmx, clampTiltZoneDmx } from '../engine/dmx-movement';
 import { Eye, Maximize2, AlignStartVertical, AlignStartHorizontal, AlignLeft, AlignRight, ArrowLeftRight, ArrowUpDown, Edit2, Copy, Trash2, Check } from 'lucide-react';
 import { clampRect } from '../components/clampedpopup';
 import { generateAllThumbnails, getVariantsForCategory } from '../utils/fixtureThumbnails';
@@ -252,13 +254,15 @@ export const Stage2DEditor: React.FC = () => {
         const r = deckRectMeters(deck, stageDims);
         // centre en px (même repère centré que les fixtures)
         const cxp = padX + ((r.x / stageDims.width) + 0.5) * sw;
-        const cyp = padY + ((r.z / stageDims.depth) + 0.5) * sh;
+        const cyp = padY + (1 - ((r.z / stageDims.depth) + 0.5)) * sh;
         const dw = (r.w / stageDims.width) * sw;
         const dh = (r.d / stageDims.depth) * sh;
         ctx.save();
         ctx.translate(cxp, cyp);
-        // Même sens qu'en 3D : horaire vu du dessus (écran : +z vers le bas).
-        ctx.rotate(((deck.rot ?? 0) * Math.PI) / 180);
+        // Même sens qu'en 3D vu du dessus : le canvas est retourné
+        // verticalement par rapport à l'ancienne version (public en BAS),
+        // donc le sens de rotation est inversé pour rester fidèle à la 3D.
+        ctx.rotate(-((deck.rot ?? 0) * Math.PI) / 180);
         ctx.fillStyle = 'rgba(168, 85, 247, 0.07)';
         ctx.fillRect(-dw / 2, -dh / 2, dw, dh);
         ctx.strokeStyle = '#6d5aa8';
@@ -277,35 +281,92 @@ export const Stage2DEditor: React.FC = () => {
       ctx.font = '10px monospace';
       ctx.fillText(`${stageDims.width}m × ${stageDims.depth}m`, padX + 6, padY + 14);
 
-      // Direction labels
+      // Direction labels — repère standard du plan de scène :
+      //   HAUT du canvas = FOND DE SCÈNE · BAS du canvas = PUBLIC
+      // (même orientation que la vue 3D : caméra audience au premier plan).
       ctx.fillStyle = '#4a4a6e';
       ctx.font = '9px Inter, sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('FRONT (Audience ↓)', padX + sw / 2, padY - 8);
+      ctx.fillText('FOND DE SCÈNE', padX + sw / 2, Math.max(padY - 8, 10));
       ctx.textAlign = 'left';
-      ctx.fillText('BACK', padX + sw / 2 - 16, padY + sh + 14);
+      // Bande public bien visible sur le bord AVANT (bas du canvas) :
+      // c'est LE repère qui distingue public/fond — une fixture placée « en haut »
+      // est au fond de scène, pas devant.
+      const bandY = Math.min(padY + sh + 2, H - 10);
+      ctx.fillStyle = 'rgba(168, 85, 247, 0.15)';
+      ctx.fillRect(padX, bandY, sw, 8);
+      ctx.fillStyle = '#a855f7';
+      ctx.font = 'bold 9px Inter, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('▲  PUBLIC / AUDIENCE', padX + sw / 2, Math.min(bandY + 18, H - 4));
+      ctx.textAlign = 'left';
 
       // Fixtures
       for (let i = 0; i < patchedFixtures.length; i++) {
         const pf = patchedFixtures[i];
-        const pos = fixturePositions[pf.id] || { x: 0.5, y: 0.3, h: 0.5, heading: 0 };
+        const pos: FixturePos = fixturePositions[pf.id] ?? { x: 0.5, y: 0.3, h: 0.5, heading: 0 };
         const fx = padX + pos.x * sw;
-        const fy = padY + pos.y * sh;
+        // Repère standard du plan de scène : le FOND (y=1) est en HAUT du canvas,
+        // le PUBLIC (y=0) en BAS — cohérent avec la vue 3D (caméra audience).
+        const fy = padY + (1 - pos.y) * sh;
         const r = 16;
         const color = getFixtureColor(i);
         const isSelected = selectedFixtureIds.has(pf.id);
 
-        // Beam cone
+        // Beam cone — OMBRE du faisceau au repos, calculée EXACTEMENT comme le
+        // renderer 3D (poseFromPos + clamps DMX → dir monde → projection).
+        // La vue 2D ne doit jamais mentir sur la direction réelle : repère
+        // canvas : +x = droite = monde +X · +y (bas) = public (monde -Z).
         if (showBeams) {
-          const beamLen = 50;
+          const mount = pos.mountMode || 'top';
+          const p = poseFromPos(pos, mount, stageDims, true);
+          // Octets « repos » de l'autoscript, puis clamps moteurs identiques
+          // à ceux écrits en DMX (parité 3D/matériel → parité 2D).
+          // PAN UNIFIÉ (16/12/2026) : repos pan = 128 (centre = heading) pour
+          // TOUS les montages — plus de 0 spécifique hanging (sinon la 2D
+          // mentirait sur la direction des têtes suspendues). Le repos TILT
+          // hanging reste 0 (axe inversé conservé : 0 = horizontal avant).
+          const D2R = 180 / Math.PI;
+          const restPan = 128;
+          const restTilt = mount === 'hanging' ? 0 : 128;
+          const pr = clampPanZoneDmx(restPan, p.panSpanRad * D2R, pos.zeroPan, mount);
+          const tr = clampTiltZoneDmx(restTilt, p.tiltSpanRad * D2R, mount, pos.tilt, pos.zeroTilt);
+          const rawPanDeg = ((pr / 255) - 0.5) * (p.panSpanRad * D2R) + p.zeroPanRad * D2R;
+          let phi2 = clampPanZone(p.headingRad + (rawPanDeg * Math.PI) / 180, p.headingRad);
+          const dmxTilt = ((tr / 255) - 0.5) * p.tiltSpanRad;
+          const elev = clampTiltZone(
+            p.tiltSign * dmxTilt + p.staticTilt + p.zeroTiltRad,
+            mount,
+          );
+          const alpha2 = p.mountTilt + elev;
+          // Direction monde (X,Z) au repos → ombre sur le plan de scène.
+          const cxW = -Math.sin(alpha2) * Math.sin(phi2);
+          const czW = -Math.sin(alpha2) * Math.cos(phi2);
+          let bx = cxW;
+          let by = -czW; // bas du canvas = monde -Z (public)
+          const blen = Math.hypot(bx, by);
+          if (blen < 0.05) {
+            // Faisceau vertical (tête suspendue au repos) : ombre nulle →
+            // stub dans l'azimut de l'axe, longueur minimale.
+            bx = -Math.sin(phi2);
+            by = Math.cos(phi2);
+          } else {
+            bx /= blen;
+            by /= blen;
+          }
+          const beamLen = 50 * Math.max(0.35, blen < 0.05 ? 0.35 : 1);
+          const tipX = fx + bx * beamLen;
+          const tipY = fy + by * beamLen;
+          const perpX = -by;
+          const perpY = bx;
           ctx.save();
           ctx.globalAlpha = isSelected ? 0.15 : 0.08;
           ctx.beginPath();
           ctx.moveTo(fx, fy);
-          ctx.lineTo(fx - beamLen * 0.25, fy + beamLen);
-          ctx.lineTo(fx + beamLen * 0.25, fy + beamLen);
+          ctx.lineTo(tipX - perpX * beamLen * 0.25, tipY - perpY * beamLen * 0.25);
+          ctx.lineTo(tipX + perpX * beamLen * 0.25, tipY + perpY * beamLen * 0.25);
           ctx.closePath();
-          const beamGrad = ctx.createLinearGradient(fx, fy, fx, fy + beamLen);
+          const beamGrad = ctx.createLinearGradient(fx, fy, tipX, tipY);
           beamGrad.addColorStop(0, color);
           beamGrad.addColorStop(1, 'transparent');
           ctx.fillStyle = beamGrad;
@@ -386,23 +447,27 @@ export const Stage2DEditor: React.FC = () => {
           ctx.font = '7px Inter, sans-serif';
           ctx.fillText(`${(pos.h ?? 0).toFixed(1)}m`, fx, fy - drawR - 16);
 
-          // Heading arrow (points forward direction)
-          if (pos.heading !== undefined) {
-            const hRad = (pos.heading * Math.PI) / 180;
+          // Heading arrow (points forward direction) — heading MANUEL seulement,
+          // même direction que le cône de faisceau (repère canvas retourné :
+          // bas = public, fond de scène en haut).
+          if (pos.headingManual || (pos.heading !== undefined && pos.heading !== 0)) {
+            const hRad = ((pos.heading ?? 0) * Math.PI) / 180;
             const arrowLen = drawR + 8;
+            const ax = -Math.sin(hRad);
+            const ay = Math.cos(hRad);
             ctx.strokeStyle = '#f59e0b80';
             ctx.lineWidth = 1.5;
             ctx.beginPath();
             ctx.moveTo(fx, fy);
-            ctx.lineTo(fx + Math.cos(hRad - Math.PI / 2) * arrowLen, fy + Math.sin(hRad - Math.PI / 2) * arrowLen);
+            ctx.lineTo(fx + ax * arrowLen, fy + ay * arrowLen);
             ctx.stroke();
             // Arrowhead
-            const tipX = fx + Math.cos(hRad - Math.PI / 2) * arrowLen;
-            const tipY = fy + Math.sin(hRad - Math.PI / 2) * arrowLen;
+            const tipX = fx + ax * arrowLen;
+            const tipY = fy + ay * arrowLen;
             ctx.beginPath();
             ctx.moveTo(tipX, tipY);
-            ctx.lineTo(tipX - Math.cos(hRad - Math.PI / 2 - 0.5) * 4, tipY - Math.sin(hRad - Math.PI / 2 - 0.5) * 4);
-            ctx.lineTo(tipX - Math.cos(hRad - Math.PI / 2 + 0.5) * 4, tipY - Math.sin(hRad - Math.PI / 2 + 0.5) * 4);
+            ctx.lineTo(tipX - ax * 4 + ay * 4, tipY - ay * 4 - ax * 4);
+            ctx.lineTo(tipX - ax * 4 - ay * 4, tipY - ay * 4 + ax * 4);
             ctx.closePath();
             ctx.fillStyle = '#f59e0b80';
             ctx.fill();
@@ -419,8 +484,10 @@ export const Stage2DEditor: React.FC = () => {
         const maxY = Math.max(m.startY, m.currentY);
         const rMinX = padX + minX * sw;
         const rMaxX = padX + maxX * sw;
-        const rMinY = padY + minY * sh;
-        const rMaxY = padY + maxY * sh;
+        // Y canvas retourné (public en BAS) : le min/max du store se
+        // réprojecte en inversant les bornes.
+        const rMinY = padY + (1 - maxY) * sh;
+        const rMaxY = padY + (1 - minY) * sh;
         ctx.strokeStyle = '#a855f7';
         ctx.lineWidth = 2;
         ctx.setLineDash([6, 4]);
@@ -451,8 +518,10 @@ export const Stage2DEditor: React.FC = () => {
     const x = e.clientX - rect.left;
     const y = e.clientY - rect.top;
     // Same calculation as the render loop (computeStageFrame — aspect vrai).
+    // Le Y est REPERTE A L'ENVERS du canvas : le public (y=0) est en BAS,
+    // le fond de scène (y=1) en HAUT (cohérent avec la vue 3D).
     const { sw, sh, padX, padY } = computeStageFrame(rect.width, rect.height, stageDims);
-    return { fx: (x - padX) / sw, fy: (y - padY) / sh };
+    return { fx: (x - padX) / sw, fy: 1 - (y - padY) / sh };
   }, [stageDims]);
 
   const hitTestFixture = useCallback((cx: number, cy: number): string | null => {
@@ -463,7 +532,7 @@ export const Stage2DEditor: React.FC = () => {
     for (const pf of patchedFixtures) {
       const pos = fixturePositions[pf.id] || { x: 0.5, y: 0.3, h: 0.5, heading: 0 };
       const fx = padX + pos.x * sw;
-      const fy = padY + pos.y * sh;
+      const fy = padY + (1 - pos.y) * sh;
       if (Math.hypot(cx - fx, cy - fy) < 20) return pf.id;
     }
     return null;

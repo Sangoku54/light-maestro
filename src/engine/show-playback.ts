@@ -29,6 +29,8 @@
 
 import { crossfadeSceneChannels, holdMissingChannels } from '../hooks/dmx-playback';
 import { generateEfxPanTilt } from '../hooks/fixture-tracks';
+import { AutoloopPlaybackEngine } from './autoloop-engine';
+import type { AutoloopTimeline } from './autoloop-types';
 
 export interface ShowPlaybackItem {
   id: string;
@@ -45,7 +47,7 @@ export interface ShowPlaybackItem {
 export interface ShowPlaybackTrack {
   id: string;
   name: string;
-  type: 'scene' | 'chaser' | 'efx' | 'audio' | 'matrix';
+  type: 'scene' | 'chaser' | 'efx' | 'audio' | 'matrix' | 'bankloop';
   items: ShowPlaybackItem[];
   muted: boolean;
   solo?: boolean;
@@ -102,6 +104,14 @@ export interface ShowPlaybackContext {
   patchedFixtures: ShowPlaybackFixture[];
   /** Définitions de fixtures (pan/tilt) pour les EFX — optionnel. */
   fixtureDefs?: Map<string, any>;
+  /**
+   * Slots de banques pré-programmées (4 × 32) pour les pistes `bankloop`.
+   * Clé = `resourceId` de l'item (`bank:<banque>:<slot>`), valeur = timeline
+   * Autoloop du slot (même matrice que la page AutoLoops / l'autoscript).
+   */
+  bankLoops?: Map<string, AutoloopTimeline>;
+  /** BPM de lecture des boucles de banque (défaut 120). */
+  bankLoopBpm?: number;
 }
 
 export interface ShowPlaybackFrame {
@@ -119,6 +129,28 @@ export interface ShowPlaybackFrame {
 
 /** Mémoire de tenue des chasers : itemId → derniers canaux bruts envoyés. */
 export type ChaserHoldMap = Map<string, Record<number, number>>;
+
+/**
+ * Runtime des boucles de banque (pistes `bankloop`) : itemId → moteur Autoloop.
+ *
+ * Comme pour les chasers (`held`), le moteur est STATEFUL (phase du loop) : il
+ * doit survivre d'une frame à l'autre. Chaque hôte (Show Manager, widget
+ * Performance) conserve sa propre Map ; les appels sans Map dédiée partagent
+ * `sharedBankLoopRuntime` (chemin Show Track de l'autoscript).
+ */
+export interface BankLoopRuntime {
+  engine: AutoloopPlaybackEngine;
+  frame: () => Record<number, number>;
+  resourceId: string;
+}
+export type BankLoopRuntimeMap = Map<string, BankLoopRuntime>;
+
+const sharedBankLoopRuntime: BankLoopRuntimeMap = new Map();
+
+/** Runtime partagé (Show Track autoscript / appels sans hôte dédié). */
+export function getSharedBankLoopRuntime(): BankLoopRuntimeMap {
+  return sharedBankLoopRuntime;
+}
 
 /**
  * Compare la frame précédente à la frame courante.
@@ -162,16 +194,21 @@ export function diffShowFrame(
  * @param ctx      scènes / chasers / EFX / patch resolves
  * @param timeMs   position de lecture (ms depuis le début du show)
  * @param held     mémoire de tenue des chasers (mutée — à conserver entre frames)
+ * @param bankRuntime moteurs des boucles de banque (mutés — à conserver entre frames)
  */
 export function computeShowFrame(
   tracks: ShowPlaybackTrack[] | undefined | null,
   ctx: ShowPlaybackContext,
   timeMs: number,
   held: ChaserHoldMap = new Map(),
+  bankRuntime?: BankLoopRuntimeMap,
 ): ShowPlaybackFrame {
   const merged: Record<number, number> = {};
   const activeChaserIds = new Set<string>();
   const activeMatrixIds = new Set<string>();
+  const activeBankLoopIds = new Set<string>();
+  const bankRt = bankRuntime ?? sharedBankLoopRuntime;
+  const bankLoopBpm = ctx.bankLoopBpm && ctx.bankLoopBpm > 0 ? ctx.bankLoopBpm : 120;
   const audioItems: ShowPlaybackItem[] = [];
   const endedAudioItems: ShowPlaybackItem[] = [];
 
@@ -317,6 +354,41 @@ export function computeShowFrame(
         activeMatrixIds.add(item.resourceId);
       }
 
+      // ── Bank Loop (slots 4 × 32 pré-programmés) ───────────────────────
+      // Rejoue la timeline Autoloop du slot pendant la plage de l'item, avec
+      // le MÊME moteur que la page AutoLoops / l'autoscript
+      // (AutoloopPlaybackEngine, sortie capturée puis fusionnée max/canal).
+      // La phase est déduite du temps écoulé DANS L'ITEM : un seek ou une
+      // relecture retombe exactement sur le même rendu (déterministe).
+      if (track.type === 'bankloop') {
+        const timeline = ctx.bankLoops?.get(item.resourceId);
+        if (timeline) {
+          let entry = bankRt.get(item.id);
+          if (!entry || entry.resourceId !== item.resourceId) {
+            let loopFrame: Record<number, number> = {};
+            const engine = new AutoloopPlaybackEngine({ send: (channels) => { loopFrame = channels; } }, bankLoopBpm);
+            engine.load(timeline);
+            engine.trigger();
+            engine.onBarBeat(0, 0);
+            entry = { engine, frame: () => loopFrame, resourceId: item.resourceId };
+            bankRt.set(item.id, entry);
+          }
+          entry.engine.bpm = bankLoopBpm;
+          const totalBeats = (elapsed / 1000) * bankLoopBpm / 60;
+          const bar = Math.floor(totalBeats / 4);
+          entry.engine.onBarBeat(bar, totalBeats - bar * 4);
+          const faded: Record<number, number> = {};
+          for (const [addrStr, v] of Object.entries(entry.frame())) {
+            const a = Number(addrStr);
+            // Le fadeIn/fadeOut de l'item dose l'intensité lumineuse, JAMAIS
+            // le pan/tilt (un axe fondu vers 0 enverrait la tête au neutre).
+            faded[a] = axisChannels.has(a) ? v : Math.round(v * intensity);
+          }
+          merge(faded);
+          activeBankLoopIds.add(item.id);
+        }
+      }
+
       // ── EFX ───────────────────────────────────────────────────────────
       if (track.type === 'efx') {
         const effect = effects.find((e) => e.id === item.resourceId);
@@ -378,6 +450,11 @@ export function computeShowFrame(
   // peut invalider l'itérateur dans certains moteurs JS.
   for (const id of [...held.keys()]) {
     if (!activeChaserIds.has(id)) held.delete(id);
+  }
+  // Purge des moteurs de boucles de banque sortis de plage : leurs canaux
+  // disparaissent de la frame → diffShowFrame les met à zéro puis les relâche.
+  for (const id of [...bankRt.keys()]) {
+    if (!activeBankLoopIds.has(id)) bankRt.delete(id);
   }
 
   return { merged, activeChaserIds, activeMatrixIds, audioItems, endedAudioItems };

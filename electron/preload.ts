@@ -157,6 +157,9 @@ contextBridge.exposeInMainWorld('lightMaestro', {
     save: (payload: { content: string; blobKeys?: string[] }) =>
       ipcRenderer.invoke('project:save', payload),
     open: () => ipcRenderer.invoke('project:open'),
+    // Dépaquetage d'un .lmproj choisi par le renderer (bouton Importer) :
+    // Electron expose le chemin absolu via File.path sur <input type=file>.
+    unpack: (filePath: string) => ipcRenderer.invoke('project:unpackAt', filePath),
   },
 
   // Presets (file-based, avoids localStorage quota)

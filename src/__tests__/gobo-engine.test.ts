@@ -2,7 +2,9 @@
 // Garanties commerciales (toute fixture, toute def QLC+/OFL) :
 //   1. Jamais de défilé continu : les changements de slot sont rares et tenus.
 //   2. Des REPOS existent : longues plages à valeur constante.
-//   3. Les slots animate (AUTO/SPIN/CHANGE/DITHER…) sont rares et dosés par l'énergie.
+//   3. Les slots animate (AUTO/SPIN/JITTER/CHANGE/SWITCH/DITHER…) ne sont
+//      JAMAIS écrits : sur le matériel ils cyclent motif/couleur en interne
+//      → faisceau inconstant (bug signale sur fixture gobo réelle Tonio).
 //   4. La valeur reste toujours à l'intérieur des caps de la def (capMid).
 //   5. Proprement déterministe (temps == état, stable entre appels 60 fps).
 import { describe, it, expect } from 'vitest';
@@ -56,6 +58,13 @@ describe('classifyGoboCap', () => {
     expect(classifyGoboCap({ min: 0, max: 10, name: 'CHANGE PATTERN AUTO' })).toBe('animate');
     expect(classifyGoboCap({ min: 0, max: 10, name: 'Gobo Shake' })).toBe('animate');
     expect(classifyGoboCap({ min: 0, max: 10, name: 'Spin' })).toBe('animate');
+    // Zones rampes-vitesse / cyclage (def réelle Tonio gobo) : JAMAIS statiques.
+    expect(classifyGoboCap({ min: 64, max: 73, name: 'PATTERN 7 JITTER SLOW TO FAST' })).toBe('animate');
+    expect(classifyGoboCap({ min: 128, max: 191, name: 'COLOR SWITCH SLOW TO FAST' })).toBe('animate');
+    expect(classifyGoboCap({ min: 192, max: 255, name: 'COLOR SWITCH FAST TO SLOW' })).toBe('animate');
+    // Les motifs nommés restent statiques.
+    expect(classifyGoboCap({ min: 8, max: 15, name: 'ROND' })).toBe('static');
+    expect(classifyGoboCap({ min: 0, max: 7, name: 'WHITE LIGHT' })).toBe('open');
   });
 });
 
@@ -67,8 +76,15 @@ describe('computeGoboValue — TONIO-like (roue sans open, slots animate)', () =
     for (const v of seq) expect(mids.has(v), `valeur gobo hors caps: ${v}`).toBe(true);
   });
 
-  it('varie dans le temps (pas figé sur UN slot)', () => {
-    expect(new Set(seq).size).toBeGreaterThan(1);
+  it('JAMAIS de valeur dans une zone animate (dither/auto)', () => {
+    const animateHits = seq.filter((v) => v === 100 || v === 192).length;
+    expect(animateHits).toBe(0);
+  });
+
+  it('sans cap statique multiple : reste posé sur le slot statique (stable)', () => {
+    // TONIO_LIKE a une seule cap statique (FIXED GOBO) → le faisceau est
+    // constamment sur ce motif, jamais de défilement.
+    expect(new Set(seq)).toEqual(new Set([36]));
   });
 
   it('offre de longs REPOS (aucun défilé continu)', () => {
@@ -78,17 +94,31 @@ describe('computeGoboValue — TONIO-like (roue sans open, slots animate)', () =
   it('ne change que rarement (tenue ≥ 1 mesure)', () => {
     expect(transitions(seq)).toBeLessThan(seq.length * 0.5);
   });
+});
 
-  it('n’utilise les slots animate (dither/auto) que de façon RARE', () => {
-    const animate = seq.filter((v) => v === 100 || v === 192).length;
-    expect(animate).toBeLessThan(seq.length * 0.35);
-  });
+describe('computeGoboValue — caps réelles Tonio gobo (JITTER + COLOR SWITCH)', () => {
+  // Définition réelle « Tonio Mini Moving Head Gobo light » (def projet user).
+  const TONIO_GOBO_DEFS: DmxFixtureCapability[] = [
+    { min: 0, max: 7, name: 'WHITE LIGHT' },
+    { min: 8, max: 15, name: 'ROND' },
+    { min: 16, max: 23, name: 'VAGUE' },
+    { min: 24, max: 31, name: 'CROIX' },
+    { min: 32, max: 39, name: 'SOLEIL' },
+    { min: 40, max: 47, name: 'ETOILE' },
+    { min: 48, max: 55, name: 'SPIRALE' },
+    { min: 56, max: 63, name: 'CERCLE' },
+    { min: 64, max: 73, name: 'PATTERN 7 JITTER SLOW TO FAST' },
+    { min: 74, max: 82, name: 'PATTERN 6 JITTER SLOW TO FAST' },
+    { min: 128, max: 191, name: 'COLOR SWITCH SLOW TO FAST' },
+    { min: 192, max: 255, name: 'COLOR SWITCH FAST TO SLOW' },
+  ];
 
-  it('reste silencieux en faible énergie (repos dominant)', () => {
-    const calm = sweep(TONIO_LIKE, 120, 0.5, 0.15);
-    const hot = sweep(TONIO_LIKE, 120, 0.5, 1);
-    const changed = (s: number[]) => s.filter((v, i) => i === 0 || v !== s[i - 1]).length;
-    expect(changed(calm)).toBeLessThan(changed(hot));
+  it('aucune valeur écrite dans les zones JITTER (64-127) ni COLOR SWITCH (128-255)', () => {
+    for (const energy of [0.1, 0.5, 0.8, 1]) {
+      const seq = sweep(TONIO_GOBO_DEFS, 300, 0.25, energy);
+      const bad = seq.filter((v) => v >= 64);
+      expect(bad, `energy=${energy}: valeurs ${[...new Set(bad)].join(',')} ≥ 64 (zones animate)`).toHaveLength(0);
+    }
   });
 });
 
@@ -116,27 +146,30 @@ describe('computeGoboValue — roue entièrement animate (dégénérée)', () =>
     expect(maxRun(seq)).toBeGreaterThanOrEqual(4);
   });
 
-  it('reste dans les caps (mids 64 / 192)', () => {
-    for (const v of seq) expect(v === 64 || v === 192, `hors caps: ${v}`).toBe(true);
+  it('aucune cap statique → reste posé sur la 1ʳᵉ cap (mi 64), stable', () => {
+    for (const v of seq) expect(v === 64, `attendu 64 (mi de la 1re cap), reçu ${v}`).toBe(true);
   });
 });
 
 describe('computeGoboValue — propriétés générales', () => {
   it('est déterministe (temps == état)', () => {
-    const a = computeGoboValue(TONIO_LIKE, 12.34, { bpm: 120, energy: 0.6, seed: 7 });
-    const b = computeGoboValue(TONIO_LIKE, 12.34, { bpm: 120, energy: 0.6, seed: 7 });
+    const a = computeGoboValue(OPEN_LIKE, 12.34, { bpm: 120, energy: 0.6, seed: 7 });
+    const b = computeGoboValue(OPEN_LIKE, 12.34, { bpm: 120, energy: 0.6, seed: 7 });
     expect(a).toBe(b);
   });
 
   it('varie selon la graine (units d’une même fixture ≠ en phase)', () => {
-    const seedA = computeGoboValue(TONIO_LIKE, 30.00, { bpm: 120, energy: 0.6, seed: 1001 });
-    const seedB = computeGoboValue(TONIO_LIKE, 30.00, { bpm: 120, energy: 0.6, seed: 1002 });
+    // Roue avec PLUSIEURS slots statiques (OPEN_LIKE) : la graine décale la
+    // chorégraphie de motifs entre unités. (Une roue à 1 seul slot statique
+    // est par construction constante : c'est le CAS STABLE voulu.)
+    const seedA = computeGoboValue(OPEN_LIKE, 30.00, { bpm: 120, energy: 0.6, seed: 1001 });
+    const seedB = computeGoboValue(OPEN_LIKE, 30.00, { bpm: 120, energy: 0.6, seed: 1002 });
     // Les deux graines ne coïncident pas systématiquement : sur une fenêtre,
     // au moins une position doit diverger.
     let differs = 0;
     for (let t = 0; t < 60; t += 0.5) {
-      const x = computeGoboValue(TONIO_LIKE, t, { bpm: 120, energy: 0.6, seed: 1001 });
-      const y = computeGoboValue(TONIO_LIKE, t, { bpm: 120, energy: 0.6, seed: 1002 });
+      const x = computeGoboValue(OPEN_LIKE, t, { bpm: 120, energy: 0.6, seed: 1001 });
+      const y = computeGoboValue(OPEN_LIKE, t, { bpm: 120, energy: 0.6, seed: 1002 });
       if (x !== y) differs++;
     }
     expect(differs).toBeGreaterThan(0);

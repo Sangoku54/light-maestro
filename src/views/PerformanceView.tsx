@@ -26,7 +26,10 @@ import { buildThemedBanks, BANK_THEMES } from '../engine/autoloop-themes';
 import type { BankManager } from '../engine/autoloop-banks';
 import { preloadAudioUrl, decodeAudioUrl, normalizeAudioUrl, audioUrlToBytes } from '../utils/audio-cache';
 import { generateEfxPanTilt } from '../hooks/fixture-tracks';
-import { computeShowFrame, diffShowFrame, type ChaserHoldMap } from '../engine/show-playback';
+import { computeShowFrame, diffShowFrame, type ChaserHoldMap, type BankLoopRuntimeMap } from '../engine/show-playback';
+import { ensureShowBankLoopsForItems } from '../engine/show-bankloops';
+import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { useClockStore } from '../stores/clockStore';
 import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { parseWidgetShowDocument } from '../utils/widget-show-import';
@@ -218,6 +221,10 @@ const VirtualConsolePanel: React.FC = () => {
     itemAudioUrls: Map<string, string>;
     /** Mémoire de tenue des chasers (itemId → derniers canaux bruts). */
     chaserHeld: ChaserHoldMap;
+    /** Timelines des slots de banques (pistes bankloop), résolues au Play. */
+    bankLoops: Map<string, AutoloopTimeline> | null;
+    /** Moteurs Autoloop des items bankloop (conservés entre frames). */
+    bankLoopRuntime: BankLoopRuntimeMap;
     /** Canaux de la frame précédente (pour remettre à zéro les disparus). */
     lastChannels: Record<number, number>;
   } | null>(null);
@@ -316,6 +323,18 @@ const VirtualConsolePanel: React.FC = () => {
     };
     await preloadAudio();
 
+    // Slots de banques (pistes bankloop) : tous les packs référencés par les
+    // blocs sont construits au Play (6 packs × 4 × 32, cache par patch+pack).
+    let bankLoops: Map<string, AutoloopTimeline> | null = null;
+    if (showData.tracks.some((t: any) => t.type === 'bankloop')) {
+      try {
+        const ids = showData.tracks.filter((t: any) => t.type === 'bankloop').flatMap((t: any) => t.items.map((it: any) => it.resourceId));
+        bankLoops = await ensureShowBankLoopsForItems(ids);
+      } catch {
+        bankLoops = null;
+      }
+    }
+
     // Attendre que les preloads soient terminés AVANT de démarrer le RAF tick
     // pour éviter les race conditions (fixtureDefs vide, itemAudioUrls vide).
     // (déjà fait via les await ci-dessus, mais garde la clarté)
@@ -350,12 +369,17 @@ const VirtualConsolePanel: React.FC = () => {
       if (!pb) return;
       const currentMs = performance.now() - pb.startTime;
 
-      if (currentMs >= (showData.duration ?? 60000)) {
+      const currentState = useShowStore.getState();
+      // Show RELU À CHAQUE FRAME : un bloc allongé pendant la lecture est
+      // honoré (durée réelle du bloc, toutes pistes) au lieu des durées
+      // capturées au Play.
+      const liveShow = currentState.shows.find((s: any) => s.id === showData.id) ?? showData;
+
+      if (currentMs >= (liveShow.duration ?? 60000)) {
         stopPlayback();
         return;
       }
 
-      const currentState = useShowStore.getState();
 
       // ── Moteur de show PARTAGÉ (src/engine/show-playback.ts) ───────────
       // Une seule frame DMX par tick, tous les items actifs empilés (max
@@ -364,16 +388,19 @@ const VirtualConsolePanel: React.FC = () => {
       // dernière scène restait, et un item EFX (pan/tilt seul) effaçait le
       // dimmer des scènes → « le widget ne joue que l'audio ».
       const frame = computeShowFrame(
-        showData.tracks,
+        liveShow.tracks,
         {
           scenes: currentState.scenes,
           chasers: currentState.chasers,
           effects: currentState.effects,
           patchedFixtures: currentState.patchedFixtures,
           fixtureDefs,
+          bankLoops: pb.bankLoops ?? undefined,
+          bankLoopBpm: (() => { const b = useClockStore.getState().bpm; return b > 0 ? b : 120; })(),
         },
         currentMs,
         pb.chaserHeld,
+        pb.bankLoopRuntime,
       );
 
       // ── Audio ──────────────────────────────────────────────────────────
@@ -449,6 +476,8 @@ const VirtualConsolePanel: React.FC = () => {
       startedAudios,
       itemAudioUrls,
       chaserHeld: new Map(),
+      bankLoops,
+      bankLoopRuntime: new Map(),
       lastChannels: {},
     };
     showPlaybackRef.current.rafId = requestAnimationFrame(tick);

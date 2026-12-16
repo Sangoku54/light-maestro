@@ -108,7 +108,7 @@ export interface ShowTrackItem {
 export interface ShowTrack {
   id: string;
   name: string;
-  type: 'scene' | 'chaser' | 'efx' | 'audio' | 'matrix';
+  type: 'scene' | 'chaser' | 'efx' | 'audio' | 'matrix' | 'bankloop';
   items: ShowTrackItem[];
   muted: boolean;
   solo: boolean;

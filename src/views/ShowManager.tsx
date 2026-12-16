@@ -4,7 +4,7 @@ import { resizeShowItem, showItemDuration } from '../utils/show-items';
 import {
   Play, Pause, Square, Repeat, Plus, Trash2, Music, Film,
   Zap, Volume2, VolumeX, GripHorizontal, ChevronDown, X,
-  SkipBack, Save, Edit2, FolderOpen, Crosshair,
+  SkipBack, Save, Edit2, FolderOpen, Crosshair, LayoutGrid,
 } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { useShowStore, type ShowData, type ShowTrack, type ShowTrackItem, type FixturePos } from '../stores/showStore';
@@ -12,7 +12,11 @@ import { loadFixturePositionsMeters } from '../utils/fixture-height';
 import { useRgbMatrixStore } from '../stores/rgbmatrixStore';
 import { syncMatrixEnabled, restoreMatrixEnabled } from '../hooks/rgb-matrix-playback';
 import { loadFixtureDefinitions, type DmxFixtureDefinition } from '../hooks/dmx-cues';
-import { computeShowFrame, diffShowFrame } from '../engine/show-playback';
+import { computeShowFrame, diffShowFrame, type BankLoopRuntimeMap } from '../engine/show-playback';
+import { ensureShowBankLoops, ensureShowBankLoopsForItems, DEFAULT_BANK_PACK, type BankSlotInfo } from '../engine/show-bankloops';
+import { THEME_PACKS } from '../engine/autoloop-themes';
+import type { AutoloopTimeline } from '../engine/autoloop-types';
+import { useClockStore } from '../stores/clockStore';
 import { sendChannelsToHardware, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
@@ -128,12 +132,33 @@ export const ShowManager: React.FC = () => {
   const chaserHeldRef = useRef<Map<string, Record<number, number>>>(new Map());
   // Canaux de la frame précédente (les canaux disparus sont remis à zéro).
   const lastFrameChannelsRef = useRef<Record<number, number>>({});
+  // Slots de banques pré-programmées (4 × 32) : timelines résolues au Play,
+  // moteurs Autoloop conservés entre frames (comme chaserHeldRef).
+  const bankLoopsRef = useRef<Map<string, AutoloopTimeline> | null>(null);
+  const bankLoopRuntimeRef = useRef<BankLoopRuntimeMap>(new Map());
+  const [bankSlots, setBankSlots] = useState<BankSlotInfo[] | null>(null);
+  // Pack thématique sélectionné (6 packs × 4 banques × 32 slots).
+  const [selectedBankPack, setSelectedBankPack] = useState<string>(DEFAULT_BANK_PACK);
 
   const timelineRef = useRef<HTMLDivElement>(null);
   const rulerRef = useRef<HTMLDivElement>(null);
 
   const selectedShow = shows.find((s) => s.id === selectedShowId) || null;
   const trackItems = selectedShow?.tracks ?? [];
+  // Charge la liste des 128 slots dès qu'une piste bankloop est concernée
+  // (popup « + » ou panneau latéral). Cache par signature de patch : gratuit
+  // après le premier build.
+  useEffect(() => {
+    const tid = addItemTrackId ?? selectedTrackId;
+    const trk = trackItems.find((t) => t.id === tid);
+    if (!trk || trk.type !== 'bankloop') return;
+    let cancelled = false;
+    setBankSlots(null);
+    ensureShowBankLoops(selectedBankPack)
+      .then((data) => { if (!cancelled) setBankSlots(data?.slots ?? []); })
+      .catch(() => { if (!cancelled) setBankSlots([]); });
+    return () => { cancelled = true; };
+  }, [addItemTrackId, selectedTrackId, trackItems, selectedBankPack]);
   const resolveItemAudio = useCallback(async (item: any, lastAudio?: Record<string, any>) => {
     const source = audioSourceForShowItem(item, songPresets);
     return resolveAudioUrlWithFallback(source, {
@@ -198,6 +223,9 @@ export const ShowManager: React.FC = () => {
     audioSourcesRef.current = [];
     // Restaure l'état des matrices activées par la lecture
     restoreMatrixEnabled(matrixForcedRef.current);
+    // Moteurs de boucles de banque : relâchés au stop (le prochain Play
+    // repart d'une phase propre).
+    bankLoopRuntimeRef.current.clear();
     setPlayState('stopped');
     setPlayheadTime(0);
     playheadTimeRef.current = 0;
@@ -293,26 +321,46 @@ export const ShowManager: React.FC = () => {
       }
     }
 
+    // Slots de banques (pistes bankloop) : timelines résolues AVANT le tick.
+    // Tous les packs référencés par les blocs sont construits (6 packs × 4 × 32).
+    if (selectedShow.tracks.some((t) => t.type === 'bankloop')) {
+      try {
+        const ids = selectedShow.tracks.filter((t) => t.type === 'bankloop').flatMap((t) => t.items.map((it) => it.resourceId));
+        const map = await ensureShowBankLoopsForItems(ids);
+        if (generation !== playbackGenerationRef.current) return;
+        bankLoopsRef.current = map;
+      } catch {
+        bankLoopsRef.current = null;
+      }
+    }
+
     const tick = () => {
       const currentMs = performance.now() - playStartRef.current;
       playheadTimeRef.current = currentMs;
       setPlayheadTime(currentMs);
       const currentState = useShowStore.getState();
+      // Show RELU À CHAQUE FRAME : un bloc allongé/déplacé PENDANT la lecture
+      // est honoré immédiatement (avant, le tick gardait les durées capturées
+      // au Play → une scène allongée de 5 s à 10 s s'arrêtait quand même à 5 s).
+      const liveShow = currentState.shows.find((s) => s.id === selectedShow.id) ?? selectedShow;
 
       // ── Moteur de show PARTAGÉ (src/engine/show-playback.ts) ───────────
       // Source de vérité unique, partagée avec le widget « Play Show » :
       // une frame DMX par tick, tous les items actifs empilés (max/canal).
       const frame = computeShowFrame(
-        selectedShow.tracks,
+        liveShow.tracks,
         {
           scenes: currentState.scenes,
           chasers: currentState.chasers,
           effects: currentState.effects,
           patchedFixtures: currentState.patchedFixtures,
           fixtureDefs: fixtureDefCacheRef.current,
+          bankLoops: bankLoopsRef.current ?? undefined,
+          bankLoopBpm: (() => { const b = useClockStore.getState().bpm; return b > 0 ? b : 120; })(),
         },
         currentMs,
         chaserHeldRef.current,
+        bankLoopRuntimeRef.current,
       );
 
       // ── Audio Track Item ───────────────────────────────────────────────
@@ -373,7 +421,7 @@ export const ShowManager: React.FC = () => {
       }
       lastFrameChannelsRef.current = frame.merged;
 
-      if (currentMs >= selectedShow.duration) {
+      if (currentMs >= liveShow.duration) {
         if (loop) { playStartRef.current = performance.now(); playheadTimeRef.current = 0; setPlayheadTime(0); startedAudios.clear(); }
         else { stopPlayback(); return; }
       }
@@ -415,7 +463,7 @@ export const ShowManager: React.FC = () => {
     const id = 'trk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8);
     const newTrack: ShowTrack = {
       id,
-      name: type === 'scene' ? 'Scene Track' : type === 'chaser' ? 'Chaser Track' : type === 'efx' ? 'EFX Track' : type === 'matrix' ? 'Matrix Track' : 'Audio Track',
+      name: type === 'scene' ? 'Scene Track' : type === 'chaser' ? 'Chaser Track' : type === 'efx' ? 'EFX Track' : type === 'matrix' ? 'Matrix Track' : type === 'bankloop' ? 'Bank Slots Track' : 'Audio Track',
       type,
       items: [],
       muted: false,
@@ -612,22 +660,30 @@ export const ShowManager: React.FC = () => {
     return content?.getBoundingClientRect().width || el?.scrollWidth || el?.clientWidth || 1;
   };
 
-  const handleItemDragStart = (e: React.MouseEvent, itemId: string, trackId: string) => {
-    if (e.button !== 0) return;
+  const handleItemDragStart = (e: React.PointerEvent, itemId: string, trackId: string) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
     const item = selectedShow?.tracks.find((t) => t.id === trackId)?.items.find((it) => it.id === itemId);
     if (!item) return;
     const startX = e.clientX;
+    const pointerId = e.pointerId;
+    const target = e.currentTarget as HTMLElement;
+    // Pointer Events + capture : le drag fonctionne aussi au DOIGT/stylet
+    // (les événements souris de compatibilité ne produisent pas la séquence
+    // mousemove attendue sur un écran tactile).
+    try { target.setPointerCapture(pointerId); } catch {}
     let latestDrag = { itemId, trackId, startX, origStartTime: item.startTime };
     setDraggingItem(latestDrag);
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const dx = ev.clientX - startX;
       const containerW = timelineContentWidth();
       const dt = (dx / containerW) * effectiveDuration;
       latestDrag = { ...latestDrag, origStartTime: Math.max(0, item.startTime + dt) };
       setDraggingItem(latestDrag);
     };
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const finalStart = latestDrag.origStartTime;
       setDraggingItem(null);
       if (finalStart != null && selectedShow) {
@@ -644,23 +700,32 @@ export const ShowManager: React.FC = () => {
           ),
         });
       }
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      try { target.releasePointerCapture(pointerId); } catch {}
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
   };
 
-  const handleItemResizeStart = (e: React.MouseEvent, itemId: string, trackId: string, edge: 'left' | 'right') => {
-    if (e.button !== 0) return;
+  const handleItemResizeStart = (e: React.PointerEvent, itemId: string, trackId: string, edge: 'left' | 'right') => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
     e.stopPropagation();
     e.preventDefault();
     const item = selectedShow?.tracks.find((t) => t.id === trackId)?.items.find((it) => it.id === itemId);
     if (!item) return;
     const startX = e.clientX;
+    const pointerId = e.pointerId;
+    const target = e.currentTarget as HTMLElement;
+    // Capture du pointeur : le resize suit le doigt/stylet même en dehors de
+    // la poignée, sans dépendre des mousemove de compatibilité.
+    try { target.setPointerCapture(pointerId); } catch {}
     let latestResize = { itemId, trackId, edge, startX, origStartTime: item.startTime, origDuration: item.duration };
     setResizingItem(latestResize);
-    const onMove = (ev: MouseEvent) => {
+    const onMove = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       const dx = ev.clientX - startX;
       const containerW = timelineContentWidth();
       const dt = (dx / containerW) * effectiveDuration;
@@ -672,7 +737,8 @@ export const ShowManager: React.FC = () => {
       };
       setResizingItem(latestResize);
     };
-    const onUp = () => {
+    const onUp = (ev: PointerEvent) => {
+      if (ev.pointerId !== pointerId) return;
       if (selectedShow) {
         const newStart = Math.max(0, Math.round(latestResize.origStartTime));
         const newDur = Math.round(latestResize.origDuration);
@@ -698,11 +764,14 @@ export const ShowManager: React.FC = () => {
         updateShow(selectedShow.id, updates);
       }
       setResizingItem(null);
-      document.removeEventListener('mousemove', onMove);
-      document.removeEventListener('mouseup', onUp);
+      target.removeEventListener('pointermove', onMove);
+      target.removeEventListener('pointerup', onUp);
+      target.removeEventListener('pointercancel', onUp);
+      try { target.releasePointerCapture(pointerId); } catch {}
     };
-    document.addEventListener('mousemove', onMove);
-    document.addEventListener('mouseup', onUp);
+    target.addEventListener('pointermove', onMove);
+    target.addEventListener('pointerup', onUp);
+    target.addEventListener('pointercancel', onUp);
   };
 
   const handleTimelineScroll = (e: React.MouseEvent) => {
@@ -937,6 +1006,7 @@ export const ShowManager: React.FC = () => {
     efx: '✨',
     audio: '🎵',
     matrix: '🔳',
+    bankloop: '🔁',
   };
 
   // ── If no show selected, show list ──
@@ -1231,6 +1301,11 @@ export const ShowManager: React.FC = () => {
           className="px-3 py-1.5 rounded-lg text-xs font-medium bg-pink-600/30 text-pink-300 hover:bg-pink-600/40 border border-pink-500/30 flex items-center gap-1.5 transition-colors">
           <Square size={14} /> Matrix Track
         </button>
+        <button onClick={() => handleAddTrack('bankloop')}
+          title="Slots de banques pré-programmées (4 banques × 32 slots : Couleurs, Effets, Matrice RGB, Mix) — les mêmes que l'autoscript"
+          className="px-3 py-1.5 rounded-lg text-xs font-medium bg-amber-600/30 text-amber-300 hover:bg-amber-600/40 border border-amber-500/30 flex items-center gap-1.5 transition-colors">
+          <LayoutGrid size={14} /> Bank Slots Track
+        </button>
         <span className="text-[10px] text-gray-600 ml-auto">Drag items from sidebar onto tracks</span>
       </div>
 
@@ -1431,8 +1506,12 @@ export const ShowManager: React.FC = () => {
                           backgroundColor: `${color}20`,
                           border: `1px solid ${color}40`,
                           boxShadow: isEditing ? `0 0 12px ${color}40` : undefined,
+                          // Tactile : le drag/resize ne doit pas être volé par
+                          // le scroll natif de la timeline.
+                          touchAction: 'none',
+                          userSelect: 'none',
                         }}
-                        onMouseDown={(e) => handleItemDragStart(e, item.id, track.id)}
+                        onPointerDown={(e) => handleItemDragStart(e, item.id, track.id)}
                         onDoubleClick={(e) => { e.stopPropagation(); handleItemDoubleClick(item); }}
                         onContextMenu={(e) => {
                           e.preventDefault();
@@ -1474,40 +1553,47 @@ export const ShowManager: React.FC = () => {
                           {!audioIssues[item.id] && widthPx > 1 && fxCount > 0 ? ` · ${fxCount} fx` : ''}
                         </div>
 
-                        {/* Resize handles */}
+                        {/* Resize handles — hit area ÉLARGIE (20 px, 34 px au
+                            tactile via .lm-resize-handle) + Pointer Events :
+                            sur le PC live (tactile/trackpad), une bande de
+                            10 px en événements souris était inutilisable. */}
                         <div
                           data-resize-handle="left"
-                          className="absolute cursor-w-resize opacity-80 group-hover:opacity-100 z-20"
-                          onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'left')}
+                          className="lm-resize-handle absolute cursor-w-resize z-30"
+                          onPointerDown={(e) => handleItemResizeStart(e, item.id, track.id, 'left')}
                           title="Redimensionner le début du bloc"
                           style={{
                             // Le thème global `[title]{position:relative}` arrive
                             // après `.absolute` : sans cette priorité inline, la
                             // poignée passe en relatif avec une hauteur nulle.
                             position: 'absolute',
-                            left: 2,
-                            top: 2,
-                            bottom: 2,
-                            width: 10,
+                            left: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: 20,
                             borderRadius: 3,
-                            backgroundColor: 'rgba(255,255,255,0.35)',
+                            backgroundColor: 'rgba(255,255,255,0.22)',
                             boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)',
+                            touchAction: 'none',
+                            userSelect: 'none',
                           }}
                         />
                         <div
                           data-resize-handle="right"
-                          className="absolute cursor-e-resize opacity-80 group-hover:opacity-100 z-20"
-                          onMouseDown={(e) => handleItemResizeStart(e, item.id, track.id, 'right')}
+                          className="lm-resize-handle absolute cursor-e-resize z-30"
+                          onPointerDown={(e) => handleItemResizeStart(e, item.id, track.id, 'right')}
                           title="Redimensionner la fin du bloc"
                           style={{
                             position: 'absolute',
-                            right: 2,
-                            top: 2,
-                            bottom: 2,
-                            width: 10,
+                            right: 0,
+                            top: 0,
+                            bottom: 0,
+                            width: 20,
                             borderRadius: 3,
-                            backgroundColor: 'rgba(255,255,255,0.35)',
+                            backgroundColor: 'rgba(255,255,255,0.22)',
                             boxShadow: 'inset 0 0 0 1px rgba(255,255,255,0.45)',
+                            touchAction: 'none',
+                            userSelect: 'none',
                           }}
                         />
                       </div>
@@ -1597,6 +1683,8 @@ export const ShowManager: React.FC = () => {
           });
           if (track.type === 'efx') return effects.map((e) => ({ id: e.id, name: e.name, duration: 4000 }));
           if (track.type === 'matrix') return matrices.map((m) => ({ id: m.id, name: `${m.name} (${m.pattern} · ${m.cols}×${m.rows})`, duration: 10000 }));
+          // Slots de banques pré-programmées — resourceId = bank:<pack>:<b>:<s>.
+          if (track.type === 'bankloop') return (bankSlots ?? []).map((s) => ({ id: s.resourceId, name: s.label, duration: s.duration, themeLabel: s.themeLabel }));
           return [];
         })();
         return (
@@ -1611,28 +1699,50 @@ export const ShowManager: React.FC = () => {
               <div className="px-3 py-1.5 text-[10px] text-gray-500 uppercase tracking-wider">
                 Add {track.type} at {fmtTime(playheadTime)}
               </div>
+              {track.type === 'bankloop' && (
+                <div className="px-3 py-1.5 flex items-center gap-2 border-b border-gray-700/50">
+                  <span className="text-[10px] text-gray-500 uppercase tracking-wider shrink-0">Pack</span>
+                  <select
+                    value={selectedBankPack}
+                    onChange={(e) => setSelectedBankPack(e.target.value)}
+                    className="flex-1 min-w-0 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 px-1.5 py-1"
+                  >
+                    {THEME_PACKS.map((p) => <option key={p.id} value={p.id}>{p.label}</option>)}
+                  </select>
+                </div>
+              )}
               {resources.length === 0 ? (
                 <div className="px-3 py-2 text-[10px] text-gray-600">
                   {track.type === 'audio'
                     ? (audioPresets === null
                       ? 'Vérification des pistes audio…'
                       : 'Aucune piste audio exploitable — importez un fichier avec le bouton dossier ci-dessous')
-                    : `No ${track.type === 'efx' ? 'EFX effects' : track.type} available`}
+                    : track.type === 'bankloop'
+                      ? (bankSlots === null
+                        ? 'Construction des banques de slots…'
+                        : 'Aucun slot disponible — patchez des fixtures pour générer les banques (4 × 32).')
+                      : `No ${track.type === 'efx' ? 'EFX effects' : track.type} available`}
                 </div>
               ) : (
-                resources.map((res) => (
-                  <button
-                    key={res.id}
-                    onClick={() => {
-                      const t0 = playheadTime;
-                      const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64, undefined, undefined, (res as any).audioRef);
-                      if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
-                    }}
-                    className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
-                  >
-                    <span className="text-sm">{TRACK_ICONS[track.type] || '📋'}</span>
-                    <span className="truncate">{res.name}</span>
-                  </button>
+                resources.map((res, idx) => (
+                  <React.Fragment key={res.id}>
+                    {track.type === 'bankloop' && (idx === 0 || (res as any).themeLabel !== (resources[idx - 1] as any).themeLabel) && (
+                      <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-amber-400/80 uppercase tracking-wider border-t border-gray-700/40 first:border-t-0">
+                        {(res as any).themeLabel}
+                      </div>
+                    )}
+                    <button
+                      onClick={() => {
+                        const t0 = playheadTime;
+                        const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64, undefined, undefined, (res as any).audioRef);
+                        if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
+                    >
+                      <span className="text-sm">{TRACK_ICONS[track.type] || '📋'}</span>
+                      <span className="truncate">{res.name}</span>
+                    </button>
+                  </React.Fragment>
                 ))
               )}
               {track.type === 'audio' && (
@@ -1804,10 +1914,34 @@ export const ShowManager: React.FC = () => {
                 <Crosshair size={12} className="inline mr-1" /> {efx.name}
               </button>
             ))}
-            {(!selTrack || (selTrack.type === 'scene' && scenes.length === 0) || (selTrack.type === 'chaser' && chasers.length === 0) || (selTrack.type === 'audio' && (audioPresets?.length ?? 0) === 0) || (selTrack.type === 'efx' && effects.length === 0)) && (
+            {selTrack?.type === 'bankloop' && (
+              <div className="w-full flex flex-wrap gap-1 mb-1 pb-1 border-b border-gray-800/50">
+                {THEME_PACKS.map((p) => (
+                  <button
+                    key={p.id}
+                    onClick={() => setSelectedBankPack(p.id)}
+                    className={`px-2 py-1 rounded text-[10px] font-medium transition-colors ${selectedBankPack === p.id ? 'bg-amber-600/40 text-amber-200 border border-amber-500/50' : 'bg-gray-800/50 text-gray-400 border border-gray-700 hover:text-gray-200'}`}
+                  >
+                    {p.label}
+                  </button>
+                ))}
+              </div>
+            )}
+            {selTrack?.type === 'bankloop' && (bankSlots ?? []).map((s) => (
+              <button
+                key={s.resourceId}
+                onClick={() => handleAddItemToTrack(selectedTrackId, s.resourceId, s.label, s.duration)}
+                className="px-3 py-1.5 rounded-lg text-xs bg-amber-600/10 border border-amber-500/20 text-amber-300 hover:bg-amber-600/20 transition-colors"
+              >
+                🔁 {s.label}
+              </button>
+            ))}
+            {(!selTrack || (selTrack.type === 'scene' && scenes.length === 0) || (selTrack.type === 'chaser' && chasers.length === 0) || (selTrack.type === 'audio' && (audioPresets?.length ?? 0) === 0) || (selTrack.type === 'efx' && effects.length === 0) || (selTrack.type === 'bankloop' && (bankSlots?.length ?? 0) === 0)) && (
               <span className="text-xs text-gray-600">{selTrack?.type === 'audio'
                 ? 'Aucune piste audio exploitable — importez un fichier via le bouton + de la piste (icône dossier).'
-                : `No ${selTrack?.type === 'efx' ? 'EFX effects' : selTrack?.type || 'resources'} available. Create them in the Configuration tab first.`}</span>
+                : selTrack?.type === 'bankloop'
+                  ? (bankSlots === null ? 'Construction des banques de slots…' : 'Aucun slot — patchez des fixtures pour générer les banques (4 × 32).')
+                  : `No ${selTrack?.type === 'efx' ? 'EFX effects' : selTrack?.type || 'resources'} available. Create them in the Configuration tab first.`}</span>
             )}
           </div>
         </div>

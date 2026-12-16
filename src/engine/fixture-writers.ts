@@ -81,6 +81,25 @@ export function snapValueToCaps(
 }
 
 /**
+ * Zones de prisme STATIQUES (close/open) : exclut les caps de ROTATION
+ * (ROTATE SLOW TO FAST, CW/CCW, spin, auto…).
+ *
+ * Un sinus générique ramené sur TOUS les caps peut tomber dans la zone de
+ * rotation (ex. prisme « CLOSE 0-7 / OPEN 8-127 / ROTATE 128-255 » : une
+ * valeur 166 = rotation de vitesse 166 → faisceau qui scintille par
+ * réfraction). En excluant les caps de rotation, le snap reste sur
+ * close/open : le prisme s'ouvre et se ferme (effet visuel lissé), il ne
+ * TOURNE jamais. Retourne les caps d'origine si toutes sont des rotations
+ * (aucune zone stable disponible).
+ */
+export function stablePrismCaps(caps: DmxFixtureCapability[] | null | undefined): DmxFixtureCapability[] | null | undefined {
+  if (!caps || caps.length === 0) return caps;
+  const rotating = /\b(rotate|rotat|spin|cw|ccw|clockwise|anticlockwise|anti[-\s]?clockwise|auto|change|cycle)\b/i;
+  const stable = caps.filter((c) => !rotating.test(c.name ?? ''));
+  return stable.length > 0 ? stable : caps;
+}
+
+/**
  * Découpe une position 0-255 en (coarse, fine) 16 bits.
  *
  * Le canal coarse reçoit la partie entière, le canal « fine » le reste

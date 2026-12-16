@@ -20,6 +20,8 @@
  *   dir    = (-sin(alpha)*sin(phi), -cos(alpha), -sin(alpha)*cos(phi))
  */
 
+import { sanitizeHangingTiltTare, clampPanZoneDmx, clampPanToDefaultHemisphere, effectiveZeroPanDeg } from '../engine/dmx-movement';
+
 export interface Vec3 {
   x: number;
   y: number;
@@ -190,20 +192,38 @@ export function poseFromPos(
 ): FixtureAimPose {
   const panMax = spans?.panMaxDeg;
   const tiltMax = spans?.tiltMaxDeg;
-  // Tête SUSPENDUE (mesures PC live, mini moving head gobo light, 14/12/2026) :
-  // la course PAN est de 180° (pas 540°) et le zéro est au PUBLIC (pan 0 =
-  // public, pan 128 = droite, pan 255 = arrière). On force donc panSpan=180°
-  // et zeroPan=+90° par défaut pour que pan 0 = direction de zone (public).
   const isHanging = mountMode === 'hanging';
-  const zeroPanDeg = isHanging ? (pos.zeroPan ?? 90) : (pos.zeroPan ?? 0);
-  const panSpanDeg = isHanging ? 180 : (panMax && panMax > 0 ? panMax : 540);
+  // ── PAN : modèle UNIFIÉ tous montages (bug « gobos ne balayent que d'un côté »,
+  // 4 gobos identiques Yolo, 16/12/2026). L'ancien modèle hanging forçait
+  // panSpan=180° + zeroPan=90° → la direction par défaut (heading) tombait au
+  // BORD de la plage pan (pan=0), donc rawPan ≥ 0 toujours → balayage
+  // UNILATÉRAL borné à 90° (GOBO 1 : 23° seulement, jamais à droite).
+  // Désormais le pan est comme le ground : panSpan=panMax (540°) → heading au
+  // CENTRE de la zone → oscillation bidirectionnelle. La tare pan est
+  // définie par `pos.zeroPan` (explicite) ou 0 par défaut (convention standard :
+  // pan 128 = centre mécanique = devant). Les gobos de l'utilisateur (mesure
+  // 16/12/2026 : pan 0 = public, 128 = droite, 255 = fond, course 540°)
+  // nécessitent `zeroPan = -90°` (réglable dans la modale 3D) pour placer le
+  // devant au byte 170 (360° ≡ 0, centre zone exploitable → balayage
+  // bidirectionnel vers le public).
+  // Le modèle TILT hanging (axe inversé tiltSign=-1, mountTilt=0) est CONSERVÉ
+  // ci-dessous : c'est l'orientation physique de la tête suspendue, elle ne
+  // change pas avec le pan.
+  const zeroPanDeg = effectiveZeroPanDeg(pos.zeroPan, undefined);
+  const panSpanDeg = (panMax && panMax > 0 ? panMax : 540);
+  // Tare tilt dégénérée (zone de balayage effondrée, ex. zeroTilt=-90 de
+  // GOBO 4) : ignorée ici AUSSI (même garde que clampTiltZoneDmx) pour que
+  // la 3D et le matériel désignent le même faisceau.
+  const zeroTiltDeg = isHanging
+    ? sanitizeHangingTiltTare(tiltMax && tiltMax > 0 ? tiltMax : 180, pos.tilt, pos.zeroTilt)
+    : (pos.zeroTilt ?? 0);
   return {
     headingRad: headingRadForPos(pos, mountMode, stageDims, hasPanTilt),
     mountTilt: mountTiltForMode(mountMode),
     tiltSign: tiltSignForMode(mountMode),
     staticTilt: ((pos.tilt ?? 0) * Math.PI) / 180,
     zeroPanRad: (zeroPanDeg * Math.PI) / 180,
-    zeroTiltRad: ((pos.zeroTilt ?? 0) * Math.PI) / 180,
+    zeroTiltRad: (zeroTiltDeg * Math.PI) / 180,
     armRotX: 0,
     panSpanRad: (panSpanDeg * Math.PI) / 180,
     tiltSpanRad: tiltMax && tiltMax > 0 ? (tiltMax * Math.PI) / 180 : DEFAULT_TILT_SPAN_RAD,
@@ -237,6 +257,88 @@ export function clampTiltZone(elevRad: number, mountMode: string): number {
   let e = Math.max(-Math.PI / 2, Math.min(Math.PI / 2, elevRad));
   if (mountMode === 'ground' && e < 0) e = 0;
   return e;
+}
+
+/** Position de fixture (forme store) pour le clamp pan unifié. */
+export interface PanClampPos {
+  x: number;
+  y: number;
+  h?: number;
+  zeroPan?: number;
+  mountMode?: string;
+  heading?: number;
+  headingManual?: boolean;
+}
+
+/**
+ * Octet de pan du DEVANT (heading) d'une fixture — CENTRE du balayage pan.
+ *
+ * Le balayage autoscript doit tourner autour du vrai « devant » de la fixture,
+ * pas autour du centre mécanique 128. Pour la plupart des moving heads le
+ * devant = centre mécanique (byte 128). Mais certaines têtes (mesure
+ * utilisateur, gobos suspendus Yolo 16/12/2026 : pan 0=public, 128=droite,
+ * 255=fond, course 540°) ont le devant décalé — sinon le balayage centré sur
+ * 128 part à droite (décalage 90°).
+ *
+ * Le repère « devant » est déduit de la tare pan EFFECTIVE (`effectiveZeroPanDeg`
+ * — la même que le décodage 3D utilise, donc oscillation et décodage restent
+ * COHÉRENTS : phi(panFrontByte) = heading) :
+ *   le devant correspond à rawPan=0 → byte = 255·(0.5 − zeroPan/course).
+ *
+ *   zeroPan=0 (défaut) → 128 (standard, inchangé — la plupart des fixtures)
+ *   zeroPan=-90 (gobos utilisateur) → 170 (devant au pan 0 matériel ≡ 360°,
+ *                            centre exploitable pour un balayage
+ *                            bidirectionnel vers le public, pas au bord 0)
+ *   zeroPan=270 (explicite) → 0 (équivalent à -90 mod 360, mais au bord → évité)
+ */
+export function panFrontByte(zeroPanDeg: number | undefined, spanDeg: number): number {
+  const z = effectiveZeroPanDeg(zeroPanDeg, undefined);
+  const span = Math.max(1, spanDeg);
+  return Math.max(0, Math.min(255, Math.round(255 * (0.5 - z / span))));
+}
+
+/**
+ * Clamp PAN UNIFIÉ tous montages — SOURCE DE VÉRITÉ partagée par le playback
+ * DMX (dmx-playback) et les tests de non-régression. Fix « gobos suspendus
+ * unilatéraux » (Yolo, 16/12/2026).
+ *
+ * Deux étage, dans cet ordre :
+ *   1. `clampPanZoneDmx` — zone moteur ±90° autour de la direction par défaut
+ *      (miroir EXACT du clamp 3D `clampPanZone`) ;
+ *   2. `clampPanToDefaultHemisphere` — garde-fou AZIMUT absolu : le faisceau ne
+ *      quitte jamais l'hémisphère de sa direction par défaut. Sans lui, un
+ *      heading incliné (GOBO droit à 37°) + rawPan +90° pousse phi à 127° →
+ *      faisceau DERRIÈRE la scène.
+ *
+ * Le heading est recalculé AVEC LES MÊMES DONNÉES que la 3D (`headingRadForPos`
+ * + mêmes `stageDims`) : la vue 3D et le matériel désignent le même faisceau
+ * (parité 0.00°). Le modèle pan est désormait identique au sol et suspendu
+ * (course = panMax, défaut au centre → balayage BIDIRECTIONNEL). Le modèle TILT
+ * suspendu (axe inversé) n'est pas touché ici.
+ */
+export function clampPanUnified(
+  panDmx: number,
+  panMaxDeg: number | null | undefined,
+  pos: PanClampPos | undefined,
+  stageDims: StageDims,
+): number {
+  const spanDeg = panMaxDeg ?? 540;
+  // Tare pan EFFECTIVE : 0 par défaut (convention standard), -90° si l'utilisateur
+  // calibre ses gobos non-standards (zeroPan explicite = -90°). La zone,
+  // l'hémisphère et le heading doivent utiliser la MÊME valeur que le décodage 3D,
+  // sinon la parité casse.
+  const zpd = effectiveZeroPanDeg(pos?.zeroPan, undefined);
+  let pv = clampPanZoneDmx(panDmx, spanDeg, zpd, undefined);
+  if (pos) {
+    const headingRad = headingRadForPos(
+      { x: pos.x, y: pos.y, h: pos.h ?? 0, heading: pos.heading, headingManual: pos.headingManual, zeroPan: zpd, mountMode: pos.mountMode },
+      pos.mountMode || 'top',
+      stageDims,
+      true,
+    );
+    pv = clampPanToDefaultHemisphere(pv, spanDeg, zpd, headingRad);
+  }
+  return Math.round(pv);
 }
 
 /**

@@ -6,6 +6,12 @@ export default defineConfig({
   plugins: [react()],
   worker: { format: 'es' },
   base: './',
+  // Marque de build : horodatage UTC évalué à CHAQUE `vite build`. Affiché dans
+  // l'app (App.tsx) pour savoir sans ambiguïté quel binaire tourne — les deux
+  // builds 1.0.49 (13:41 vs 20:31) portaient le même numéro de version.
+  define: {
+    __LM_BUILD_TIME__: JSON.stringify(new Date().toISOString()),
+  },
   resolve: {
     alias: {
       '@': path.resolve(__dirname, 'src'),

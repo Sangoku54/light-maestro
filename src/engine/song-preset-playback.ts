@@ -6,7 +6,12 @@
 // par une ressource homonyme ou sans rapport du projet actuellement ouvert.
 
 export const SONG_PRESET_SCHEMA_VERSION = 2;
-export const AUTOSCRIPT_TIMELINE_VERSION = 2;
+// v3 : les timelines sérialisées AVANT les correctifs gobo (strobe ouvert,
+// zones JITTER/COLOR SWITCH exclues), prisme (anti-rotation), laser
+// (dynamique par slot) et hanging sont régénérées à la lecture au lieu d'être
+// rejouées telles quelles — un vieux preset hérite ainsi des correctifs sans
+// régénération manuelle (sections/pistes/réglages conservés).
+export const AUTOSCRIPT_TIMELINE_VERSION = 3;
 
 /** Seules les timelines du moteur actuel sont réutilisées sans régénération. */
 export function shouldUseSerializedTimelines(preset: any): boolean {

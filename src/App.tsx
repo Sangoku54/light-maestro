@@ -527,7 +527,23 @@ const App: React.FC = () => {
       try {
         const result = await window.lightMaestro?.project?.open();
         if (!result) return;
-        const data = JSON.parse(result.content);
+        // Détection explicite : un .lmproj LU COMME TEXTE commence par le
+        // magic binaire 'LMZPROJ1' (main process ancien, sans support
+        // enveloppe). Signaler plutôt qu'échouer silencieusement.
+        if (typeof result.content === 'string' && result.content.startsWith('LMZPROJ1')) {
+          alert(
+            'Ce .lmproj est au format binaire (enveloppe) et cette version de Light Maestro ne sait pas le lire.\n'
+            + 'Mets à jour l\'application (dernier build) pour ouvrir ce projet.',
+          );
+          return;
+        }
+        let data: any;
+        try {
+          data = JSON.parse(result.content);
+        } catch (e2) {
+          alert(`Projet illisible : JSON invalide.\n${e2 instanceof Error ? e2.message : String(e2)}`);
+          return;
+        }
         // Ré-importer les fixtures custom embarquées AVANT que les fixtures
         // patchées ne tentent de résoudre leurs définitions (getDefinition).
         await importCustomFixtureDefs(data.customFixtures);
@@ -640,7 +656,11 @@ const App: React.FC = () => {
           useAppStore.getState().markDirty();
         }
         useAppStore.getState().markClean();
-      } catch (e) { console.error('Failed to open project:', e); }
+      } catch (e) {
+        console.error('Failed to open project:', e);
+        // Jamais d'échec silencieux : l'utilisateur doit savoir que l'ouverture a échoué.
+        alert(`Échec de l'ouverture du projet :\n${e instanceof Error ? e.message : String(e)}`);
+      }
     };
 
     (window as any).__lm_save = async () => {
@@ -971,7 +991,16 @@ const StatusBar: React.FC = () => {
         </div>
       )}
       <div className="flex items-center gap-2 mx-auto">
-        <span title={`Build ${appVersion}`}>Light Maestro v{appVersion}</span>
+        <span
+          title={`Build ${appVersion} — ${typeof __LM_BUILD_TIME__ !== 'undefined' ? __LM_BUILD_TIME__ : 'dev'}`}
+        >
+          Light Maestro v{appVersion}
+          {typeof __LM_BUILD_TIME__ !== 'undefined' && (
+            <span className="opacity-60 ml-1 text-[10px]">
+              ({__LM_BUILD_TIME__.slice(0, 10)} {__LM_BUILD_TIME__.slice(11, 16)}Z)
+            </span>
+          )}
+        </span>
         {license.edition === 'free' && (
           <button
             onClick={() => license.checkout('standard')}

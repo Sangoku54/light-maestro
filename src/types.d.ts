@@ -6,6 +6,11 @@
 
 export {};
 
+// Horodatage de build injecté par vite.config.ts (`define`) à chaque compilation.
+declare global {
+  const __LM_BUILD_TIME__: string;
+}
+
 // MIDI types are defined once in the main process (electron/midi/manager.ts)
 // and shared with the renderer through the preload API below.
 import type { MidiDevice, MidiMapping, MidiTarget } from '@electron/midi/manager';
@@ -414,6 +419,8 @@ interface LightMaestroAPI {
     // blobs audio (jamais le base64 → pas d'OOM sur machine peu mémoire).
     save: (payload: { content: string; blobKeys?: string[] }) => Promise<string | { filePath: string; missingKeys?: string[] } | null | false>;
     open: () => Promise<{ content: string; filePath: string; blobKeys?: string[] } | null>;
+    /** Dépaquetage d'un .lmproj (enveloppe LMZPROJ1) choisi par le renderer. */
+    unpack: (filePath: string) => Promise<{ content: string; blobKeys?: string[]; name: string } | null>;
   };
   presets: {
     save: (presets: any[]) => Promise<void>;

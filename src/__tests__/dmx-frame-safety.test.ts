@@ -32,6 +32,29 @@ describe('sécurité finale des frames', () => {
     expect(exempt[2]).toBe(0);
   });
 
+  it('PAN unifié (16/12) — le clamp final applique la MÊME zone hang et ground', () => {
+    // Depuis la unification du modèle pan (fix gobos unilatéraux), hanging et
+    // ground partagent la zone pan ±90° (zeroPan 0, panMax 540 → [85;170]). Le
+    // clamp FINAL ne traite plus hang différemment : pan 40 → 85 pour les deux.
+    const hangingPositions = { fx: { x: 0.5, y: 0.5, mountMode: 'hanging', zeroPan: 0 } };
+    const groundPositions = { fx: { x: 0.5, y: 0.5, mountMode: 'ground', zeroPan: 0 } };
+    const chH = { 1: 40, 2: 0 };
+    clampFramePanTilt(chH, [fa], hangingPositions);
+    const chG = { 1: 40, 2: 0 };
+    clampFramePanTilt(chG, [fa], groundPositions);
+    expect(chH[1], 'pan hanging 40 → zone unifiée (≥85), identique au ground').toBe(chG[1]);
+    expect(chH[1], 'pan 40 hors zone [85;170] → remonté à 85').toBe(85);
+    // Pan DÉJÀ dans la zone (écrit par le tick via clampPanUnified) → inchangé :
+    // le clamp final ne ré-aplatit pas le balayage autoscript valide.
+    const chOk = { 1: 128, 2: 0 };
+    clampFramePanTilt(chOk, [fa], hangingPositions);
+    expect(chOk[1], 'pan 128 (dans la zone) doit rester 128').toBe(128);
+    // Pan au-delà de la zone → borné à 170.
+    const chHi = { 1: 200, 2: 0 };
+    clampFramePanTilt(chHi, [fa], hangingPositions);
+    expect(chHi[1], 'pan 200 → borné à la borne haute 170').toBe(170);
+  });
+
   it('le fade ne déplace pas pan/tilt et le blackout final couvre tout', () => {
     const channels = { 1: 128, 2: 130, 3: 200, 4: 100, 5: 80, 6: 60 };
     applyEmissionFade(channels, [fa], 0.5);

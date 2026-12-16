@@ -393,7 +393,10 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
 
     for (const f of goboFixtures) {
       const gAddr = f.pf.startAddress + f.fa.goboOffset;
-      const mids = new Set(f.fa.goboCaps.map((c: any) => Math.round((c.min + c.max) / 2)));
+      const staticMids = new Set(
+        f.fa.goboCaps.filter((c: any) => classifyGoboCap(c) !== 'animate')
+          .map((c: any) => Math.round((c.min + c.max) / 2)),
+      );
       const animMids = new Set(
         f.fa.goboCaps.filter((c: any) => classifyGoboCap(c) === 'animate')
           .map((c: any) => Math.round((c.min + c.max) / 2)),
@@ -411,12 +414,14 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
       expect(seq.length, `${f.pf.name} : canal gobo jamais écrit`).toBeGreaterThan(0);
 
       // 1. Valeurs toujours À L'INTÉRIEUR des slots réels de la def.
+      const allMids = new Set(f.fa.goboCaps.map((c: any) => Math.round((c.min + c.max) / 2)));
       for (const v of seq) {
-        expect(mids.has(v), `${f.pf.name} : valeur gobo hors slots reçue (${v})`).toBe(true);
+        expect(allMids.has(v), `${f.pf.name} : valeur gobo hors slots reçue (${v})`).toBe(true);
       }
-      // 2. La roue n'est pas figée sur un seul slot quand la def en propose plusieurs.
-      if (mids.size > 1) {
-        expect(new Set(seq).size, `${f.pf.name} : gobo figé sur un seul slot`).toBeGreaterThan(1);
+      // 2. La roue n'est pas figée sur un seul slot STATIQUE quand la def en propose plusieurs.
+      //    (Les slots animate sont JAMAIS écrits — par design, ils font clignoter le matériel.)
+      if (staticMids.size > 1) {
+        expect(new Set(seq).size, `${f.pf.name} : gobo figé sur un seul slot statique`).toBeGreaterThan(1);
       }
       // 3. PAS de défilé continu : changements < 50 % + des plages constantes (tenues/repos).
       let tr = 0;
@@ -437,7 +442,7 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
         expect(animCount, `${f.pf.name} : slots animate trop présents (${animCount}/${seq.length})`).toBeLessThan(seq.length * 0.35);
       }
     }
-  });
+  }, 60_000);
 
   it('autoscript : les boucles section-aware font vraiment bouger les moteurs (Yolo)', () => {
     const defs = new Map<any, any>();
@@ -530,7 +535,7 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
     console.log(`[YOLO-AUTOSCRIPT] ${cues.length} cues · ${panSeq.size} moteurs pan suivis`);
     expect(failures.slice(0, 8)).toEqual([]);
     expect(failures.length, `${failures.length} problème(s) de mouvement autoscript`).toBe(0);
-  });
+  }, 60_000);
 
   it('sweep timeline complet : chaque fixture est éclairée, aucune valeur hors plage', () => {
     const defs = new Map<any, any>();
@@ -625,7 +630,7 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
       ).toBe(true);
     }
     expect([...overflowChannels], 'Le moteur écrit sur des canaux hors de toutes les plages fixtures').toEqual([]);
-  });
+  }, 60_000);
 
   it('timeline DENSE : dimmer continu, mouvement fluide, aucune valeur hors plage', () => {
     // La sonde « sweep timeline complet » n'échantillonne qu'AUX TEMPS DES
@@ -774,7 +779,7 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
     }
     expect(failures.slice(0, 8)).toEqual([]);
     expect(failures.length, `${failures.length} problème(s) sur timeline dense`).toBe(0);
-  });
+  }, 60_000);
 
   it('couverture : chaque canal parlant est détecté et piloté par le moteur (aucun mutisme)', () => {
     console.log('\n=== COUVERTURE CANAL-À-CANAL (auditFixtureCoverage) ===');

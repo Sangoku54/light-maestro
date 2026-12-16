@@ -27,8 +27,10 @@
  *
  *   4. PENDANT L'ACTIVITÉ : changement AU PLUS une fois par mesure (tenue ≥ 1
  *      mesure = le motif se pose), prédominance des motifs STATIQUES,
- *      "sortie de gobo" ponctuelle vers l'open, et slots ANIMATE réservés aux
- *      moments de forte énergie (drop/chorus) et de façon RARE.
+ *      "sortie de gobo" ponctuelle vers l'open. Les slots ANIMATE
+ *      (JITTER, COLOR SWITCH, rotation, auto…) sont JAMAIS écrits : sur le
+ *      matériel ils cyclent le motif/couleur en interne → faisceau
+ *      inconstant (signalé comme bug sur fixture gobo réelle Tonio).
  *
  * Tout est déterministe (seed + time) : le même morceau rejoue la même
  * chorégraphie gobo à chaque passage, et elle se reproduit identiquement sur
@@ -51,7 +53,7 @@ export interface GoboComputeOpts {
 export function classifyGoboCap(cap: DmxFixtureCapability): GoboClass {
   const n = (cap.name ?? '').toLowerCase();
   if (/open|clear|white|blank|no gobo|no.?pattern|none|off/i.test(n)) return 'open';
-  if (/auto|spin|rotate|shake|dither|change|scroll|movement|macro|index|bounce|wave|chase|rainbow|gobo ?2/i.test(n)) return 'animate';
+  if (/auto|spin|rotate|shake|dither|change|scroll|movement|macro|index|bounce|wave|chase|rainbow|jitter|switch|cycle|flash|vibrat|gobo ?2/i.test(n)) return 'animate';
   return 'static';
 }
 
@@ -93,7 +95,6 @@ export function computeGoboValue(
 
   const open = goboCaps.filter((c) => classifyGoboCap(c) === 'open');
   const stat = goboCaps.filter((c) => classifyGoboCap(c) === 'static');
-  const animate = goboCaps.filter((c) => classifyGoboCap(c) === 'animate');
   const home = pickupHome(goboCaps, open, stat);
 
   // Temps en beats, puis mesures (4 temps) et blocs de 2 mesures.
@@ -108,15 +109,14 @@ export function computeGoboValue(
   }
 
   // ── ACTIVITÉ : un seul changement par mesure (tenue ≥ 1 mesure).
+  // Les slots ANIMATE (jitter, color switch, rotation…) ne sont JAMAIS écrits :
+  // sur le matériel ils cyclent le motif/couleur en interne → faisceau
+  // inconstant et scintillement (signalé comme bug sur fixture gobo réelle).
+  // On ne pilote que des positions STATIQUES (ou la sortie brève sur l'open).
   const r = hash01(seed, bar * 0x45d9f3b + 7);
-  const animShare = animate.length > 0 ? 0.04 + 0.24 * energy : 0; // rare → post-drop
   const openShare = open.length > 0 ? 0.16 - 0.10 * energy : 0;    // brève sortie de gobo
 
-  if (r < animShare) {
-    const k = Math.floor(hash01(seed, bar * 0x5bd1e995 + 13) * animate.length) % animate.length;
-    return capMid(animate[k]);
-  }
-  if (r < animShare + openShare) {
+  if (r < openShare) {
     return capMid(open[0]);
   }
   if (stat.length > 0) {

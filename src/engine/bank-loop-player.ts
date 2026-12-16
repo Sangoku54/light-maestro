@@ -35,10 +35,13 @@ interface ActiveBankLoop {
 
 const activeLoops = new Map<string, ActiveBankLoop>();
 
-// ── Cache de la matrice 4×32 par signature de patch ─────────────────────────
+// ── Cache de la matrice 4×32 par signature de patch ET par pack ─────────────
+// 6 packs thématiques (Défaut, EDM, Hip-Hop, Worship, Rock, Disco) × 4 banques
+// × 32 slots. Chaque pack a son propre cache : construire un pack ne jette pas
+// les autres, et un changement de patch invalide tout via la signature.
 
-let banksCache: { key: string; banks: BankManager } | null = null;
-let banksBuilding: Promise<BankManager> | null = null;
+const banksCache = new Map<string, { key: string; banks: BankManager }>();
+const banksBuilding = new Map<string, Promise<BankManager>>();
 
 /** Signature du patch : ids de définitions + count de positions (les labels/langue n'affectent pas le playback). */
 function patchSignature(): string {
@@ -47,29 +50,33 @@ function patchSignature(): string {
 }
 
 /**
- * Construit (ou retourne depuis le cache) la matrice 4×32 du patch courant.
+ * Construit (ou retourne depuis le cache) la matrice 4×32 du patch courant
+ * pour le pack `packId` ('default' si omis — comportement historique).
  * Retourne null si aucun fixture patchée.
  */
-export async function getThemedBanks(): Promise<BankManager | null> {
+export async function getThemedBanks(packId: string = 'default'): Promise<BankManager | null> {
   const store = useShowStore.getState();
   if (!store.patchedFixtures?.length) return null;
   const key = patchSignature();
-  if (banksCache && banksCache.key === key) return banksCache.banks;
-  if (banksBuilding) return banksBuilding;
-  banksBuilding = (async () => {
+  const cached = banksCache.get(packId);
+  if (cached && cached.key === key) return cached.banks;
+  const building = banksBuilding.get(packId);
+  if (building) return building;
+  const promise = (async () => {
     const ids = [...new Set(store.patchedFixtures.map((f) => f.fixtureDefId))];
     const defs = await loadFixtureDefinitions(ids);
     const fixtures = toAutoloopFixtures(store.patchedFixtures, defs, store.universes, store.fixturePositions);
-    const banks = buildThemedBanks(fixtures);
-    banksCache = { key, banks };
+    const banks = buildThemedBanks(fixtures, packId);
+    banksCache.set(packId, { key, banks });
     return banks;
-  })().finally(() => { banksBuilding = null; });
-  return banksBuilding;
+  })().finally(() => { banksBuilding.delete(packId); });
+  banksBuilding.set(packId, promise);
+  return promise;
 }
 
 /** Invalide le cache (appelé si le patch change — best effort, la signature couvre déjà ce cas). */
 export function invalidateBanksCache(): void {
-  banksCache = null;
+  banksCache.clear();
 }
 
 // ── Lecture / arrêt ──────────────────────────────────────────────────────────

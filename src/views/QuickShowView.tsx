@@ -28,7 +28,7 @@ import { intensityBand } from '../engine/dmx-color';
 import { normalizeRoster, type MusicianRoster } from '../utils/musicians';
 import { collectCustomFixtureDefs, importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
-import { resolveAudioUrlWithFallback } from '../utils/project-audio';
+import { resolveAudioUrlWithFallback, resolveProjectAudio } from '../utils/project-audio';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { sceneEntryDurationSeconds } from '../utils/show-items';
@@ -1317,13 +1317,77 @@ async function loadProject(
   return new Promise((resolve) => {
     const inp = document.createElement('input');
     inp.type = 'file';
-    inp.accept = '.lmpreset,.lmshow';
+    inp.accept = '.lmpreset,.lmshow,.lmproj';
     inp.onchange = async () => {
       const file = inp.files?.[0];
       if (!file) { resolve(); return; }
       try {
-        const text = await file.text();
-        const data = JSON.parse(text);
+        let data: any;
+        let text: string;
+        // Un .lmproj récent est un CONTENAIRE BINAIRE (LMZPROJ1) : le
+        // manifeste JSON est à l'offset 12, et les blobs audio suivent.
+        // JSON.parse sur le binaire échoue → on dépaquète par le main
+        // process (protocole streaming, pas d'OOM), puis on aplati le
+        // manifeste (showStore → racine) pour la suite du loadProject.
+        const head = new Uint8Array(await file.slice(0, 8).arrayBuffer());
+        const isEnvelope = head.length === 8 && String.fromCharCode(...head) === 'LMZPROJ1';
+        if (isEnvelope) {
+          const filePath = (file as any).path as string | undefined;
+          const unpack = (window as any).lightMaestro?.project?.unpack;
+          if (!filePath || typeof unpack !== 'function') {
+            alert(
+              'Ce fichier .lmproj est au format binaire (enveloppe) et cette version de Light Maestro ne sait pas le lire.\n'
+              + 'Mets à jour l\'application (dernier build) ou utilise le menu « Ouvrir un projet ».',
+            );
+            resolve();
+            return;
+          }
+          const r = await unpack(filePath);
+          if (!r?.content) { resolve(); return; }
+          text = r.content;
+          data = JSON.parse(text);
+          const manifest: any = data;
+          // Le manifeste porte le rig/structure dans `showStore` et la config
+          // QuickShow dans `appStore.quickShow` — on aplati pour le reste du
+          // loadProject (qui attend la forme plate .lmpreset).
+          data = {
+            ...manifest.showStore,
+            customFixtures: manifest.customFixtures,
+            blobKeys: r.blobKeys,
+            quickShow: manifest.appStore?.quickShow,
+            projectName: manifest.appStore?.projectName,
+            presetName: manifest.appStore?.presetName,
+          };
+          // Audio de l'enveloppe : les blobs (175 Mo ici) sont écrits dans le
+          // userData par project:unpackAt — on résout les refs SANS les
+          // materialiser, comme le fait le menu « Ouvrir un projet ».
+          try {
+            const storageApi = (window as any).lightMaestro?.storage;
+            const getAudio = async (key: string): Promise<string | undefined> => {
+              if (storageApi?.get) {
+                try {
+                  const stored = await storageApi.get(key);
+                  const b64 = typeof stored === 'string' ? stored : stored?.audioFileBase64;
+                  return typeof b64 === 'string' ? b64 : undefined;
+                } catch { return undefined; }
+              }
+              return undefined;
+            };
+            const resolved = await resolveProjectAudio(
+              data.songPresets ?? [],
+              data.shows ?? [],
+              getAudio,
+            );
+            data.shows = resolved.shows;
+            data.songPresets = resolved.presets;
+          } catch (e5) {
+            console.warn('resolveProjectAudio failed in loadProject (.lmproj):', e5);
+          }
+          console.log('import .lmproj (enveloppe) : manifeste +', (r.blobKeys?.length ?? 0), 'blob(s) audio écrits dans le userData');
+        } else {
+          text = await file.text();
+          data = JSON.parse(text);
+        }
         // Ré-importer les fixtures custom embarquées dans le fichier (.lmproj /
         // .lmshow) AVANT que les fixtures patchées ne résolvent leurs
         // définitions (getDefinition). Sans cet import, def = fallback seul
@@ -1346,6 +1410,7 @@ async function loadProject(
         store.setScenes(presetWins(store.scenes, data.scenes));
         store.setChasers(presetWins(store.chasers, data.chasers));
         store.setShows(presetWins(store.shows, data.shows));
+        if (Array.isArray(data.songPresets)) store.setSongPresets(presetWins(store.songPresets, data.songPresets));
         store.setEffects(presetWins(store.effects, data.effects));
         store.setFixtureGroups(presetWins(store.fixtureGroups, data.fixtureGroups));
         if (Array.isArray(data.matrices)) {
@@ -1369,8 +1434,8 @@ async function loadProject(
           }
         }
         if (data.quickShow) setQs(data.quickShow);
-        // Set preset name from file
-        const importedPresetName = data.quickShow?.name || file.name.replace(/\.(lmpreset|lmshow|lmproj)$/i, '');
+        // Set preset name from file (ou du projet pour un .lmproj enveloppe)
+        const importedPresetName = data.quickShow?.name || data.projectName || file.name.replace(/\.(lmpreset|lmshow|lmproj)$/i, '');
         useAppStore.getState().setPresetName(importedPresetName);
         if (data.sections) setSections(data.sections);
         if (data.manualCues) setManualCues(data.manualCues);
@@ -1414,6 +1479,8 @@ async function loadProject(
         }
       } catch (e) {
         console.error('Failed to load project:', e);
+        // Jamais d'échec silencieux : un import raté doit être visible.
+        alert(`Échec de l'import du fichier :\n${e instanceof Error ? e.message : String(e)}\n\nAstuce : pour un .lmproj, le menu « Ouvrir un projet » reste la voie royale.`);
       }
       resolve();
     };

@@ -57,7 +57,8 @@ export interface AuditIssue {
     | 'wheel-degenerate'
     | 'gobo-degenerate'
     | 'multi-arm-unused'
-    | 'no-dimmer';
+    | 'no-dimmer'
+    | 'dark-when-lit';
   fixture?: string;
   message: string;
 }
@@ -444,6 +445,15 @@ export function auditProject(ctx: AuditContext): AuditReport {
   const perFixtureWritten = new Map<string, Set<number>>();
   /** Ecart max 3D <-> materiel (degres), mesure sur les BYTES reellement ecrits. */
   let maxDelta = 0;
+  // ── Lumière RÉELLE : une fixture commandée allumée (dimmer/RGB > seuil) doit
+  // physiquement produire de la lumière. Un canal strobe/shutter écrit (couverture OK)
+  // peut la garder ÉTEINTE : shutter fermé (≤31) ou strobe dédié bloqué haut
+  // (bug gobos Yolo : strobe=255 = vitesse max → faisceau invisible malgré
+  // dimmer=240). On compte, par fixture, les cues « commandée allumée » et
+  // parmi elles celles « physiquement éteintes » ; si la majorité est éteinte,
+  // c'est un bug (un strobe volontaire ne touche qu'une fraction des cues).
+  const litCueCount = new Map<string, number>();
+  const darkCueCount = new Map<string, number>();
 
   /**
    * INVARIANT CENTRAL — compare les BYTES REELLEMENT ECRITS, pas une valeur
@@ -545,6 +555,46 @@ export function auditProject(ctx: AuditContext): AuditReport {
       for (const a of present) prev.add(a);
       perFixtureWritten.set(pf.id, prev);
       maxWritten.set(pf.id, Math.max(maxWritten.get(pf.id) ?? 0, hit.size));
+
+      // ── Lumière réelle : commandée allumée MAIS physiquement éteinte ? ──
+      const fa = analyses.get(pf.id);
+      if (fa && !fa.isLaser) {
+        // Intensité commandée : canal dimmer dédié, sinon max RGB (1er segment).
+        let commanded = 0;
+        if (fa.intensityOffset !== null) {
+          commanded = written[start + fa.intensityOffset] ?? 0;
+        } else if (fa.rgbSegments.length > 0) {
+          const seg = fa.rgbSegments[0];
+          commanded = Math.max(
+            written[start + seg.r] ?? 0,
+            written[start + seg.g] ?? 0,
+            seg.b !== null ? (written[start + seg.b] ?? 0) : 0,
+          );
+        } else if (fa.rgbOffsets && fa.rgbOffsets.length > 0) {
+          commanded = Math.max(...fa.rgbOffsets.map((o) => written[start + o] ?? 0));
+        }
+        // Seuil « vraiment commandé allumée » : au-delà du plancher veilleuse
+        // (INACTIVE_TIER_FLOOR ~28) pour ne pas signaler la respiration des
+        // fixtures hors tiers actifs.
+        if (commanded > 32) {
+          litCueCount.set(pf.id, (litCueCount.get(pf.id) ?? 0) + 1);
+          let dark = false;
+          // Shutter fermé : ≤31 = fermé sur pratiquement toutes les fixtures.
+          if (fa.shutterOffset !== null) {
+            const sh = written[start + fa.shutterOffset];
+            if (sh !== undefined && sh <= 31) dark = true;
+          }
+          // Strobe dédié bloqué haut : ≥200 = strobe fort (le faisceau clignote
+          // trop vite paraître éteint). Un strobe volontaire est borné à 250 par
+          // le moteur et ne touche qu'une FRACTION des cues → le vote majoritaire
+          // ci-dessous le laisse passer ; seul un strobe PERMANENT le déclenche.
+          if (!dark && fa.strobeOffset !== null) {
+            const st = written[start + fa.strobeOffset];
+            if (st !== undefined && st >= 200) dark = true;
+          }
+          if (dark) darkCueCount.set(pf.id, (darkCueCount.get(pf.id) ?? 0) + 1);
+        }
+      }
     }
   };
 
@@ -562,6 +612,24 @@ export function auditProject(ctx: AuditContext): AuditReport {
     }
     applyWritten(written);
     checkBeamOnWrittenBytes(written);
+  }
+
+  // ─── 2a-bis. VOTE « éteinte alors que commandée allumée » ───
+  // Si la MAJORITÉ des cues où la fixture est commandée allumée la retrouvent
+  // physiquement éteinte (shutter fermé / strobe dédié bloqué), ce n'est pas un
+  // strobe volontaire (fraction des cues) mais un bug : le faisceau ne sort pas.
+  // C'est le trou qui avait laissé passer le bug strobe=255 (gobos Yolo).
+  for (const pf of patched) {
+    const lit = litCueCount.get(pf.id) ?? 0;
+    const dark = darkCueCount.get(pf.id) ?? 0;
+    if (lit >= 3 && dark / lit > 0.5) {
+      issues.push({
+        severity: 'error',
+        code: 'dark-when-lit',
+        fixture: pf.name,
+        message: `${pf.name} : commandée allumée sur ${lit} cues mais physiquement ÉTEINTE sur ${dark} (${Math.round((dark / lit) * 100)} %) — shutter fermé ou strobe dédié bloqué, le faisceau ne sort pas`,
+      });
+    }
   }
 
   // ─── 2b. Axes pan/tilt : TOUS les offsets (coarse + fine + bras multiples)

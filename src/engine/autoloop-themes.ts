@@ -532,7 +532,7 @@ function putColor(kb: KeyBuilder, fx: AutoloopFixture, hex: string, rgb: [number
 function putBase(
   kb: KeyBuilder,
   fx: AutoloopFixture,
-  opts: { shutter?: boolean; dimmer?: number } = {},
+  opts: { shutter?: boolean; dimmer?: number; lengthBeats?: number; variant?: number } = {},
 ): void {
   const dim = off(fx, 'dimmer');
   if (dim !== null) kb.set(dim, 0, mapDimmer(opts.dimmer ?? 255, fx));
@@ -549,8 +549,91 @@ function putBase(
   }
   const blank = off(fx, 'laserBlank');
   if (blank !== null) kb.set(blank, 0, 0);
-  const mode = off(fx, 'laserMode');
-  if (mode !== null) kb.set(mode, 0, 255);
+  // Dynamique laser dans CHAQUE slot (pattern, vitesses, rotations, mode) —
+  // avant, 2 slots spécifiques seulement (souvent tronqués par la limite de
+  // 32) : « le laser fait toujours la même chose ».
+  putLaserDynamics(kb, fx, opts.lengthBeats ?? DEFAULT_BEATS, opts.variant ?? 0);
+}
+
+/**
+ * Dynamique LASER d'un slot de banque (Couleurs/Effets/Matrice/Mix).
+ *
+ * - mode : cap RÉELLE du canal (jamais 255 en dur, qui peut être une zone
+ *   « auto » non pilotable) ;
+ * - pattern : parcours des caps en SNAP (ramp 0 — une interpolation entre
+ *   motifs n'a pas de sens), un motif par bar, départ déphasé par slot ;
+ * - vitesses : `laserSpeedScan` ET `laserSpeedPattern` en sinusoïdes
+ *   déphasées (l'ancien `scan ?? pattern` n'animait qu'un seul canal) ;
+ * - rotations : `laserRot1..N` en oscillation déphasée par axe et par slot ;
+ * - blanking : gate 0↔255 uniquement en variante strobe rapide (6), sinon
+ *   0 (ouvert, posé par putBase).
+ *
+ * Tout est matérialisé en keys de timeline : le moteur Autoloop n'a aucun
+ * traitement laser de secours, donc sans ces clés le laser restait figé.
+ */
+function putLaserDynamics(kb: KeyBuilder, fx: AutoloopFixture, lengthBeats: number, variant = 0): void {
+  if (!fx.isLaser) return;
+  // 1. Mode : cap pilotable réelle (fallback 255 si le canal n'a pas de caps).
+  const modeAddr = off(fx, 'laserMode');
+  if (modeAddr !== null) {
+    const caps = capsOf(fx, 'laserMode');
+    if (caps.length > 0) {
+      // Cap « active » : jamais RIEN/OFF (le laser resterait sans effet).
+      const preferred = caps.find((c) => /auto|dynamic|dmx|show|pattern|manual|effet|effect/i.test(c.name ?? ''))
+        ?? caps.find((c) => !/rien|nothing|no function|off|closed|disable/i.test(c.name ?? ''))
+        ?? caps[0];
+      kb.set(modeAddr, 0, capMid(preferred));
+    } else {
+      kb.set(modeAddr, 0, 255);
+    }
+  }
+  // 2. Pattern : caps parcourues en snap, un motif par bar (4 beats).
+  const patternAddr = off(fx, 'pattern');
+  const patternCaps = capsOf(fx, 'pattern');
+  if (patternAddr !== null && patternCaps.length > 1) {
+    const startIdx = variant % patternCaps.length;
+    for (let beat = 0; beat < lengthBeats; beat++) {
+      const idx = (startIdx + Math.floor(beat / 4)) % patternCaps.length;
+      kb.set(patternAddr, beat, capMid(patternCaps[idx]), 0);
+    }
+  }
+  // 3. Vitesses scan + pattern (sinusoïdes déphasées, jamais figées).
+  const speedTargets: Array<{ addr: number; phase: number; amp: number }> = [];
+  const scanAddr = off(fx, 'laserSpeedScan');
+  if (scanAddr !== null) speedTargets.push({ addr: scanAddr, phase: 0, amp: 96 });
+  const speedPatternAddr = off(fx, 'laserSpeedPattern');
+  if (speedPatternAddr !== null) speedTargets.push({ addr: speedPatternAddr, phase: Math.PI / 3, amp: 80 });
+  for (const t of speedTargets) {
+    const points: Array<{ beat: number; value: number }> = [];
+    const steps = Math.min(lengthBeats, 64);
+    for (let i = 0; i <= steps; i++) {
+      const beat = (i / steps) * lengthBeats;
+      const v = 128 + t.amp * Math.sin((beat / lengthBeats) * Math.PI * 4 + t.phase + variant * 0.7);
+      points.push({ beat, value: v });
+    }
+    kb.setRun(t.addr, points);
+  }
+  // 4. Rotations : oscillation déphasée par axe (laserRot1, laserRot2, …).
+  const rotKeys = Object.keys(fx.channelMap).filter((k) => /^laserRot\d+$/.test(k)).sort();
+  rotKeys.forEach((key, axisIdx) => {
+    const addr = fx.address + fx.channelMap[key];
+    const points: Array<{ beat: number; value: number }> = [];
+    const steps = Math.min(lengthBeats, 64);
+    for (let i = 0; i <= steps; i++) {
+      const beat = (i / steps) * lengthBeats;
+      const v = 128 + 100 * Math.sin((beat / lengthBeats) * Math.PI * 2 + axisIdx * (Math.PI / 2) + variant * 0.5);
+      points.push({ beat, value: v });
+    }
+    kb.setRun(addr, points);
+  });
+  // 5. Blanking : variante strobe rapide (6) → gate 0↔255, retour à 0 en fin.
+  const blankAddr = off(fx, 'laserBlank');
+  if (blankAddr !== null && variant === 6) {
+    for (let beat = 0; beat < lengthBeats; beat++) {
+      kb.set(blankAddr, beat, beat % 2 === 0 ? 0 : 255, 0);
+    }
+    kb.set(blankAddr, lengthBeats, 0, 0);
+  }
 }
 
 /** Remappe un dimmer 0..255 dans la plage d'un canal hybride Dimmer/Strobe. */
@@ -1004,7 +1087,7 @@ function buildColorBank(fixtures: AutoloopFixture[], category: FixtureCategory, 
     const kb = new KeyBuilder();
     const rgb = hexToRgb(color.hex);
     for (const fx of fixtures) {
-      putBase(kb, fx);
+      putBase(kb, fx, { variant: i });
       putColor(kb, fx, color.hex, rgb);
     }
     out.push(
@@ -1031,7 +1114,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory,
   const push = (label: string, swatch: string | undefined, build: (kb: KeyBuilder) => void) => {
     if (out.length >= PER_BANK) return;
     const kb = new KeyBuilder();
-    for (const fx of fixtures) putBase(kb, fx);
+    for (const fx of fixtures) putBase(kb, fx, { lengthBeats: length, variant: out.length });
     build(kb);
     out.push(
       makeLoop({ id: `theme-effets-${out.length + 1}`, label, theme: 'effets', swatch, bars: DEFAULT_BARS, category }, kb),
@@ -1110,7 +1193,9 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory,
         if (caps.length < 2) continue;
         const step = Math.max(2, Math.round(length / Math.min(caps.length, 6)));
         for (let beat = 0, i = 0; beat < length; beat += step, i++) {
-          kb.set(addr, beat, capMid(caps[i % caps.length]), beat === 0 ? 0 : step);
+          // SNAP (ramp 0) : une interpolation entre deux motifs n'a pas de
+          // sens physique (et contredisait la dynamique laser de putBase).
+          kb.set(addr, beat, capMid(caps[i % caps.length]), 0);
         }
       }
     });
@@ -1140,7 +1225,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory,
       // Base lumière OBLIGATOIRE : un mouvement seul (pan/tilt sans dimmer
       // ni couleur) joue dans le noir — tuile « qui ne déclenche rien ».
       for (const fx of fixtures) {
-        putBase(kb, fx);
+        putBase(kb, fx, { lengthBeats: length, variant: v });
         putMovement(kb, fx, mv.pattern, length, radius, cycles);
         putColor(kb, fx, color.hex, hexToRgb(color.hex));
       }
@@ -1153,7 +1238,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory,
         .replace('{color}', loopColorLabel(color.hex, color.label));
       swatch = color.hex;
       for (const fx of fixtures) {
-        putBase(kb, fx);
+        putBase(kb, fx, { lengthBeats: length, variant: v });
         putDimmerPulse(kb, fx, length, period);
         putColor(kb, fx, color.hex, hexToRgb(color.hex));
       }
@@ -1165,7 +1250,7 @@ function buildEffectBank(fixtures: AutoloopFixture[], category: FixtureCategory,
       label = loopColorLabel(color.hex, color.label);
       swatch = color.hex;
       for (const fx of fixtures) {
-        putBase(kb, fx);
+        putBase(kb, fx, { lengthBeats: length, variant: v });
         putColor(kb, fx, color.hex, hexToRgb(color.hex));
       }
     }
@@ -1197,7 +1282,7 @@ function buildMatrixBank(fixtures: AutoloopFixture[], category: FixtureCategory,
     const staticPattern = recipe.beatsPerCycle <= 0;
     const beatStep = staticPattern ? length : 1;
 
-    for (const fx of fixtures) putBase(kb, fx);
+    for (const fx of fixtures) putBase(kb, fx, { lengthBeats: length, variant: i });
 
     fixtures.forEach((fx, idx) => {
       const col = idx % cols;
@@ -1255,7 +1340,7 @@ function buildMixBank(fixtures: AutoloopFixture[], category: FixtureCategory, pa
 
     const kb = new KeyBuilder();
     for (const fx of fixtures) {
-      putBase(kb, fx, { shutter: variant !== 6 });
+      putBase(kb, fx, { shutter: variant !== 6, lengthBeats: length, variant });
       putColor(kb, fx, color.hex, rgb);
       putMovement(kb, fx, mv.pattern, length, radii[i % radii.length], speeds[i % speeds.length]);
       if (variant === 4) putStrobe(kb, fx, length, 1);

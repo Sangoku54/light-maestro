@@ -1386,6 +1386,19 @@ ipcMain.handle('project:open', async () => {
   return { filePath, content, blobKeys };
 });
 
+// Dépaquetage d'un .lmproj SANS dialog : le bouton « Importer » du renderer
+// a déjà le fichier (<input type=file> → Electron expose file.path). Mêmes
+// garanties que project:open : protocole streaming (blobs écrits un à un dans
+// le userData, jamais de base64 en mémoire par lot → pas d'OOM).
+ipcMain.handle('project:unpackAt', async (_, filePath: string) => {
+  const userData = app.getPath('userData');
+  const { content, blobKeys } = await unpackProjectStreaming(
+    filePath,
+    (key, data) => writeProjectBlobToUserData(userData, key, data),
+  );
+  return { content, blobKeys, name: path.basename(filePath) };
+});
+
 // ─── IPC Handlers: Song Presets (file-based, avoids localStorage quota) ──
 const presetsPath = path.join(app.getPath('userData'), 'presets.json');
 const showStorePath = path.join(app.getPath('userData'), 'show-store.json');

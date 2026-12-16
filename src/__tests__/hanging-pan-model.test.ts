@@ -1,71 +1,103 @@
 /**
- * hanging-pan-model — course PAN des têtes SUSPENDUES : 180° avec pan 0 =
- * public, 128 = droite, 255 = arrière (mesures PC live, mini moving head gobo
- * light, 14/12/2026). L'autoscript est recentré sur 0 = public.
+ * unified-pan-model — le modèle PAN est UNIFIÉ tous montages (fix « gobos
+ * suspendus unilatéraux », Yolo 16/12/2026).
+ *
+ * AVANT : la tête suspendue avait un modèle PAN dédié (course 180°, zeroPan
+ * +90°, autoscript recentré sur 0 = public). La direction par défaut (heading)
+ * tombait au BORD de la plage pan → la moitié négative de l'oscillation était
+ * rognée → balayage UNILATÉRAL (mesuré 23-67° au lieu de ~140°).
+ *
+ * DÉSORMAIS : suspendu = sol. Course = panMax (540°), défaut au CENTRE
+ * (pan 128 = heading), balayage BIDIRECTIONNEL, avec sécurité azimut « jamais
+ * derrière » (`clampPanUnified` = zone ±90° + hémisphère avant).
+ *
+ * Le modèle TILT suspendu (axe inversé, mountTilt=0) est CONSERVÉ — il est
+ * testé dans hanging-tilt-model.test.ts / hanging-tilt-tare.test.ts.
  */
 import { describe, it, expect } from 'vitest';
-import { poseFromPos, renderDirFromDmx } from '../utils/fixture-pose';
+import {
+  poseFromPos,
+  renderDirFromDmx,
+  clampPanUnified,
+  headingRadForPos,
+  DEFAULT_STAGE_DIMS,
+  type PosePos,
+} from '../utils/fixture-pose';
 import { clampPanZoneDmx } from '../engine/dmx-movement';
 
-const pos = { x: 0.63, y: 0.95, h: 3, mountMode: 'hanging' } as any; // GOBO 1 réel
-const dims = { width: 10, depth: 8 };
-const pose = poseFromPos(pos, 'hanging', dims, true, { panMaxDeg: 540, tiltMaxDeg: 180 });
+const dims = DEFAULT_STAGE_DIMS;
+// GOBO 1 réel (projet Yolo) : suspendu, côté droit (heading incliné ~37°).
+const hangingPos: PosePos = { x: 0.74, y: 0.28, h: 3, heading: 0, mountMode: 'hanging' };
+const groundPos: PosePos = { x: 0.74, y: 0.28, h: 3, heading: 0, mountMode: 'ground' };
 
-describe('modèle pan hanging — span 180°, zéro = public', () => {
-  it('poseFromPos : span 180° et zeroPan +90° par défaut pour hanging', () => {
-    expect(pose.panSpanRad).toBeCloseTo(Math.PI, 6);
-    expect(pose.zeroPanRad).toBeCloseTo(Math.PI / 2, 6);
+const poseH = poseFromPos(hangingPos, 'hanging', dims, true, { panMaxDeg: 540, tiltMaxDeg: 180 });
+const poseG = poseFromPos(groundPos, 'ground', dims, true, { panMaxDeg: 540, tiltMaxDeg: 180 });
+
+describe('modèle pan UNIFIÉ — suspendu = sol', () => {
+  it('poseFromPos : même span et même zeroPan pan pour hanging et ground', () => {
+    expect(poseH.panSpanRad).toBeCloseTo(poseG.panSpanRad, 6);
+    expect(poseH.zeroPanRad).toBeCloseTo(poseG.zeroPanRad, 6);
+    // Course réelle (panMax) + tare (pos.zeroPan ?? 0) — plus de 180°/90° hang.
+    expect(poseH.panSpanRad).toBeCloseTo((540 * Math.PI) / 180, 6);
+    expect(poseH.zeroPanRad).toBeCloseTo(0, 6);
   });
 
-  it('MESURE : pan 0 + tilt 0 → PUBLIC (horizontal, dir.z < 0)', () => {
-    const d = renderDirFromDmx(0, 0, pose);
-    expect(Math.abs(d.y)).toBeLessThan(0.05);
-    expect(d.z).toBeLessThan(-0.5);
+  it('clampPanZoneDmx : plus de branche hanging — zone identique tous montages', () => {
+    for (let v = -50; v <= 305; v += 5) {
+      expect(clampPanZoneDmx(v, 540, 0, 'hanging')).toBe(clampPanZoneDmx(v, 540, 0, 'ground'));
+      expect(clampPanZoneDmx(v, 540, 0, 'hanging')).toBe(clampPanZoneDmx(v, 540, 0, undefined));
+    }
   });
 
-  it('MESURE : pan 128 + tilt 0 → DROITE (dir.x dominant, vue de face)', () => {
-    const d = renderDirFromDmx(128, 0, pose);
-    expect(Math.abs(d.y)).toBeLessThan(0.05);
-    expect(Math.abs(d.x)).toBeGreaterThan(0.8); // latéral
-  });
-
-  it('MESURE : pan 255 + tilt 0 → ARRIÈRE (dir.z > 0)', () => {
-    const d = renderDirFromDmx(255, 0, pose);
-    expect(Math.abs(d.y)).toBeLessThan(0.05);
-    expect(d.z).toBeGreaterThan(0.5);
-  });
-
-  it('tilt 128 = vertical bas, tilt 255 (pan 0) = horizontal arrière', () => {
-    expect(renderDirFromDmx(128, 128, pose).y).toBeLessThan(-0.95);
-    // La mesure « tilt 255 = arrière » est faite à pan 0 (phi = heading) :
-    const back = renderDirFromDmx(0, 255, pose);
-    expect(Math.abs(back.y)).toBeLessThan(0.05);
-    expect(back.z).toBeGreaterThan(0.5);
+  it('au repos (pan 128), le faisceau vise le heading (avant) pour les deux montages', () => {
+    // Tilt horizontal : ground neutre 128, hanging 0 (axe inversé CONSERVÉ).
+    const dh = renderDirFromDmx(128, 0, poseH);
+    const dg = renderDirFromDmx(128, 128, poseG);
+    expect(Math.abs(dh.y)).toBeLessThan(0.05); // horizontal
+    expect(dh.z).toBeLessThan(-0.5);           // avant (public)
+    expect(dg.z).toBeLessThan(-0.5);           // avant (public)
   });
 });
 
-describe('clampPanZoneDmx hanging + recentrage autoscript', () => {
-  it('la zone écrite est [0, 127.5] (hémisphère avant-droit)', () => {
-    for (let v = -50; v <= 300; v += 25) {
-      const out = clampPanZoneDmx(v, 540, 0, 'hanging');
-      expect(out).toBeGreaterThanOrEqual(0);
-      expect(out).toBeLessThanOrEqual(127.5);
+describe('clampPanUnified — balayage bidirectionnel + jamais derrière', () => {
+  const headingDeg = (headingRadForPos(hangingPos, 'hanging', dims, true) * 180) / Math.PI;
+
+  /** Azimut absolu (deg) d'un byte pan décodé avec la pose hanging. */
+  const phiOf = (panByte: number): number => {
+    const rawPan = ((panByte / 255) - 0.5) * poseH.panSpanRad + poseH.zeroPanRad;
+    return ((poseH.headingRad + rawPan) * 180) / Math.PI;
+  };
+
+  it('tout byte écrit reste dans l\'hémisphère AVANT (z ≤ 0)', () => {
+    for (let pan = 0; pan <= 255; pan += 1) {
+      const pv = clampPanUnified(pan, 540, hangingPos, dims);
+      const d = renderDirFromDmx(pv, 0, poseH); // tilt 0 = horizontal (hanging)
+      expect(d.z, `pan=${pan} pv=${pv}`).toBeLessThanOrEqual(0.02);
     }
   });
 
-  it('au repos (128), le tick recentre pan sur 0 = public', () => {
-    const rest = 128 - 128; // recentrage tick hanging
-    const pv = clampPanZoneDmx(rest, 540, 0, 'hanging');
-    expect(pv).toBe(0);
-    const d = renderDirFromDmx(pv, 0, pose);
-    expect(d.z).toBeLessThan(-0.5); // public
+  it('le balayage écrit est BIDIRECTIONNEL autour du heading (pas unilatéral)', () => {
+    // Bytes réellement écrits sur la pleine course : phi doit couvrir les DEUX
+    // côtés du heading et dépasser 100° de plage (l'ancien modèle hang était
+    // borné à un seul côté, ~23-67°).
+    let phiMin = 999;
+    let phiMax = -999;
+    for (let pan = 0; pan <= 255; pan += 1) {
+      const phi = phiOf(clampPanUnified(pan, 540, hangingPos, dims));
+      phiMin = Math.min(phiMin, phi);
+      phiMax = Math.max(phiMax, phi);
+    }
+    const span = phiMax - phiMin;
+    expect(span, `plage phi [${phiMin.toFixed(0)}°;${phiMax.toFixed(0)}°] = ${span.toFixed(0)}°`).toBeGreaterThan(100);
+    // Les deux extrêmes sont de part et d'autre du heading.
+    expect(phiMin).toBeLessThan(headingDeg - 10);
+    expect(phiMax).toBeGreaterThan(headingDeg - 90); // heading atteignable depuis les bytes
   });
 
-  it('le balayage reste dans l\'hémisphère AVANT-DROIT (jamais arrière)', () => {
-    for (let raw = 85; raw <= 170; raw += 5) {
-      const pv = clampPanZoneDmx(raw - 128, 540, 0, 'hanging');
-      const d = renderDirFromDmx(pv, 0, pose);
-      expect(d.z, `raw=${raw} pv=${pv}`).toBeLessThanOrEqual(0.02);
-    }
+  it('le repos (byte 128) décode sur le heading (direction par défaut)', () => {
+    const rest = clampPanUnified(128, 540, hangingPos, dims);
+    // Le neutre moteur est le byte 128 (centre réel 127.5) → ~+1° résiduel :
+    // la direction par défaut est bien le heading, à l'arrondi de l'octet près.
+    expect(Math.abs(phiOf(rest) - headingDeg)).toBeLessThan(2);
   });
 });

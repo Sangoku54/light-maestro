@@ -78,6 +78,14 @@ describe.skipIf(!fs.existsSync(PROJECT))(`AUDIT PROJET — ${path.basename(PROJE
     expect(silent.map((i) => i.message)).toEqual([]);
   });
 
+  it('chaque fixture commandee allumée produit vraiment de la lumiere (pas de shutter/strobe bloquant)', () => {
+    const dark = report.issues.filter((i) => i.code === 'dark-when-lit');
+    expect(
+      dark.map((i) => i.message),
+      'fixture commandee allumée mais physiquement ÉTEINTE (shutter ferme / strobe bloque)',
+    ).toEqual([]);
+  });
+
   it('aucune anomalie bloquante', () => {
     const errors = report.issues.filter((i) => i.severity === 'error');
     expect(errors.map((i) => `(${i.code}) ${i.message}`)).toEqual([]);

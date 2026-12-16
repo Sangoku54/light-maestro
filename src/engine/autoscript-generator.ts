@@ -484,8 +484,17 @@ function emitControlTrackKeys(
     }
   }
 
-  // ── Intensité : cible RÉELLE du cue puis retour à la baseline. Une cue
-  // seule produit donc aussi une respiration au lieu d'un canal figé à 255.
+  // ── Intensité : cible RÉELLE du cue, respiration GENTLE puis RETOUR à la
+  // cible. Bug « gobos presque toujours éteints » (Yolo, confirmé 16/12) :
+  // l'ancien code écrivait la cible au beat puis retombait à lo=mapDimmer(0)=0
+  // et LA TENAIT jusqu'à la cue dimmer suivante (une par section, ~16-32 beats)
+  // → fixture ÉTEINTE ~85 % du loop (sonde : 28/33 échantillons à 0), et en
+  // fusion ce dimmer écrasait la baseline saine du tick live.
+  //
+  // Correction : la respiration est un plongeon BREF (~18 % sous la cible, dans
+  // la plage mappée [lo, value]) puis le RETOUR à la cible. La fixture tient
+  // donc au niveau d'intensité de la section (allumée) avec un souffle doux —
+  // plus de chute au noir. `dip` reste dans [lo, hi] (respects dimmerRange).
   for (const [beat, cue] of dimmerPlacements) {
     const ramp = Math.max(0, cue.rampBeats ?? 1);
     const rawTarget = cue.values.dimmer ?? cue.values.intensity ?? 255;
@@ -496,7 +505,19 @@ function emitControlTrackKeys(
         const span = target.hi[i] - target.lo[i];
         const value = clampDmx(target.lo[i] + span * Math.max(0, Math.min(255, rawTarget)) / 255);
         keys.push({ channel: String(target.addrs[i]), beat, value, rampBeats: 0 });
-        if (ramp > 0) keys.push({ channel: String(target.addrs[i]), beat: beat + ramp, value: target.lo[i], rampBeats: ramp });
+        if (ramp > 0 && value > target.lo[i]) {
+          // Respiration : plongeon BREF (~15 % sous la cible, jamais sous lo) puis
+          // fixation à ce niveau sain. La fixture tient ~85 % de l'intensité de
+          // section (ALLUMÉE) avec un souffle doux.
+          //
+          // PAS de clé « retour à value » à beat+2·ramp : elle retomberait pile
+          // sur le beat du cue dimmer suivant (cues espacés de 2 mesures) et le
+          // moteur / keyAt lirait la mauvaise valeur (frontière de section).
+          // L'ancien code retombait à lo=mapDimmer(0)=0 et LA TENAIT → fixture
+          // éteinte ~85 % du loop (« gobos presque toujours éteints », Yolo).
+          const dip = clampDmx(target.lo[i] + (value - target.lo[i]) * 0.85);
+          keys.push({ channel: String(target.addrs[i]), beat: beat + ramp, value: dip, rampBeats: ramp });
+        }
       }
     }
   }

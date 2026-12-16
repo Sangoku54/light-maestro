@@ -98,13 +98,15 @@ describe('Tonio 6 arm — canal Strobe dédié (fix strobe permanent)', () => {
     defs.set('custom-tonio-6-arm', def);
     const universes = [{ id: 'u1' }];
 
-    // Cue verse : PAS de strobe explicite, mais intensité high → strobe OUVERT (255)
+    // Cue verse : PAS de strobe explicite, mais intensité high → strobe 0 (ouvert).
+    // Convention DMX canal Strobe dédié : 0 = pas de strobe (lumière continue),
+    // 1-255 = strobe de plus en plus rapide (255 = vitesse MAX → faisceau invisible).
     const outVerse = computeDmxForCue(
       { time: 0, section: 'verse', intensity: 'high', energy: 0.8 } as any,
       [pf], defs, universes,
     );
     const v = outVerse[0].channelValues;
-    expect(v[11]).toBe(255); // strobe OUVERT par défaut (pas de strobe explicite)
+    expect(v[11]).toBe(0); // strobe OUVERT = 0 (pas de strobe explicite)
     expect(v[10]).toBeGreaterThan(0);
 
     // Cue drop : strobe explicite → canal 11 = valeur de strobe (8-250), dimmer normal
