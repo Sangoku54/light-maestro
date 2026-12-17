@@ -825,6 +825,25 @@ export function genCues(
           // Sinon on garde le temps d'origine (verse, intro, outro).
         }
 
+        // ── BEAT SNAP : aligner la cue sur le beat le plus proche ──
+        // La grille régulière (i * localInterval) ne tombe pas forcément sur les
+        // vrais beats. On recentre chaque cue sur le beat détecté le plus proche
+        // (rayon ±120ms) pour que les changements de couleur/intensité/mouvement
+        // tombent EXACTEMENT sur les beats (pas d'effet "métronome décalé").
+        if (analysis?.beats && analysis.beats.length > 0) {
+          const SNAP_RADIUS = 0.12; // ±120ms
+          let closestBeat = adjustedTime;
+          let minDist = SNAP_RADIUS;
+          for (const beatTime of analysis.beats) {
+            const dist = Math.abs(beatTime - adjustedTime);
+            if (dist < minDist) {
+              minDist = dist;
+              closestBeat = beatTime;
+            }
+          }
+          adjustedTime = closestBeat;
+        }
+
         const feat = getFeature(adjustedTime);
         const onDownbeat = isDownbeat(adjustedTime);
         const beatIdx = getBeatIndex(adjustedTime);
