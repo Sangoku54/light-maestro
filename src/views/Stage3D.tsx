@@ -4239,6 +4239,9 @@ export const Stage3D: React.FC<{
     }
     baselineRef.current.clear();
     try { useProgrammerStore.getState().clear(); } catch {}
+    // Clear fader overrides (priorité absolue) — sinon les fixtures continuent
+    // de recevoir les valeurs du programmer même après clear.
+    try { clearAllFaderOverrides(); } catch {}
     try { dmxBridge.release('design-efx'); } catch {}
     try { dmxBridge.release('scene-efx'); } catch {}
     clearEfxSnapshotFlag();
@@ -4403,6 +4406,7 @@ export const Stage3D: React.FC<{
       const show = useShowStore.getState();
       sendChannelsToHardwareAndStore({ ...channels }, show.patchedFixtures, show.universes, 'design-test').catch(() => {});
       useProgrammerStore.getState().clear();
+      clearAllFaderOverrides();
     } catch {}
     // isScenePreviewVisible exige design+scenes (sinon SceneEditor ne push rien)
     try {
@@ -4453,6 +4457,7 @@ export const Stage3D: React.FC<{
       const show = useShowStore.getState();
       sendChannelsToHardwareAndStore({ ...showChans }, show.patchedFixtures, show.universes, 'design-test').catch(() => {});
       useProgrammerStore.getState().clear();
+      clearAllFaderOverrides();
     } catch {}
     try {
       const app = useAppStore.getState();
