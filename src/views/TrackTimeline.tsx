@@ -3014,7 +3014,8 @@ if (editBlock) { setEditBlock(null); return; }
 
         const iH = intensityToBarHeight(cue.intensity);
         const barY = trackY + (TRACK_HEIGHT - iH) / 2;
-        const sc = hueShiftHex(cue.color, tierDeg);
+        const cueColor = cue.color || '#ffffff'; // Fallback blanc si couleur undefined
+        const sc = hueShiftHex(cueColor, tierDeg);
 
         // Glow
         ctx.save();
@@ -3453,12 +3454,13 @@ if (editBlock) { setEditBlock(null); return; }
           const barY = trackY + pad;
           const barH = COLOR_TRACK_HEIGHT - pad * 2;
 
-          const endColor = entry.endColor || entry.color;
+          const startColor = entry.color || '#ffffff'; // Fallback blanc si couleur undefined
+          const endColor = entry.endColor || startColor;
 
           // Gradient bar from start color to end color
           if (entryW > 2) {
             const grad = ctx.createLinearGradient(ex, 0, endX, 0);
-            grad.addColorStop(0, entry.color);
+            grad.addColorStop(0, startColor);
             grad.addColorStop(1, endColor);
             ctx.fillStyle = grad;
             ctx.globalAlpha = 0.7;
@@ -3469,7 +3471,7 @@ if (editBlock) { setEditBlock(null); return; }
           }
 
           // Left edge accent
-          ctx.fillStyle = entry.color;
+          ctx.fillStyle = startColor;
           ctx.globalAlpha = 0.9;
           ctx.beginPath();
           ctx.roundRect(ex, barY, 3, barH, [3, 0, 0, 3]);

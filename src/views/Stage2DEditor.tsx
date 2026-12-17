@@ -367,7 +367,7 @@ export const Stage2DEditor: React.FC = () => {
           ctx.lineTo(tipX + perpX * beamLen * 0.25, tipY + perpY * beamLen * 0.25);
           ctx.closePath();
           const beamGrad = ctx.createLinearGradient(fx, fy, tipX, tipY);
-          beamGrad.addColorStop(0, color);
+          beamGrad.addColorStop(0, color || '#ffffff'); // Fallback blanc si couleur undefined
           beamGrad.addColorStop(1, 'transparent');
           ctx.fillStyle = beamGrad;
           ctx.fill();
