@@ -601,8 +601,8 @@ function DirectPTFaders({ panAddrs, tiltAddrs, fixtureIds }: { panAddrs: number[
   const hasPan = panAddrs.length > 0;
   const hasTilt = tiltAddrs.length > 0;
   if (!hasPan && !hasTilt) return null;
-  const pan = hasPan ? (chans[panAddrs[0]] ?? 128) : 128;
-  const tilt = hasTilt ? (chans[tiltAddrs[0]] ?? 128) : 128;
+  const pan = hasPan ? (chans[panAddrs[0]] ?? 0) : 0;
+  const tilt = hasTilt ? (chans[tiltAddrs[0]] ?? 0) : 0;
   const setAll = (addrs: number[], v: number) => {
     const unique = Array.from(new Set(addrs));
     for (const a of unique) setCh(a, Math.max(0, Math.min(255, Math.round(v))));
