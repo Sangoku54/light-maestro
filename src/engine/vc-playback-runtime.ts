@@ -470,6 +470,14 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
   state.playIntent = true;
 
   try {
+    // ⚡ OPTIMISATION : si les cues DMX sont déjà en cache, les réutiliser immédiatement
+    // (évite de recalculer analyse audio + cues DMX à chaque lancement).
+    if (config.audioCues?.length > 0 && config.audioAnalysis?.sections?.length > 0) {
+      console.log('[VC audioAutoScript] ⚡ cues DMX en cache — lancement instantané');
+      if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues);
+      return;
+    }
+
     // 1. S'assurer que le moteur DMX est prêt.
     const api = (window as any).lightMaestro?.dmx;
     if (api) {
