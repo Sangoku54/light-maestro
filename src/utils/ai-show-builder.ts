@@ -290,11 +290,35 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
     if (rawFix && rawFix.length > 0) {
       const ids: string[] = [];
       const names: string[] = [];
-      for (const q of rawFix) {
-        const matchName = fuzzyFindName(String(q ?? ''), fixtureNames);
-        if (!matchName) { dropped.push({ reason: `fixture inconnue « ${q} » (entrée conservée sans cette cible)`, raw: item }); continue; }
-        const f = ctx.fixtures.find(x => x.name === matchName);
-        if (f && !ids.includes(f.id)) { ids.push(f.id); names.push(f.name); }
+      for (const qRaw of rawFix) {
+        const q = String(qRaw ?? '');
+        const nq = normName(q);
+        if (!nq) continue;
+        // 1) Correspondance EXACTE sur le nom
+        let hits = ctx.fixtures.filter(f => normName(f.name) === nq);
+        // 2) CATÉGORIE : le nom (ou le type) contient la requête ou vice versa
+        //    → « les wash » / « washs » cible TOUS les washs (promesse du
+        //    prompt système — sinon un pluriel ne ciblait qu'UNE fixture).
+        if (hits.length === 0) {
+          hits = ctx.fixtures.filter(f => {
+            const nn = normName(f.name);
+            const nt = normName(f.type || '');
+            return (nn.length > 0 && (nn.includes(nq) || nq.includes(nn))) || (nt.length > 0 && nt.includes(nq));
+          });
+        }
+        // 3) Dernier recours : fuzzy par mots-clés (un seul résultat)
+        if (hits.length === 0) {
+          const m = fuzzyFindName(q, fixtureNames);
+          if (m) {
+            const f = ctx.fixtures.find(x => x.name === m);
+            if (f) hits = [f];
+          }
+        }
+        if (hits.length === 0) {
+          dropped.push({ reason: `fixture inconnue « ${q} » (entrée conservée sans cette cible)`, raw: item });
+          continue;
+        }
+        for (const f of hits) if (!ids.includes(f.id)) { ids.push(f.id); names.push(f.name); }
       }
       if (ids.length > 0) { fixtureIds = ids; fixtureNamesOut = names; }
     }

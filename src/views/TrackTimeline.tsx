@@ -4353,12 +4353,18 @@ if (editBlock) { setEditBlock(null); return; }
     const cv = labelCanvasRef.current;
     const host = containerRef.current;
     if (!cv || !host) return;
-    const vh = host.clientHeight;
+    // L'overlay commence sous la rangée d'en-tête (top: HEADER_HEIGHT) : sa
+    // hauteur CSS = hauteur visible du conteneur MOINS l'en-tête. Le backing
+    // store est calé sur la MÊME valeur (sinon compression/stretch vertical
+    // → libellés désalignés des lignes).
+    const vh = host.clientHeight - HEADER_HEIGHT;
     if (vh <= 0) return;
     const dpr = window.devicePixelRatio || 1;
     const vw = LABEL_WIDTH;
     const bw = Math.round(vw * dpr), bh = Math.round(vh * dpr);
     if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    cv.style.width = vw + 'px';
+    cv.style.height = vh + 'px';
     const ctx = cv.getContext('2d');
     if (!ctx) return;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
@@ -4377,9 +4383,12 @@ if (editBlock) { setEditBlock(null); return; }
     const visV = (yVis: number, h: number) => yVis <= vh && yVis + h >= 0;
 
     // ── Lignes fixtures / tiers ──
+    // Repère : l'overlay est positionné à top=HEADER_HEIGHT → son y local 0
+    // correspond au y=HEADER_HEIGHT du canvas. On NE rajoute PAS HEADER_HEIGHT
+    // (sinon toute la colonne serait décalée de 32 px vers le bas).
     for (let di = 0; di < tieredLayout.list.length; di++) {
       const row = tieredLayout.list[di];
-      const trackY = HEADER_HEIGHT + di * TRACK_HEIGHT - sy;
+      const trackY = di * TRACK_HEIGHT - sy;
       if (!visV(trackY, TRACK_HEIGHT)) continue;
       if (row.type === 'header') {
         const isCollapsed = collapsedTiers.has(row.tier);
@@ -4435,7 +4444,9 @@ if (editBlock) { setEditBlock(null); return; }
     }
 
     // ── AutoScript + pistes additionnelles ──
-    let ty = HEADER_HEIGHT + tieredLayout.count * TRACK_HEIGHT + (energyCurve ? WAVEFORM_HEIGHT : 0) - sy;
+    // Même repère que les lignes fixtures : y local de l'overlay (sans
+    // HEADER_HEIGHT — l'élément est déjà positionné dessous).
+    let ty = tieredLayout.count * TRACK_HEIGHT + (energyCurve ? WAVEFORM_HEIGHT : 0) - sy;
     const drawTrackLabel = (prefix: string, name: string, color: string, rowH: number, badge: string, dot: boolean) => {
       if (visV(ty, rowH)) {
         ctx.textAlign = 'left';
@@ -4509,11 +4520,14 @@ if (editBlock) { setEditBlock(null); return; }
         <canvas ref={canvasRef} className="w-full h-full" />
       </div>
 
-      {/* ── Colonne de libellés FIXE (overlay) — ne défile jamais ── */}
+      {/* ── Colonne de libellés FIXE (overlay) — ne défile jamais ──
+          Hauteur posée par l'effet de dessin (clientHeight - HEADER_HEIGHT) :
+          backing store et CSS doivent être EXACTEMENT égaux, sinon la colonne
+          s'étire/comprime et les libellés se désalignent des lignes. */}
       <canvas
         ref={labelCanvasRef}
         className="absolute left-0 pointer-events-none z-10"
-        style={{ top: HEADER_HEIGHT, bottom: 0, width: LABEL_WIDTH }}
+        style={{ top: HEADER_HEIGHT, width: LABEL_WIDTH }}
       />
 
       {/* ── Contrôles de zoom (découvrables ; Ctrl+molette aussi) ── */}

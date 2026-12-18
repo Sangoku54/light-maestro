@@ -46,9 +46,9 @@ describe('validatePlan — assainissement déterministe', () => {
     expect(r.entries[1].kind).toBe('dimmer');
     expect(r.entries[0].color).toBe('#0000ff'); // normalisé minuscules
     expect(r.entries[1].value).toBe(80);
-    // « wash » (flou) → 1 fixture par nom fourni : premier contains = f2
-    expect(r.entries[0].fixtureIds).toEqual(['f2']);
-    // Nom exact → f3 seul
+    // « wash » → CATÉGORIE : tous les washs (f2 Stage Wash #1 + f3 Wash RGB)
+    expect(r.entries[0].fixtureIds).toEqual(['f2', 'f3']);
+    // Nom exact → f3 seul (pas d'expansion catégorie sur un nom précis)
     expect(r.entries[1].fixtureIds).toEqual(['f3']);
   });
 
@@ -105,6 +105,45 @@ describe('validatePlan — assainissement déterministe', () => {
     const r = validatePlan({ foo: 1 }, CTX);
     expect(r.entries).toHaveLength(0);
     expect(r.dropped).toHaveLength(1);
+  });
+});
+
+describe('validatePlan — expansion catégorie (les wash = tous les washs)', () => {
+  it('« wash » cible toutes les fixtures dont le nom contient wash', () => {
+    const r = validatePlan({
+      entries: [{ type: 'color', debut: 0, fin: 10, couleur: '#ff0000', fixtures: ['wash'] }],
+    }, CTX);
+    expect(r.entries[0].fixtureIds).toEqual(['f2', 'f3']);
+    expect(r.entries[0].fixtureNames).toEqual(['Stage Wash #1', 'Wash RGB']);
+  });
+
+  it('un nom précis reste unique (pas d\'expansion)', () => {
+    const r = validatePlan({
+      entries: [{ type: 'color', debut: 0, fin: 10, couleur: '#ff0000', fixtures: ['Stage Wash #1'] }],
+    }, CTX);
+    expect(r.entries[0].fixtureIds).toEqual(['f2']);
+  });
+
+  it('plusieurs queries : union des cibles (ordre de découverte), doublons dédupliqués', () => {
+    const r = validatePlan({
+      entries: [{ type: 'dimmer', debut: 0, fin: 10, valeur: 50, fixtures: ['Wash RGB', 'wash'] }],
+    }, CTX);
+    // 'Wash RGB' (exact → f3) puis 'wash' (catégorie → f2, f3 déjà vu)
+    expect(r.entries[0].fixtureIds).toEqual(['f3', 'f2']);
+  });
+
+  it('type de fixture matché (« par » → type contient)', () => {
+    const ctx2: AiContext = {
+      ...CTX,
+      fixtures: [
+        { id: 'p1', name: 'LED Bar 1', tier: 'primary', type: 'led_par' },
+        { id: 'p2', name: 'Spot 1', tier: 'primary', type: 'moving_head' },
+      ],
+    };
+    const r = validatePlan({
+      entries: [{ type: 'color', debut: 0, fin: 10, couleur: '#00ff00', fixtures: ['led par'] }],
+    }, ctx2);
+    expect(r.entries[0].fixtureIds).toEqual(['p1']);
   });
 });
 

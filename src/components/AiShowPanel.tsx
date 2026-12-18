@@ -36,6 +36,18 @@ const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: strin
   blackout: { icon: '⚫', label: 'Blackout', color: 'text-slate-300' },
 };
 
+/** Providers prédéfinis — un seul modèle par requête suffit (tâche de
+ *  traduction JSON : un instruct 70B+ se comporte très bien). */
+const PROVIDER_PRESETS: { label: string; baseUrl: string; model: string }[] = [
+  { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  { label: 'NVIDIA NIM (build.nvidia.com)', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.3-70b-instruct' },
+  { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct' },
+  { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
+  { label: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', model: 'llama3.1' },
+  { label: 'LM Studio (local)', baseUrl: 'http://localhost:1234/v1', model: 'local-model' },
+  { label: 'Personnalisé…', baseUrl: '', model: '' },
+];
+
 const fmtTime = (s: number) => {
   const m = Math.floor(s / 60);
   const sec = s - m * 60;
@@ -135,8 +147,20 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
             {showCfg && (
               <div className="px-3 pb-2.5 space-y-1.5 border-t border-gray-800/70 pt-2">
                 <div className="text-[9px] text-gray-500 leading-relaxed">
-                  Tout endpoint compatible OpenAI : OpenAI, OpenRouter, Groq, ou local (Ollama : <code className="text-gray-400">http://localhost:11434/v1</code>, LM Studio : <code className="text-gray-400">http://localhost:1234/v1</code>). La clé reste sur ce PC (localStorage).
+                  Provider prédéfini (URL + modèle remplis automatiquement) — un seul modèle suffit. La clé reste sur ce PC (localStorage).
                 </div>
+                <select
+                  value={PROVIDER_PRESETS.find(p => p.baseUrl === cfg.baseUrl)?.label
+                    ?? (cfg.baseUrl ? 'Personnalisé…' : PROVIDER_PRESETS[0].label)}
+                  onChange={e => {
+                    const p = PROVIDER_PRESETS.find(x => x.label === e.target.value);
+                    if (p && p.baseUrl) setCfg(c => ({ ...c, baseUrl: p.baseUrl, model: p.model }));
+                    else if (p) setCfg(c => ({ ...c })); // Personnalisé : champs libres
+                  }}
+                  className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
+                >
+                  {PROVIDER_PRESETS.map(p => <option key={p.label} value={p.label}>{p.label}</option>)}
+                </select>
                 <input
                   value={cfg.baseUrl}
                   onChange={e => setCfg(c => ({ ...c, baseUrl: e.target.value }))}

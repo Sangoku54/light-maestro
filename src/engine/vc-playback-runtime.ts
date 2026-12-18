@@ -370,6 +370,24 @@ export function genCuesLocal(a: TrackAnalysis): CueInput[] {
 // ═══════════════════════════════════════════════════════════
 
 /** Lance la lecture audio + le script DMX de l'audioAutoScript. */
+/**
+ * Signature de la configuration des univers (id, type, port, Art-Net, sACN,
+ * canaux) — sert à décider si le moteur DMX déjà lancé peut être conservé au
+ * lancement d'un widget (même config → skip du stop/start = instantané) ou
+ * doit être resynchronisé (projet changé → ports possiblement différents →
+ * sinon le DMX partirait au mauvais endroit).
+ */
+let _lastEngineSyncSig = '';
+function engineUniverseSignature(): string {
+  try {
+    const us = useShowStore.getState().universes || [];
+    return us.map((u: any) => [
+      u.id, u.type, u.serialPort || '', u.artnetIP || '',
+      u.artnetUniverse ?? '', u.sacnUniverse ?? '', u.channels ?? '',
+    ].join('|')).join(';');
+  } catch { return ''; }
+}
+
 function startAudioAutoScript(widgetId: string, config: any, cues: any[]): void {
   if (!cues || cues.length === 0) {
     console.warn('[VC audioAutoScript] aucun cue à jouer');
@@ -592,16 +610,18 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
       return;
     }
 
-    // 1. Moteur DMX — REDÉMARRAGE UNIQUEMENT s'il ne tourne pas déjà.
+    // 1. Moteur DMX — REDÉMARRAGE UNIQUEMENT si nécessaire.
     //    stop() + addUniverse() + start() sur matériel réel = des secondes
-    //    (réouverture des ports série) ; un moteur déjà lancé garde ses
-    //    univers — le redémarrer au clic est le latence « plusieurs secondes »
-    //    qui restait après le cache des cues.
+    //    (réouverture des ports série). Sauté si le moteur tourne déjà AVEC LA
+    //    MÊME CONFIG D'UNIVERS — mais si le projet a changé d'univers (port
+    //    série / Art-Net différents), un moteur périmé enverrait le DMX au
+    //    mauvais endroit → signature comparée, redémarrage sinon.
     const api = (window as any).lightMaestro?.dmx;
     if (api) {
       try {
         const running = await api.isRunning().catch(() => false);
-        if (!running) {
+        const sig = engineUniverseSignature();
+        if (!running || sig !== _lastEngineSyncSig) {
           const universes = useShowStore.getState().universes;
           if (universes.length > 0) {
             await api.stop().catch(() => {});
@@ -613,6 +633,7 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
               sacnUniverse: (u as any).sacnUniverse ?? 1, sacnPriority: (u as any).sacnPriority ?? 100,
             }).catch(() => {})));
             await api.start().catch(() => {});
+            _lastEngineSyncSig = sig;
             console.log('[VC audioAutoScript] moteur DMX prêt');
           }
         }
