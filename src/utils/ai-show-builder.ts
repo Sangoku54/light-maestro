@@ -193,9 +193,13 @@ export function extractJson(content: string): any {
 }
 
 export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiContext): Promise<any> {
-  const base = (cfg.baseUrl || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
+  // trim() : une espace collée à l'URL ou au modèle (copié-collé du dashboard)
+  // produirait une fetch relative ou un modèle inconnu sans message clair.
+  const base = (cfg.baseUrl?.trim() || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
+  const model = cfg.model?.trim() || DEFAULT_AI_CONFIG.model;
+  const apiKey = cfg.apiKey?.trim() || '';
   const body = JSON.stringify({
-    model: cfg.model || DEFAULT_AI_CONFIG.model,
+    model,
     temperature: 0.4,
     messages: [
       { role: 'system', content: buildSystemPrompt(ctx) },
@@ -203,7 +207,7 @@ export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiCon
     ],
   });
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   let res: Response;
   try {

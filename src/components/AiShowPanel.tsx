@@ -79,10 +79,32 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [result, setResult] = useState<AiPlanResult | null>(null);
+  // Feedback de sauvegarde : le bouton était Muet (aucun retour visuel →
+  // « le bouton ne marche pas » alors qu'il enregistrait). Feedback + auto-save.
+  const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
 
   useEffect(() => {
     if (open) { setCfg(loadAiConfig()); setError(null); }
   }, [open]);
+
+  // Auto-sauvegarde débouncée (800 ms) : plus besoin du bouton pour ne rien perdre.
+  useEffect(() => {
+    if (!open) return;
+    const t = setTimeout(() => {
+      try { saveAiConfig(cfg); } catch { /* quota — le bouton manuel affichera l'échec */ }
+    }, 800);
+    return () => clearTimeout(t);
+  }, [cfg, open]);
+
+  const saveNow = useCallback(() => {
+    try {
+      saveAiConfig(cfg);
+      setSaveState('saved');
+      setTimeout(() => setSaveState('idle'), 2000);
+    } catch {
+      setSaveState('error');
+    }
+  }, [cfg]);
 
   const generate = useCallback(async () => {
     if (!text.trim() || loading) return;
@@ -186,11 +208,34 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
                   className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
                 />
                 <button
-                  onClick={() => saveAiConfig(cfg)}
-                  className="px-2 py-1 rounded bg-gray-800 text-[10px] text-gray-300 hover:bg-gray-700"
+                  onClick={saveNow}
+                  className={`px-2 py-1 rounded text-[10px] transition-colors ${
+                    saveState === 'saved' ? 'bg-emerald-700/40 text-emerald-200'
+                      : saveState === 'error' ? 'bg-red-700/40 text-red-200'
+                      : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                  }`}
                 >
-                  💾 Enregistrer la config
+                  {saveState === 'saved' ? '✓ Config enregistrée'
+                    : saveState === 'error' ? '✗ Échec — localStorage indisponible'
+                    : '💾 Enregistrer la config'}
                 </button>
+                {/* Alertes de format (non bloquantes — l'enregistrement est aveugle,
+                    c'est « Générer » qui révèlerait une coordonnée invalide) */}
+                {cfg.baseUrl && !/^https?:\/\//i.test(cfg.baseUrl.trim()) && (
+                  <div className="text-[9px] text-amber-400">
+                    ⚠ L'URL doit commencer par <code>http://</code> ou <code>https://</code> (ex: <code>https://apihub.agnes-ai.com/v1</code>)
+                  </div>
+                )}
+                {!cfg.apiKey.trim() && !/localhost|127\.0\.0\.1/.test(cfg.baseUrl) && (
+                  <div className="text-[9px] text-amber-400">
+                    ⚠ Clé API vide — requise par les providers cloud (inutile pour Ollama / LM Studio en local)
+                  </div>
+                )}
+                {!cfg.model.trim() && (
+                  <div className="text-[9px] text-amber-400">
+                    ⚠ Nom de modèle vide (ex: <code>agnes-3.0-flash</code>)
+                  </div>
+                )}
               </div>
             )}
           </div>
