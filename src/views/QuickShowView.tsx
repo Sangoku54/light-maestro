@@ -43,6 +43,8 @@ import { getSeratoAnalysis, loadSeratoAnalysis, seratoToAutoscript, type SeratoA
 import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
+import { AiShowPanel } from '../components/AiShowPanel';
+import type { AiContext, AiPlanResult, AiPlanEntry } from '../utils/ai-show-builder';
 import { QuickResourceLibrary, type QuickLibraryKind } from '../components/QuickResourceLibrary';
 import { THEME_PACKS } from '../engine/autoloop-themes';
 import { Stage3D } from './Stage3D';
@@ -4477,6 +4479,171 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     return id;
   }, [sceneTracks, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, matrixTracks, pushHistory]);
 
+  /* ─── Assistant IA « text → blocs » (CONCEPTION — jamais en live) ───
+   * Le LLM traduit la demande en JSON ; validatePlan (dans AiShowPanel)
+   * l'assainit de façon déterministe ; applyAiPlan écrit dans les pistes
+   * existantes (pushHistory → annulable). Le live rejoue le résultat via
+   * les widgets : zéro IA, zéro réseau pendant le concert. */
+  const [aiPanelOpen, setAiPanelOpen] = useState(false);
+
+  const aiContext: AiContext = useMemo(() => {
+    const dur = resolvedAnalysis?.duration
+      || (sections.length > 0 ? sections[sections.length - 1].endTime : 0)
+      || 60;
+    return {
+      duration: dur,
+      bpm: effectiveBpm || resolvedAnalysis?.bpm || 120,
+      sections: (sections || []).map(s => ({ type: s.type, start: s.startTime, end: s.endTime })),
+      fixtures: (patchedFixtures || []).map(f => ({ id: f.id, name: f.name, tier: f.tier, type: f.fixtureType })),
+      effects: (effectEntities || []).map(e => ({ id: e.id, name: e.name, pattern: e.pattern || '' })),
+    };
+  }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm]);
+
+  const applyAiPlan = useCallback((plan: AiPlanResult) => {
+    if (!plan.entries.length) return;
+    pushHistory();
+    const genId = (p: string) => `${p}-ai-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+    const sigOf = (ids?: string[]) => (!ids || ids.length === 0 ? '__all__' : [...ids].sort().join(','));
+    const sigOfTarget = (tf: any) => tf?.type === 'all' ? '__all__'
+      : tf?.type === 'fixture' ? sigOf(tf.fixtureIds)
+      : `group:${tf?.groupId ?? ''}`;
+    const groupBy = (list: AiPlanEntry[]) => {
+      const m = new Map<string, AiPlanEntry[]>();
+      for (const e of list) {
+        const k = sigOf(e.fixtureIds);
+        const arr = m.get(k);
+        if (arr) arr.push(e); else m.set(k, [e]);
+      }
+      return m;
+    };
+    const appendAll = <T extends { time: number }>(entries: readonly T[], add: T[]): T[] =>
+      add.reduce((acc, e) => appendTimedEntry(acc, e), [...entries]);
+
+    // ── EFX ──
+    const efxGroups = groupBy(plan.entries.filter(e => e.kind === 'efx'));
+    if (efxGroups.size > 0) {
+      setEfxTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of efxGroups) {
+          const newEntries = entries.map(e => ({
+            id: genId('efxe'), time: e.time, endTime: e.endTime,
+            effectId: e.effectId ?? '', effectName: e.effectName ?? '', pattern: e.pattern ?? '',
+            fixtureNames: e.fixtureNames ?? [], label: e.label,
+          }));
+          const existing = next.find(t => sigOfTarget(t.targetFixtures) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            next = [...next, {
+              id: genId('efx'), name: `AI EFX ${next.length + 1}`, entries: newEntries,
+              targetFixtures: k === '__all__' ? { type: 'all' as const } : { type: 'fixture' as const, fixtureIds: k.split(',') },
+            }];
+          }
+        }
+        return next;
+      });
+    }
+
+    // ── Couleur ──
+    const colorGroups = groupBy(plan.entries.filter(e => e.kind === 'color'));
+    if (colorGroups.size > 0) {
+      setColorTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of colorGroups) {
+          const newEntries = entries.map(e => ({
+            id: genId('clre'), time: e.time, endTime: e.endTime,
+            color: e.color ?? '#ffffff', endColor: e.endColor, label: e.label,
+          }));
+          const existing = next.find(t => sigOfTarget(t.targetFixtures) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            next = [...next, {
+              id: genId('clr'), name: `AI Couleur ${next.length + 1}`, entries: newEntries,
+              targetFixtures: k === '__all__' ? { type: 'all' as const } : { type: 'fixture' as const, fixtureIds: k.split(',') },
+            }];
+          }
+        }
+        return next;
+      });
+    }
+
+    // ── Strobe ──
+    const strobeGroups = groupBy(plan.entries.filter(e => e.kind === 'strobe'));
+    if (strobeGroups.size > 0) {
+      setStrobeTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of strobeGroups) {
+          const newEntries = entries.map(e => ({
+            id: genId('stre'), time: e.time, endTime: e.endTime,
+            speed: e.speed ?? 5, endSpeed: e.endSpeed, label: e.label,
+          }));
+          const existing = next.find(t => sigOfTarget(t.targetFixtures) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            next = [...next, {
+              id: genId('str'), name: `AI Strobe ${next.length + 1}`, entries: newEntries,
+              targetFixtures: k === '__all__' ? { type: 'all' as const } : { type: 'fixture' as const, fixtureIds: k.split(',') },
+            }];
+          }
+        }
+        return next;
+      });
+    }
+
+    // ── Dimmer ──
+    const dimmerGroups = groupBy(plan.entries.filter(e => e.kind === 'dimmer'));
+    if (dimmerGroups.size > 0) {
+      setDimmerTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of dimmerGroups) {
+          const newEntries = entries.map(e => ({
+            id: genId('dime'), time: e.time, endTime: e.endTime,
+            value: e.value ?? 100, endValue: e.endValue, label: e.label,
+          }));
+          const existing = next.find(t => sigOfTarget(t.targetFixtures) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            next = [...next, {
+              id: genId('dim'), name: `AI Dimmer ${next.length + 1}`, entries: newEntries,
+              targetFixtures: k === '__all__' ? { type: 'all' as const } : { type: 'fixture' as const, fixtureIds: k.split(',') },
+            }];
+          }
+        }
+        return next;
+      });
+    }
+
+    // ── Blackout (cibles obligatoires — validatePlan rejette sans elles) ──
+    const blkEntries = plan.entries.filter(e => e.kind === 'blackout');
+    if (blkEntries.length > 0) {
+      setBlackoutTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of groupBy(blkEntries)) {
+          if (k === '__all__') continue;
+          const newEntries = entries.map(e => ({
+            id: genId('blke'), time: e.time, endTime: e.endTime,
+            fixtureNames: e.fixtureNames ?? [], fixtureIds: e.fixtureIds,
+          }));
+          const existing = next.find(t => sigOf(t.targetFixtureIds) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            const names = [...new Set(entries.flatMap(e => e.fixtureNames ?? []))];
+            next = [...next, {
+              id: genId('blk'),
+              name: names.length > 0 ? names.slice(0, 3).join(', ') : `AI Blackout ${next.length + 1}`,
+              entries: newEntries, targetFixtureIds: k.split(','),
+            }];
+          }
+        }
+        return next;
+      });
+    }
+  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks]);
+
   const handleLibraryPick = useCallback(async (kind: QuickLibraryKind, resource?: any) => {
     if (kind === 'blackout') {
       setLibraryOpen(false);
@@ -4961,6 +5128,15 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
           className="p-1 rounded text-gray-400 hover:text-purple-400 transition-colors"
         >
           <RefreshCw className="w-3.5 h-3.5" />
+        </button>
+
+        {/* Assistant IA — text → blocs (conception uniquement) */}
+        <button
+          title="Assistant IA : décrivez les blocs en langage naturel (conception — jamais en live)"
+          onClick={() => setAiPanelOpen(true)}
+          className="ml-0.5 px-1.5 py-0.5 rounded text-[10px] font-semibold bg-purple-600/20 text-purple-300 border border-purple-600/30 hover:bg-purple-600/35 transition-colors"
+        >
+          ✨ AI
         </button>
 
         <div className="h-5 border-l border-gray-700 mx-1" />
@@ -7272,6 +7448,15 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
           </div>
         </>
       )}
+
+      {/* Assistant IA — text → blocs (conception uniquement ; le live rejoue
+          le résultat via les widgets, zéro IA/zéro réseau au concert) */}
+      <AiShowPanel
+        open={aiPanelOpen}
+        onClose={() => setAiPanelOpen(false)}
+        context={aiContext}
+        onApply={applyAiPlan}
+      />
       {blackoutEntryMenu && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" onClick={() => setBlackoutEntryMenu(null)}>
           <div

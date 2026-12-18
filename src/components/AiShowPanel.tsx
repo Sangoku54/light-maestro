@@ -1,0 +1,235 @@
+/**
+ * AiShowPanel — Fenêtre AI « text → blocs » (CONCEPTION uniquement).
+ *
+ * L'utilisateur décrit ce qu'il veut en langage naturel ; un LLM (provider
+ * compatible OpenAI, configurable) traduit en JSON ; `validatePlan` assainit
+ * de façon déterministe ; l'aperçu liste les blocs PROPOSÉS — l'utilisateur
+ * applique ou jette. Rien n'est écrit sans validation explicite.
+ *
+ * Le live ne voit que le résultat enregistré (pistes/show joués par les
+ * widgets de la console virtuelle) — zéro IA, zéro réseau pendant le concert.
+ *
+ * Réutilisable : QuickShow (autoscript) et ShowManager passent le même
+ * composant + leur propre `onApply`.
+ */
+
+import React, { useCallback, useEffect, useState } from 'react';
+import {
+  loadAiConfig, saveAiConfig, callAiProvider, validatePlan,
+  type AiConfig, type AiContext, type AiPlanResult, type AiTrackKind,
+} from '../utils/ai-show-builder';
+
+interface AiShowPanelProps {
+  open: boolean;
+  onClose: () => void;
+  /** Contexte du show en cours de conception (durée, bpm, sections, fixtures, effets). */
+  context: AiContext;
+  /** Applique le plan validé (l'appelant écrit dans ses pistes + pushHistory). */
+  onApply: (plan: AiPlanResult) => void;
+}
+
+const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: string }> = {
+  color: { icon: '🎨', label: 'Couleur', color: 'text-pink-300' },
+  dimmer: { icon: '🔆', label: 'Dimmer', color: 'text-orange-300' },
+  strobe: { icon: '⚡', label: 'Strobe', color: 'text-purple-300' },
+  efx: { icon: '✨', label: 'Effet', color: 'text-cyan-300' },
+  blackout: { icon: '⚫', label: 'Blackout', color: 'text-slate-300' },
+};
+
+const fmtTime = (s: number) => {
+  const m = Math.floor(s / 60);
+  const sec = s - m * 60;
+  return `${m}:${sec.toFixed(1).padStart(4, '0')}`;
+};
+
+const describeEntry = (e: AiPlanResult['entries'][number]): string => {
+  const target = e.fixtureNames && e.fixtureNames.length > 0
+    ? e.fixtureNames.slice(0, 3).join(', ') + (e.fixtureNames.length > 3 ? '…' : '')
+    : 'toutes';
+  switch (e.kind) {
+    case 'color': return `${e.color}${e.endColor ? '→' + e.endColor : ''} · ${target}`;
+    case 'dimmer': return `${e.value}%${e.endValue !== undefined ? '→' + e.endValue + '%' : ''} · ${target}`;
+    case 'strobe': return `${e.speed} Hz${e.endSpeed !== undefined ? '→' + e.endSpeed + ' Hz' : ''} · ${target}`;
+    case 'efx': return `${e.effectName}${e.pattern ? ` (${e.pattern})` : ''} · ${target}`;
+    case 'blackout': return `👁 ×${e.fixtureIds?.length ?? 0} · ${target}`;
+  }
+};
+
+export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context, onApply }) => {
+  const [text, setText] = useState('');
+  const [cfg, setCfg] = useState<AiConfig>(() => loadAiConfig());
+  const [showCfg, setShowCfg] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [result, setResult] = useState<AiPlanResult | null>(null);
+
+  useEffect(() => {
+    if (open) { setCfg(loadAiConfig()); setError(null); }
+  }, [open]);
+
+  const generate = useCallback(async () => {
+    if (!text.trim() || loading) return;
+    setLoading(true);
+    setError(null);
+    setResult(null);
+    try {
+      const raw = await callAiProvider(cfg, text.trim(), context);
+      const plan = validatePlan(raw, context);
+      setResult(plan);
+      if (plan.entries.length === 0) {
+        setError('Aucun bloc valide dans la réponse — voir les motifs de rejet ci-dessous.');
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : String(e));
+    } finally {
+      setLoading(false);
+    }
+  }, [text, cfg, context, loading]);
+
+  const apply = useCallback(() => {
+    if (!result || result.entries.length === 0) return;
+    onApply(result);
+    setResult(null);
+    setText('');
+    onClose();
+  }, [result, onApply, onClose]);
+
+  if (!open) return null;
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70" onClick={onClose}>
+      <div
+        className="bg-[#141420] border border-purple-700/40 rounded-xl shadow-2xl w-[560px] max-w-[95vw] max-h-[85vh] overflow-y-auto"
+        onClick={e => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 sticky top-0 bg-[#141420] z-10">
+          <div className="flex items-center gap-2">
+            <span className="text-base">✨</span>
+            <span className="text-sm font-semibold text-purple-200">Assistant IA — conception</span>
+            <span className="text-[9px] text-gray-500 uppercase tracking-wider">texte → blocs</span>
+          </div>
+          <button onClick={onClose} className="text-gray-500 hover:text-white text-sm">✕</button>
+        </div>
+
+        <div className="px-4 py-3 space-y-3">
+          {/* Demande */}
+          <textarea
+            value={text}
+            onChange={e => setText(e.target.value)}
+            rows={3}
+            placeholder={'Exemple : « pendant l\'intro (mesures 1 à 8), seulement les wash : effet cercle, couleur bleu, dimmer 80 %. Au drop, strobe 12 Hz sur tout le monde. »'}
+            className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-xs text-gray-200 placeholder-gray-600 focus:border-purple-600 focus:outline-none resize-y"
+            disabled={loading}
+          />
+
+          {/* Config provider (repliée) */}
+          <div className="rounded-lg border border-gray-800">
+            <button
+              onClick={() => setShowCfg(v => !v)}
+              className="w-full flex items-center justify-between px-3 py-1.5 text-[10px] text-gray-400 hover:text-gray-200"
+            >
+              <span>⚙️ Provider IA — {cfg.model || 'non configuré'} @ {cfg.baseUrl || 'défaut'}</span>
+              <span className="text-gray-600">{showCfg ? '▲' : '▼'}</span>
+            </button>
+            {showCfg && (
+              <div className="px-3 pb-2.5 space-y-1.5 border-t border-gray-800/70 pt-2">
+                <div className="text-[9px] text-gray-500 leading-relaxed">
+                  Tout endpoint compatible OpenAI : OpenAI, OpenRouter, Groq, ou local (Ollama : <code className="text-gray-400">http://localhost:11434/v1</code>, LM Studio : <code className="text-gray-400">http://localhost:1234/v1</code>). La clé reste sur ce PC (localStorage).
+                </div>
+                <input
+                  value={cfg.baseUrl}
+                  onChange={e => setCfg(c => ({ ...c, baseUrl: e.target.value }))}
+                  placeholder="https://api.openai.com/v1"
+                  className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
+                />
+                <input
+                  value={cfg.apiKey}
+                  onChange={e => setCfg(c => ({ ...c, apiKey: e.target.value }))}
+                  type="password"
+                  placeholder="Clé API (vidée pour Ollama/LM Studio)"
+                  className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
+                />
+                <input
+                  value={cfg.model}
+                  onChange={e => setCfg(c => ({ ...c, model: e.target.value }))}
+                  placeholder="gpt-4o-mini"
+                  className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
+                />
+                <button
+                  onClick={() => saveAiConfig(cfg)}
+                  className="px-2 py-1 rounded bg-gray-800 text-[10px] text-gray-300 hover:bg-gray-700"
+                >
+                  💾 Enregistrer la config
+                </button>
+              </div>
+            )}
+          </div>
+
+          {/* Générer */}
+          <div className="flex gap-2">
+            <button
+              onClick={generate}
+              disabled={loading || !text.trim()}
+              className="flex-1 px-3 py-2 rounded-lg text-xs font-semibold bg-purple-600/30 text-purple-200 border border-purple-600/40 hover:bg-purple-600/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              {loading ? '⏳ Génération…' : '✨ Générer les blocs'}
+            </button>
+          </div>
+
+          {/* Erreur */}
+          {error && (
+            <div className="px-3 py-2 rounded-lg bg-red-900/20 border border-red-700/40 text-[10px] text-red-300 leading-relaxed">
+              {error}
+            </div>
+          )}
+
+          {/* Aperçu du plan */}
+          {result && (
+            <div className="space-y-1.5">
+              <div className="text-[10px] text-gray-400 uppercase tracking-wider">
+                Aperçu — {result.entries.length} bloc(s) proposé(s)
+              </div>
+              {result.entries.map((e, i) => {
+                const meta = KIND_META[e.kind];
+                return (
+                  <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-gray-900/60 border border-gray-800">
+                    <span className="text-sm">{meta.icon}</span>
+                    <span className={`text-[10px] font-semibold w-16 ${meta.color}`}>{meta.label}</span>
+                    <span className="text-[10px] font-mono text-gray-400">{fmtTime(e.time)} → {fmtTime(e.endTime)}</span>
+                    <span className="text-[10px] text-gray-300 flex-1 truncate" title={describeEntry(e)}>{describeEntry(e)}</span>
+                  </div>
+                );
+              })}
+              {result.dropped.length > 0 && (
+                <div className="px-2.5 py-1.5 rounded-lg bg-amber-900/15 border border-amber-700/30">
+                  <div className="text-[9px] text-amber-400 uppercase tracking-wider mb-1">
+                    {result.dropped.length} élément(s) rejeté(s)
+                  </div>
+                  {result.dropped.slice(0, 6).map((d, i) => (
+                    <div key={i} className="text-[9px] text-amber-200/70">• {d.reason}</div>
+                  ))}
+                </div>
+              )}
+              <div className="flex gap-2 pt-1">
+                <button
+                  onClick={apply}
+                  disabled={result.entries.length === 0}
+                  className="flex-1 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600/30 text-emerald-200 border border-emerald-600/40 hover:bg-emerald-600/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+                >
+                  ✓ Appliquer à la timeline
+                </button>
+                <button
+                  onClick={() => setResult(null)}
+                  className="px-3 py-2 rounded-lg text-xs text-gray-400 border border-gray-700 hover:bg-gray-800 transition-colors"
+                >
+                  Jeter
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

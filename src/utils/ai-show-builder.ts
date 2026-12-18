@@ -1,0 +1,346 @@
+/**
+ * ai-show-builder — Fenêtre AI « text → blocs » (CONCEPTION uniquement).
+ *
+ * Contrat : le LLM ne produit JAMAIS de DMX ni n'écrit directement dans les
+ * pistes. Il traduit la demande en JSON structuré (schéma AiPlanEntry) ;
+ * `validatePlan` valide/assainit ce JSON de façon DÉTERMINISTE (bornes de
+ * temps, couleurs hex, cotes, correspondance floue des noms de fixtures et
+ * d'effets — une entrée invalide est rejetée avec sa raison, jamais devinée).
+ * L'application aux pistes se fait ensuite par l'appelant (QuickShowView /
+ * ShowManager) via les setters de tracks existants.
+ *
+ * Usage : CONCEPTION (studio). Le live ne voit que le résultat enregistré
+ * (pistes/show joués par les widgets) — zéro réseau, zéro IA au concert.
+ *
+ * Provider : tout endpoint compatible OpenAI `/chat/completions`
+ *   - OpenAI      : https://api.openai.com/v1        (gpt-4o-mini)
+ *   - OpenRouter  : https://openrouter.ai/api/v1
+ *   - Groq        : https://api.groq.com/openai/v1
+ *   - Ollama      : http://localhost:11434/v1        (clé quelconque)
+ *   - LM Studio   : http://localhost:1234/v1
+ */
+
+// ═══════════════════════════════════════════════════════════
+// Configuration (localStorage)
+// ═══════════════════════════════════════════════════════════
+
+const AI_CFG_KEY = 'light-maestro-ai-config';
+
+export interface AiConfig {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+}
+
+export const DEFAULT_AI_CONFIG: AiConfig = {
+  baseUrl: 'https://api.openai.com/v1',
+  apiKey: '',
+  model: 'gpt-4o-mini',
+};
+
+export function loadAiConfig(): AiConfig {
+  try {
+    const raw = typeof localStorage !== 'undefined' ? localStorage.getItem(AI_CFG_KEY) : null;
+    if (raw) return { ...DEFAULT_AI_CONFIG, ...(JSON.parse(raw) as Partial<AiConfig>) };
+  } catch { /* config illisible → défauts */ }
+  return { ...DEFAULT_AI_CONFIG };
+}
+
+export function saveAiConfig(cfg: AiConfig): void {
+  try { localStorage.setItem(AI_CFG_KEY, JSON.stringify(cfg)); } catch { /* quota */ }
+}
+
+// ═══════════════════════════════════════════════════════════
+// Contexte (données du show données au LLM)
+// ═══════════════════════════════════════════════════════════
+
+export interface AiContextFixture { id: string; name: string; tier: string; type: string; }
+export interface AiContextEffect { id: string; name: string; pattern: string; }
+export interface AiContextSection { type: string; start: number; end: number; }
+
+export interface AiContext {
+  duration: number;      // secondes
+  bpm: number;
+  sections: AiContextSection[];
+  fixtures: AiContextFixture[];
+  effects: AiContextEffect[];
+}
+
+// ═══════════════════════════════════════════════════════════
+// Plan (sortie validée du LLM)
+// ═══════════════════════════════════════════════════════════
+
+export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout';
+
+export interface AiPlanEntry {
+  kind: AiTrackKind;
+  time: number;          // secondes (borné à [0, duration])
+  endTime: number;       // secondes (> time)
+  color?: string;        // '#rrggbb' (color)
+  endColor?: string;
+  value?: number;        // 0-100 (dimmer)
+  endValue?: number;
+  speed?: number;        // 1-25 Hz (strobe)
+  endSpeed?: number;
+  effectId?: string;     // efx (résolu depuis la bibliothèque)
+  effectName?: string;
+  pattern?: string;
+  fixtureIds?: string[];   // vide/absent = toutes les fixtures
+  fixtureNames?: string[];
+  label?: string;
+}
+
+export interface AiPlanResult {
+  entries: AiPlanEntry[];
+  dropped: { reason: string; raw: unknown }[];
+}
+
+// ═══════════════════════════════════════════════════════════
+// Normalisation + correspondance floue des noms
+// ═══════════════════════════════════════════════════════════
+
+export function normName(s: string): string {
+  return String(s ?? '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9 ]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+/** Trouve le nom de la liste le plus proche de `query` (exact → contient → mots-clés). */
+export function fuzzyFindName(query: string, names: string[]): string | null {
+  const q = normName(query);
+  if (!q) return null;
+  for (const n of names) if (normName(n) === q) return n;
+  for (const n of names) {
+    const nn = normName(n);
+    if (nn && (nn.includes(q) || q.includes(nn))) return n;
+  }
+  const qt = q.split(' ').filter(Boolean);
+  let best: string | null = null;
+  let bestScore = 0;
+  for (const n of names) {
+    const nt = normName(n).split(' ').filter(Boolean);
+    let score = 0;
+    for (const t of nt) {
+      if (qt.some(q2 => q2 === t || q2.startsWith(t) || t.startsWith(q2))) score++;
+    }
+    if (score > bestScore) { bestScore = score; best = n; }
+  }
+  return bestScore > 0 ? best : null;
+}
+
+// ═══════════════════════════════════════════════════════════
+// Prompt système
+// ═══════════════════════════════════════════════════════════
+
+export function buildSystemPrompt(ctx: AiContext): string {
+  const compact = {
+    duree_secondes: Math.round(ctx.duration * 10) / 10,
+    bpm: ctx.bpm,
+    sections: ctx.sections.map(s => ({ type: s.type, debut: Math.round(s.start * 10) / 10, fin: Math.round(s.end * 10) / 10 })),
+    fixtures: ctx.fixtures.map(f => ({ nom: f.name, tier: f.tier, type: f.type })),
+    effets: ctx.effects.map(e => ({ nom: e.name, pattern: e.pattern })),
+  };
+  return `Tu es l'assistant création lumière de Light Maestro. Tu traduis une demande en FRANÇAIS (ou anglais) en BLOCS D'EFFETS Lumière pour une timeline.
+
+TIMELINE EN COURS (données réelles — ne dépasse JAMAIS la durée, réutilise les bornes de sections quand c'est pertinent) :
+${JSON.stringify(compact)}
+
+RÈGLES DE TEMPS :
+- Tous les temps sont en SECONDES, entre 0 et ${Math.round(ctx.duration * 10) / 10}.
+- 1 mesure (4/4) = 4 × 60 / bpm secondes. Exemple à ${ctx.bpm} bpm : mesures 1→8 = 0 → ${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10} s.
+- « pendant le refrain/le drop/l'intro » = utilise les bornes EXACTES des sections ci-dessus.
+
+CIBLES :
+- N'utilise QUE les noms de fixtures et d'effets de la liste (correspondances approximaties tolérées mais préfère les noms exacts).
+- « les wash » / « washs » = fixtures dont le nom ou le type contient « wash ».
+- Si aucune cible n'est précisée, omets « fixtures » ( = toutes les fixtures).
+
+SCHÉMA JSON STRICT (réponds UNIQUEMENT avec cet objet JSON, aucune autre texte) :
+{"entries":[{"type":"color|dimmer|strobe|efx|blackout","debut":<s>,"fin":<s>,...champs spécifiques...}],"note":"<optionnel, bref commentaire>"}
+
+Champs spécifiques par type :
+- color   : "couleur":"#rrggbb" (obligatoire), "couleur_fin" optionnel
+- dimmer  : "valeur":0-100 (obligatoire, % d'intensité), "valeur_fin" optionnel
+- strobe  : "vitesse":1-25 (obligatoire, Hz), "vitesse_fin" optionnel
+- efx     : "effet":"<nom de la liste des effets>" (obligatoire)
+- blackout: "fixtures":["<noms>"] (obligatoire — quelles fixtures rendre inactives)
+- "libelle" optionnel pour nommer le bloc.
+
+EXEMPLE (à ${ctx.bpm} bpm, « intro mesures 1 à 8 : washs en cercle bleu, dimmer 80 % ») :
+{"entries":[{"type":"efx","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"effet":"<effet cercle de la liste>","fixtures":["<wash>"]},{"type":"color","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"couleur":"#0000ff","fixtures":["<wash>"]},{"type":"dimmer","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"valeur":80,"fixtures":["<wash>"]}]}
+
+Sois PRÉCIS sur les temps. Ne jamais inventer de fixture/effect hors liste. Jamais de texte hors JSON.`;
+}
+
+// ═══════════════════════════════════════════════════════════
+// Appel provider (compatible OpenAI)
+// ═══════════════════════════════════════════════════════════
+
+/** Extrait le premier objet JSON d'une réponse (gère les fences markdown). */
+export function extractJson(content: string): any {
+  if (!content) throw new Error('Réponse vide du provider');
+  // Fences ```json ... ```
+  const fence = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fence ? fence[1] : content;
+  const start = body.indexOf('{');
+  const end = body.lastIndexOf('}');
+  if (start < 0 || end <= start) throw new Error('Aucun JSON dans la réponse du provider');
+  return JSON.parse(body.slice(start, end + 1));
+}
+
+export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiContext): Promise<any> {
+  const base = (cfg.baseUrl || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
+  const body = JSON.stringify({
+    model: cfg.model || DEFAULT_AI_CONFIG.model,
+    temperature: 0.4,
+    messages: [
+      { role: 'system', content: buildSystemPrompt(ctx) },
+      { role: 'user', content: userText },
+    ],
+  });
+  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+  if (cfg.apiKey) headers.Authorization = `Bearer ${cfg.apiKey}`;
+
+  let res: Response;
+  try {
+    res = await fetch(`${base}/chat/completions`, { method: 'POST', headers, body });
+  } catch (e) {
+    throw new Error(`Provider injoignable (${base}) : ${e instanceof Error ? e.message : String(e)}`);
+  }
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => '')).slice(0, 240);
+    // Certains providers/modèles rejettent response_format → on n'a pas besoin
+    // de repli ici : on ne l'envoie déjà pas (compatibilité Ollama/LM Studio).
+    throw new Error(`HTTP ${res.status} — ${detail}`);
+  }
+  const json = await res.json().catch(() => { throw new Error('Réponse non-JSON du provider'); });
+  const content = json?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string') throw new Error('Format de réponse inattendu (choices[0].message.content absent)');
+  return extractJson(content);
+}
+
+// ═══════════════════════════════════════════════════════════
+// Validation déterministe du plan
+// ═══════════════════════════════════════════════════════════
+
+const HEX_RE = /^#[0-9a-fA-F]{6}$/;
+const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout'];
+
+const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/**
+ * Valide + assainit la sortie brute du LLM. Déterministe : mêmes entrées →
+ * mêmes sorties. Les temps sont bornés à la durée, les couleurs au format
+ * hex, les cotes aux plages, les noms de fixtures/effets sont appariés par
+ * correspondance floue sur les listes RÉELLES du contexte. Toute entrée
+ * invalide est rejetée AVEC sa raison (jamais corrigée silencieusement).
+ */
+export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
+  const entries: AiPlanEntry[] = [];
+  const dropped: { reason: string; raw: unknown }[] = [];
+  const duration = Math.max(1, ctx.duration);
+
+  const list = Array.isArray(raw?.entries) ? raw.entries
+    : Array.isArray(raw) ? raw
+    : null;
+  if (!list) {
+    dropped.push({ reason: 'JSON sans tableau "entries"', raw });
+    return { entries, dropped };
+  }
+
+  const fixtureNames = ctx.fixtures.map(f => f.name);
+  const effectNames = ctx.effects.map(e => e.name);
+
+  for (const item of list) {
+    if (!item || typeof item !== 'object') { dropped.push({ reason: 'entrée non-objet', raw: item }); continue; }
+    const it = item as Record<string, any>;
+
+    // Type de piste
+    const kindRaw = String(it.type ?? it.track ?? it.kind ?? '').toLowerCase();
+    const kind = KINDS.find(k => k === kindRaw) ?? (
+      kindRaw.startsWith('col') ? 'color'
+        : kindRaw.startsWith('dim') ? 'dimmer'
+        : kindRaw.startsWith('str') ? 'strobe'
+        : kindRaw.startsWith('bl') ? 'blackout'
+        : (kindRaw === 'effect' || kindRaw === 'efx') ? 'efx'
+        : null
+    ) as AiTrackKind | null;
+    if (!kind) { dropped.push({ reason: `type inconnu « ${kindRaw} »`, raw: item }); continue; }
+
+    // Temps
+    let t0 = num(it.debut ?? it.time ?? it.start);
+    let t1 = num(it.fin ?? it.endTime ?? it.end);
+    if (t0 === null && t1 === null) { dropped.push({ reason: 'temps manquants', raw: item }); continue; }
+    t0 = clamp(t0 ?? 0, 0, duration - 0.1);
+    t1 = clamp(t1 ?? t0 + 2, t0 + 0.1, duration);
+    const time = Math.round(t0 * 100) / 100;
+    const endTime = Math.round(t1 * 100) / 100;
+
+    // Cibles (fixtures) — correspondance floue sur les noms réels
+    let fixtureIds: string[] | undefined;
+    let fixtureNamesOut: string[] | undefined;
+    const rawFix = Array.isArray(it.fixtures) ? it.fixtures
+      : Array.isArray(it.cible) ? it.cible
+      : Array.isArray(it.cibles) ? it.cibles : null;
+    if (rawFix && rawFix.length > 0) {
+      const ids: string[] = [];
+      const names: string[] = [];
+      for (const q of rawFix) {
+        const matchName = fuzzyFindName(String(q ?? ''), fixtureNames);
+        if (!matchName) { dropped.push({ reason: `fixture inconnue « ${q} » (entrée conservée sans cette cible)`, raw: item }); continue; }
+        const f = ctx.fixtures.find(x => x.name === matchName);
+        if (f && !ids.includes(f.id)) { ids.push(f.id); names.push(f.name); }
+      }
+      if (ids.length > 0) { fixtureIds = ids; fixtureNamesOut = names; }
+    }
+
+    const base: AiPlanEntry = { kind, time, endTime, fixtureIds, fixtureNames: fixtureNamesOut };
+    if (typeof it.libelle === 'string' && it.libelle) base.label = it.libelle.slice(0, 40);
+    else if (typeof it.label === 'string' && it.label) base.label = it.label.slice(0, 40);
+
+    if (kind === 'color') {
+      const c = it.couleur ?? it.color;
+      const ce = it.couleur_fin ?? it.endColor;
+      if (typeof c !== 'string' || !HEX_RE.test(c)) { dropped.push({ reason: 'couleur hex invalide', raw: item }); continue; }
+      base.color = c.toLowerCase();
+      if (typeof ce === 'string' && HEX_RE.test(ce)) base.endColor = ce.toLowerCase();
+    } else if (kind === 'dimmer') {
+      const v = num(it.valeur ?? it.value);
+      if (v === null) { dropped.push({ reason: 'valeur dimmer manquante', raw: item }); continue; }
+      base.value = clamp(Math.round(v), 0, 100);
+      const ve = num(it.valeur_fin ?? it.endValue);
+      if (ve !== null) base.endValue = clamp(Math.round(ve), 0, 100);
+    } else if (kind === 'strobe') {
+      const s = num(it.vitesse ?? it.speed);
+      if (s === null) { dropped.push({ reason: 'vitesse strobe manquante', raw: item }); continue; }
+      base.speed = clamp(Math.round(s * 10) / 10, 1, 25);
+      const se = num(it.vitesse_fin ?? it.endSpeed);
+      if (se !== null) base.endSpeed = clamp(Math.round(se * 10) / 10, 1, 25);
+    } else if (kind === 'efx') {
+      const q = it.effet ?? it.effect ?? it.effectName ?? it.nom;
+      if (typeof q !== 'string' || !q) { dropped.push({ reason: 'effet manquant', raw: item }); continue; }
+      const matchName = fuzzyFindName(q, effectNames);
+      if (!matchName) { dropped.push({ reason: `effet inconnu « ${q} »`, raw: item }); continue; }
+      const eff = ctx.effects.find(e => e.name === matchName);
+      base.effectId = eff?.id ?? '';
+      base.effectName = matchName;
+      base.pattern = eff?.pattern ?? '';
+    } else if (kind === 'blackout') {
+      // Blackout : les cibles sont OBLIGATOIRES (sinon on éteindrait tout le monde)
+      if (!fixtureIds || fixtureIds.length === 0) {
+        dropped.push({ reason: 'blackout sans fixtures valides (trop dangereux)', raw: item });
+        continue;
+      }
+    }
+    entries.push(base);
+  }
+
+  // Tri chronologique (application en ordre)
+  entries.sort((a, b) => a.time - b.time);
+  return { entries, dropped };
+}
