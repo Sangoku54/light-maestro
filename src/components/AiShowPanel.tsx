@@ -40,6 +40,11 @@ const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: strin
  *  traduction JSON : un instruct 70B+ se comporte très bien). */
 const PROVIDER_PRESETS: { label: string; baseUrl: string; model: string }[] = [
   { label: 'OpenAI', baseUrl: 'https://api.openai.com/v1', model: 'gpt-4o-mini' },
+  // Agnes AI (agnes-ai.com) — API compatible OpenAI vérifiée dans leur doc :
+  // POST https://apihub.agnes-ai.com/v1/chat/completions, Bearer key,
+  // réponse choices[0].message.content. Modèle « Agnes Code » = agnes-3.0-flash
+  // (512K de contexte, output OpenAI-compatible). Doc : wiki.agnes-ai.com.
+  { label: 'Agnes AI (agnes-ai.com)', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-3.0-flash' },
   { label: 'NVIDIA NIM (build.nvidia.com)', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.3-70b-instruct' },
   { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct' },
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
