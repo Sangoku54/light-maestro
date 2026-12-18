@@ -1829,7 +1829,7 @@
     "trackEfx": "EFX Track",
     "trackFade": "Fade",
     "trackMatrix": "Matrix Track",
-    "trackBlackout": "Scene Blackout",
+    "trackBlackout": "Blackout Track",
     "blackoutTrackHint": "Blackout track: renders selected fixtures inactive during the range",
     "trackName": "Track Name",
     "trackNameColorPh": "e.g. Blue Wash",

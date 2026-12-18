@@ -810,12 +810,51 @@ const TrackTimeline: React.FC<TrackTimelineProps> = ({
   const [editBlock, setEditBlock] = useState<{ trackIdx: number; blockId: string; blockType: string } | null>(null);
 
   const [zoomLevel, setZoomLevel] = useState(1);
-  // Non-passive wheel listener for Ctrl+zoom (React synthetic events are passive)
+  // Miroir du zoom pour le listener wheel (enregistré une seule fois — sinon closure périmée).
+  const zoomRef = useRef(zoomLevel);
+  zoomRef.current = zoomLevel;
+
+  // ── Zoom + scroll horizontal ──
+  // Canvas principal : large = fullW (défile nativement, overflow-x-auto du conteneur).
+  // Colonne de libellés : canvas OVERLAY fixe redessiné au scroll vertical — les noms
+  // de pistes/fixtures ne défilent jamais hors vue.
+  const labelCanvasRef = useRef<HTMLCanvasElement>(null);
+  const [scrollSync, setScrollSync] = useState(0); // scrollTop du conteneur (rAF-throttlé)
+  const scrollRafRef = useRef(0);
+  const handleTimelineScroll = useCallback(() => {
+    if (scrollRafRef.current) return;
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = 0;
+      const c = containerRef.current;
+      if (!c) return;
+      setScrollSync(prev => (prev === c.scrollTop ? prev : c.scrollTop));
+    });
+  }, []);
+
+  // Non-passive wheel listener for Ctrl+zoom (React synthetic events are passive).
+  // Le zoom est ANCRÉ au curseur : le temps sous le curseur reste stationary.
   useEffect(() => {
     const el = containerRef.current;
     if (!el) return;
     const onWheelNonPassive = (e: WheelEvent) => {
-      if (e.ctrlKey || e.metaKey) { e.preventDefault(); setZoomLevel(prev => Math.max(0.25, Math.min(8, prev + (e.deltaY < 0 ? 0.25 : -0.25)))); }
+      if (e.ctrlKey || e.metaKey) {
+        e.preventDefault();
+        const rect = el.getBoundingClientRect();
+        const vx = e.clientX - rect.left; // x du curseur dans le viewport
+        const oldZoom = zoomRef.current;
+        const newZoom = Math.max(0.25, Math.min(8, oldZoom + (e.deltaY < 0 ? 0.25 : -0.25)));
+        if (newZoom === oldZoom) return;
+        zoomRef.current = newZoom;
+        setZoomLevel(newZoom);
+        // Ancre : décalage (px zoomés) entre le début de l'axe et le curseur,
+        // proportionnel au rapport de zoom → le même temps reste sous le curseur.
+        const offset = el.scrollLeft + vx - LABEL_WIDTH;
+        const newScroll = LABEL_WIDTH + offset * (newZoom / oldZoom) - vx;
+        requestAnimationFrame(() => {
+          const c2 = containerRef.current;
+          if (c2) c2.scrollLeft = Math.max(0, newScroll); // le browser re-clampe au max
+        });
+      }
     };
     el.addEventListener('wheel', onWheelNonPassive, { passive: false });
     return () => el.removeEventListener('wheel', onWheelNonPassive);
@@ -1061,7 +1100,7 @@ const TrackTimeline: React.FC<TrackTimelineProps> = ({
       const c = containerRef.current;
       if (!c) return null;
       const rect = c.getBoundingClientRect();
-      const x = clientX - rect.left - LABEL_WIDTH;
+      const x = clientX - rect.left + c.scrollLeft - LABEL_WIDTH;
       const y = clientY - rect.top + c.scrollTop;
       if (x < 0 || y < HEADER_HEIGHT) return null;
 
@@ -1161,7 +1200,7 @@ const TrackTimeline: React.FC<TrackTimelineProps> = ({
         const rect = c.getBoundingClientRect();
         const drawW = (rect.width - LABEL_WIDTH) * zoomLevel;
         if (drawW <= 0) return;
-        const timeAtX = ((e.clientX - rect.left - LABEL_WIDTH) / drawW) * duration;
+        const timeAtX = ((e.clientX - rect.left + c.scrollLeft - LABEL_WIDTH) / drawW) * duration;
         const t = Math.max(0, Math.min(duration, timeAtX));
         setFtSelEnd(t);
         // Also update start in ref for context menu
@@ -1575,12 +1614,11 @@ if (editBlock) { setEditBlock(null); return; }
           const x2 = e.clientX - rect2.left;
           const y2 = e.clientY - rect2.top;
           const duration2 = duration || 120000;
-          // Largeur en pixels CSS (rect.width) et NON `canvas.width` : le
-          // backing store est en pixels device (w * dpr) alors que x2 est en
-          // pixels CSS. Sur un écran 2× (tablette), l'ancien calcul visait
-          // une position temporelle deux fois trop petite. × zoomLevel car
-          // tout est dessiné avec la largeur zoomée.
-          const drawW2 = (rect2.width - LABEL_WIDTH) * zoomLevel;
+          // rect2 = rect du CANVAS (pas du conteneur) : il se déplace avec le
+          // scroll horizontal → x2 est déjà compensé. Et son width = fullW =
+          // drawW + LABEL_WIDTH → drawW = rect2.width - LABEL_WIDTH (PAS de
+          // × zoomLevel : ce serait un double zoom).
+          const drawW2 = rect2.width - LABEL_WIDTH;
           if (y2 >= HEADER_HEIGHT && x2 >= LABEL_WIDTH) {
             const di2 = Math.floor((y2 - HEADER_HEIGHT) / TRACK_HEIGHT);
             if (di2 >= 0 && di2 < tieredLayout.list.length && tieredLayout.list[di2].type === 'fixture') {
@@ -1655,10 +1693,10 @@ if (editBlock) { setEditBlock(null); return; }
           const x = e.clientX - rect.left;
           const y = e.clientY - rect.top;
           const trackDuration = duration || 120000; // from props
-          // Pixels CSS (et non `canvas.width` = pixels device) × zoomLevel —
-          // cf. bloc gauche-clic ci-dessus : sinon le clic vise un temps
-          // erroné sur les écrans à haute densité ou zoomés.
-          const drawW = (rect.width - LABEL_WIDTH) * zoomLevel;
+          // rect = rect du CANVAS : width = fullW = drawW + LABEL_WIDTH →
+          // drawW = rect.width - LABEL_WIDTH (le × zoomLevel serait un double
+          // zoom). x/y sont déjà compensés scroll (le rect suit le canvas).
+          const drawW = rect.width - LABEL_WIDTH;
           if (y >= HEADER_HEIGHT && x >= LABEL_WIDTH) {
             const di3 = Math.floor((y - HEADER_HEIGHT) / TRACK_HEIGHT);
             if (di3 >= 0 && di3 < tieredLayout.list.length && tieredLayout.list[di3].type === 'fixture') {
@@ -1715,7 +1753,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c = containerRef.current;
       if (!c) return;
       const rect = c.getBoundingClientRect();
-      const x = e.clientX - rect.left - LABEL_WIDTH;
+      const x = e.clientX - rect.left + c.scrollLeft - LABEL_WIDTH;
       const y = e.clientY - rect.top + c.scrollTop;
       if (x < 0) return;
 
@@ -1833,7 +1871,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c = containerRef.current;
       if (!c) return;
       const rect = c.getBoundingClientRect();
-      const x = e.clientX - rect.left - LABEL_WIDTH;
+      const x = e.clientX - rect.left + c.scrollLeft - LABEL_WIDTH;
       const y = e.clientY - rect.top + c.scrollTop;
 
       const drawW = (rect.width - LABEL_WIDTH) * zoomLevel;
@@ -2056,7 +2094,7 @@ if (editBlock) { setEditBlock(null); return; }
     if ((e.ctrlKey || e.metaKey) && e.button === 0 && onFixtureTracksChange) {
       const c = containerRef.current; if (!c) return;
       const rect = c.getBoundingClientRect();
-      const x = e.clientX - rect.left - LABEL_WIDTH;
+      const x = e.clientX - rect.left + c.scrollLeft - LABEL_WIDTH;
       const y = e.clientY - rect.top + c.scrollTop;
       if (y < HEADER_HEIGHT) return;
       const drawW = (rect.width - LABEL_WIDTH) * zoomLevel;
@@ -2086,7 +2124,7 @@ if (editBlock) { setEditBlock(null); return; }
       var cb2 = containerRef.current;
       if (cb2) {
         var rb2 = cb2.getBoundingClientRect();
-        var xb2 = e.clientX - rb2.left - LABEL_WIDTH;
+        var xb2 = e.clientX - rb2.left + cb2.scrollLeft - LABEL_WIDTH;
         var yb2 = e.clientY - rb2.top + cb2.scrollTop;
         var dwb2 = (rb2.width - LABEL_WIDTH) * zoomLevel;
         if (yb2 >= HEADER_HEIGHT && xb2 >= 0 && dwb2 > 0) {
@@ -2127,7 +2165,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c2 = containerRef.current;
       if (c2 && onEfxEntryChange) {
         const rect2 = c2.getBoundingClientRect();
-        const x2 = e.clientX - rect2.left - LABEL_WIDTH;
+        const x2 = e.clientX - rect2.left + c2.scrollLeft - LABEL_WIDTH;
         const y2 = e.clientY - rect2.top + c2.scrollTop;
         const drawW2 = (rect2.width - LABEL_WIDTH) * zoomLevel;
         const eTracks = efxTracks || [];
@@ -2166,7 +2204,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c3 = containerRef.current;
       if (c3 && onColorEntryChange) {
         const rect3 = c3.getBoundingClientRect();
-        const x3 = e.clientX - rect3.left - LABEL_WIDTH;
+        const x3 = e.clientX - rect3.left + c3.scrollLeft - LABEL_WIDTH;
         const y3 = e.clientY - rect3.top + c3.scrollTop;
         const drawW3 = (rect3.width - LABEL_WIDTH) * zoomLevel;
         const eT = efxTracks || [];
@@ -2207,7 +2245,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c4 = containerRef.current;
       if (c4 && onStrobeEntryChange) {
         const rect4 = c4.getBoundingClientRect();
-        const x4 = e.clientX - rect4.left - LABEL_WIDTH;
+        const x4 = e.clientX - rect4.left + c4.scrollLeft - LABEL_WIDTH;
         const y4 = e.clientY - rect4.top + c4.scrollTop;
         const drawW4 = (rect4.width - LABEL_WIDTH) * zoomLevel;
         const eT = efxTracks || [];
@@ -2249,7 +2287,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c5 = containerRef.current;
       if (c5 && onDimmerEntryChange) {
         const rect5 = c5.getBoundingClientRect();
-        const x5 = e.clientX - rect5.left - LABEL_WIDTH;
+        const x5 = e.clientX - rect5.left + c5.scrollLeft - LABEL_WIDTH;
         const y5 = e.clientY - rect5.top + c5.scrollTop;
         const drawW5 = (rect5.width - LABEL_WIDTH) * zoomLevel;
         const eT = efxTracks || [];
@@ -2293,7 +2331,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c6 = containerRef.current;
       if (c6 && onChaserEntryChange) {
         const rect6 = c6.getBoundingClientRect();
-        const x6 = e.clientX - rect6.left - LABEL_WIDTH;
+        const x6 = e.clientX - rect6.left + c6.scrollLeft - LABEL_WIDTH;
         const y6 = e.clientY - rect6.top + c6.scrollTop;
         const drawW6 = (rect6.width - LABEL_WIDTH) * zoomLevel;
         const eT6 = efxTracks || [];
@@ -2339,7 +2377,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c7 = containerRef.current;
       if (c7 && onShowEntryChange) {
         const rect7 = c7.getBoundingClientRect();
-        const x7 = e.clientX - rect7.left - LABEL_WIDTH;
+        const x7 = e.clientX - rect7.left + c7.scrollLeft - LABEL_WIDTH;
         const y7 = e.clientY - rect7.top + c7.scrollTop;
         const drawW7 = (rect7.width - LABEL_WIDTH) * zoomLevel;
         const eT7 = efxTracks || [];
@@ -2387,7 +2425,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c8 = containerRef.current;
       if (c8 && onSceneEntryChange) {
         const rect8 = c8.getBoundingClientRect();
-        const x8 = e.clientX - rect8.left - LABEL_WIDTH;
+        const x8 = e.clientX - rect8.left + c8.scrollLeft - LABEL_WIDTH;
         const y8 = e.clientY - rect8.top + c8.scrollTop;
         const drawW8 = (rect8.width - LABEL_WIDTH) * zoomLevel;
         const eT8 = efxTracks || [];
@@ -2429,7 +2467,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c9 = containerRef.current;
       if (c9 && onMatrixEntryChange) {
         const rect9 = c9.getBoundingClientRect();
-        const x9 = e.clientX - rect9.left - LABEL_WIDTH;
+        const x9 = e.clientX - rect9.left + c9.scrollLeft - LABEL_WIDTH;
         const y9 = e.clientY - rect9.top + c9.scrollTop;
         const drawW9 = (rect9.width - LABEL_WIDTH) * zoomLevel;
         const eT9 = efxTracks || [];
@@ -2484,7 +2522,7 @@ if (editBlock) { setEditBlock(null); return; }
       const c10 = containerRef.current;
       if (c10 && onBlackoutEntryChange) {
         const rect10 = c10.getBoundingClientRect();
-        const x10 = e.clientX - rect10.left - LABEL_WIDTH;
+        const x10 = e.clientX - rect10.left + c10.scrollLeft - LABEL_WIDTH;
         const y10 = e.clientY - rect10.top + c10.scrollTop;
         const drawW10 = (rect10.width - LABEL_WIDTH) * zoomLevel;
         const bT10 = blackoutTracks || [];
@@ -2525,7 +2563,7 @@ if (editBlock) { setEditBlock(null); return; }
     const c = containerRef.current;
     if (!c) return;
     const rect = c.getBoundingClientRect();
-    const x = e.clientX - rect.left - LABEL_WIDTH;
+    const x = e.clientX - rect.left + c.scrollLeft - LABEL_WIDTH;
     const y = e.clientY - rect.top + c.scrollTop;
     if (x < 0 || y < HEADER_HEIGHT) return;
 
@@ -2538,7 +2576,7 @@ if (editBlock) { setEditBlock(null); return; }
       const s = sections[i];
       const x1 = LABEL_WIDTH + (s.startTime / duration) * drawW;
       const x2 = LABEL_WIDTH + (s.endTime / duration) * drawW;
-      const px = e.clientX - rect.left;
+      const px = e.clientX - rect.left + c.scrollLeft;
 
       if (Math.abs(px - x1) < EDGE_TOLERANCE && i > 0) {
         sectionResizeRef.current = { sectionIndex: i, edge: 'left', startX: e.clientX, startTime: s.startTime, otherEdgeTime: s.endTime };
@@ -2666,10 +2704,15 @@ if (editBlock) { setEditBlock(null); return; }
     const rect = container.getBoundingClientRect();
     const w = rect.width;
     const h = totalHeight;
+    // Zoom + scroll horizontal : le canvas entier fait la largeur de la timeline
+    // zoomée (fullW) ; le conteneur (overflow-x-auto) défile nativement. Les libellés
+    // de pistes/fixtures sont redessinés sur un overlay FIXE (labelCanvasRef) —
+    // ils ne défilent jamais hors vue.
+    const fullW = (w - LABEL_WIDTH) * zoomLevel + LABEL_WIDTH;
 
-    canvas.width = w * dpr;
+    canvas.width = fullW * dpr;
     canvas.height = h * dpr;
-    canvas.style.width = w + 'px';
+    canvas.style.width = fullW + 'px';
     canvas.style.height = h + 'px';
 
     const ctx = canvas.getContext('2d');
@@ -2681,13 +2724,13 @@ if (editBlock) { setEditBlock(null); return; }
 
     // ── Background ──────────────────────────────────
     ctx.fillStyle = '#0a0a0f';
-    ctx.fillRect(0, 0, w, h);
+    ctx.fillRect(0, 0, fullW, h);
 
     // ── Section backgrounds ─────────────────────────
     for (const s of sections) {
       const x1 = LABEL_WIDTH + (s.startTime / duration) * drawW;
       const x2 = LABEL_WIDTH + (s.endTime / duration) * drawW;
-      if (x2 < LABEL_WIDTH || x1 > w) continue;
+      if (x2 < LABEL_WIDTH || x1 > fullW) continue;
       ctx.fillStyle = s.color + '26'; // ~15% opacity
       ctx.fillRect(
         Math.max(LABEL_WIDTH, x1),
@@ -2703,7 +2746,7 @@ if (editBlock) { setEditBlock(null); return; }
     const barInterval = beatInterval * 4;
     for (let t = 0; t <= duration; t += barInterval) {
       const x = LABEL_WIDTH + (t / duration) * drawW;
-      if (x < LABEL_WIDTH || x > w) continue;
+      if (x < LABEL_WIDTH || x > fullW) continue;
       // Bar line (thick, visible)
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.12)';
       ctx.lineWidth = 1.2;
@@ -2716,7 +2759,7 @@ if (editBlock) { setEditBlock(null); return; }
     for (let t = 0; t <= duration; t += beatInterval) {
       if (Math.abs((t / beatInterval) % 4) < 0.001) continue; // skip bars
       const x = LABEL_WIDTH + (t / duration) * drawW;
-      if (x < LABEL_WIDTH || x > w) continue;
+      if (x < LABEL_WIDTH || x > fullW) continue;
       ctx.strokeStyle = 'rgba(255, 255, 255, 0.05)';
       ctx.lineWidth = 0.5;
       ctx.beginPath();
@@ -2727,12 +2770,12 @@ if (editBlock) { setEditBlock(null); return; }
 
     // ── Header row ──────────────────────────────────
     ctx.fillStyle = '#0d0d14';
-    ctx.fillRect(0, 0, w, HEADER_HEIGHT);
+    ctx.fillRect(0, 0, fullW, HEADER_HEIGHT);
     ctx.strokeStyle = 'rgba(75, 85, 99, 0.3)';
     ctx.lineWidth = 0.5;
     ctx.beginPath();
     ctx.moveTo(0, HEADER_HEIGHT);
-    ctx.lineTo(w, HEADER_HEIGHT);
+    ctx.lineTo(fullW, HEADER_HEIGHT);
     ctx.stroke();
 
     // Vertical separator between labels and tracks
@@ -2757,7 +2800,7 @@ if (editBlock) { setEditBlock(null); return; }
     ctx.textAlign = 'center';
     for (let t = 0; t <= duration; t += secondInterval) {
       const x = LABEL_WIDTH + (t / duration) * drawW;
-      if (x < LABEL_WIDTH + 15 || x > w - 5) continue;
+      if (x < LABEL_WIDTH + 15 || x > fullW - 5) continue;
       const mins = Math.floor(t / 60);
       const secs = Math.floor(t % 60);
       const label = mins > 0 ? `${mins}:${secs.toString().padStart(2, '0')}` : `${secs}s`;
@@ -2786,7 +2829,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + TRACK_HEIGHT);
         ctx.stroke();
         // Chevron
         ctx.fillStyle = hc;
@@ -2819,7 +2862,7 @@ if (editBlock) { setEditBlock(null); return; }
       ctx.lineWidth = 0.5;
       ctx.beginPath();
       ctx.moveTo(LABEL_WIDTH, trackY + TRACK_HEIGHT);
-      ctx.lineTo(w, trackY + TRACK_HEIGHT);
+      ctx.lineTo(fullW, trackY + TRACK_HEIGHT);
       ctx.stroke();
 
       // ── Enable/Disable checkbox (canvas-drawn, left of name) ──
@@ -2895,7 +2938,7 @@ if (editBlock) { setEditBlock(null); return; }
           for (const entry of eTrack.entries) {
             const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
             const ee = LABEL_WIDTH + (entry.endTime / duration) * drawW;
-            if (ee < LABEL_WIDTH || ex > w) continue;
+            if (ee < LABEL_WIDTH || ex > fullW) continue;
             const bw = Math.max(2, ee - ex);
             // Semi-transparent cyan fill with top accent line
             ctx.fillStyle = 'rgba(6, 182, 212, 0.12)';
@@ -2930,7 +2973,7 @@ if (editBlock) { setEditBlock(null); return; }
           for (const cb of ft.colorBlocks) {
             const cx = LABEL_WIDTH + (cb.time / duration) * drawW;
             const ce = LABEL_WIDTH + (cb.endTime / duration) * drawW;
-            if (ce < LABEL_WIDTH || cx > w) continue;
+            if (ce < LABEL_WIDTH || cx > fullW) continue;
             const bw = Math.max(3, ce - cx);
             const c1 = hueShiftHex(cb.color, tierDeg);
             let c2 = c1;
@@ -2954,7 +2997,7 @@ if (editBlock) { setEditBlock(null); return; }
           for (const db of ft.dimmerBlocks) {
             const cx = LABEL_WIDTH + (db.time / duration) * drawW;
             const ce = LABEL_WIDTH + (db.endTime / duration) * drawW;
-            if (ce < LABEL_WIDTH || cx > w) continue;
+            if (ce < LABEL_WIDTH || cx > fullW) continue;
             const bw = Math.max(2, ce - cx);
             const alpha = 0.2 + (db.value / 255) * 0.7;
             ctx.fillStyle = `rgba(6,182,212,${alpha})`;
@@ -2965,7 +3008,7 @@ if (editBlock) { setEditBlock(null); return; }
           for (const sb of ft.strobeBlocks) {
             const cx = LABEL_WIDTH + (sb.time / duration) * drawW;
             const ce = LABEL_WIDTH + (sb.endTime / duration) * drawW;
-            if (ce < LABEL_WIDTH || cx > w) continue;
+            if (ce < LABEL_WIDTH || cx > fullW) continue;
             const bw = Math.max(2, ce - cx);
             ctx.fillStyle = 'rgba(251,191,36,0.6)';
             ctx.fillRect(Math.max(LABEL_WIDTH, cx), trackY + TRACK_HEIGHT - 5, bw, 3);
@@ -2975,7 +3018,7 @@ if (editBlock) { setEditBlock(null); return; }
           for (const mb of ft.movementBlocks) {
             const cx = LABEL_WIDTH + (mb.time / duration) * drawW;
             const ce = LABEL_WIDTH + (mb.endTime / duration) * drawW;
-            if (ce < LABEL_WIDTH || cx > w) continue;
+            if (ce < LABEL_WIDTH || cx > fullW) continue;
             const bw = Math.max(3, ce - cx);
             ctx.strokeStyle = '#22c55e';
             ctx.lineWidth = 1;
@@ -3010,7 +3053,7 @@ if (editBlock) { setEditBlock(null); return; }
       const fixtureCues = getCuesForFixture(fixture.name);
       for (const cue of fixtureCues) {
         const cx = LABEL_WIDTH + (cue.time / duration) * drawW;
-        if (cx < LABEL_WIDTH - 10 || cx > w + 10) continue;
+        if (cx < LABEL_WIDTH - 10 || cx > fullW + 10) continue;
 
         const iH = intensityToBarHeight(cue.intensity);
         const barY = trackY + (TRACK_HEIGHT - iH) / 2;
@@ -3088,7 +3131,7 @@ if (editBlock) { setEditBlock(null); return; }
       ctx.lineWidth = 0.5;
       ctx.beginPath();
       ctx.moveTo(LABEL_WIDTH, waveformY + WAVEFORM_HEIGHT / 2);
-      ctx.lineTo(w, waveformY + WAVEFORM_HEIGHT / 2);
+      ctx.lineTo(fullW, waveformY + WAVEFORM_HEIGHT / 2);
       ctx.stroke();
       // Waveform envelope
       const curveLen = energyCurve.length;
@@ -3159,7 +3202,7 @@ if (editBlock) { setEditBlock(null); return; }
     ctx.lineWidth = 1;
     ctx.beginPath();
     ctx.moveTo(LABEL_WIDTH, autoY);
-    ctx.lineTo(w, autoY);
+    ctx.lineTo(fullW, autoY);
     ctx.stroke();
 
     // Dimmer curves (per-tier)
@@ -3252,7 +3295,7 @@ if (editBlock) { setEditBlock(null); return; }
     // Strobe markers on AutoScript track
     for (const st of strobes) {
       const sx = LABEL_WIDTH + (st / duration) * drawW;
-      if (sx < LABEL_WIDTH || sx > w) continue;
+      if (sx < LABEL_WIDTH || sx > fullW) continue;
       ctx.fillStyle = 'rgba(250, 204, 21, 0.7)';
       ctx.fillRect(sx - 1, autoY + 2, 3, AUTOSCRIPT_TRACK_HEIGHT - 4);
 
@@ -3290,7 +3333,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -3324,7 +3367,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + EFX_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + EFX_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + EFX_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries
@@ -3332,7 +3375,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 4;
           const barY = trackY + pad;
@@ -3406,7 +3449,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -3440,7 +3483,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + COLOR_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + COLOR_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + COLOR_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries
@@ -3448,7 +3491,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 3;
           const barY = trackY + pad;
@@ -3537,7 +3580,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -3571,7 +3614,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + STROBE_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + STROBE_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + STROBE_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries (strobe blocks)
@@ -3579,7 +3622,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 3;
           const barY = trackY + pad;
@@ -3654,7 +3697,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -3688,7 +3731,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + DIMMER_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + DIMMER_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + DIMMER_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries (dimmer blocks)
@@ -3696,7 +3739,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 3;
           const barY = trackY + pad;
@@ -3773,7 +3816,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -3802,7 +3845,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + CHASER_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + CHASER_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + CHASER_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries (chaser blocks)
@@ -3810,7 +3853,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 3;
           const barY = trackY + pad;
@@ -3883,7 +3926,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.fillRect(LABEL_WIDTH, trackY, drawW, SHOW_TRACK_HEIGHT);
         ctx.strokeStyle = 'rgba(245, 158, 11, 0.35)';
         ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(LABEL_WIDTH, trackY); ctx.lineTo(w, trackY); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(LABEL_WIDTH, trackY); ctx.lineTo(fullW, trackY); ctx.stroke();
         ctx.fillStyle = '#f59e0b';
         ctx.font = '9px -apple-system, sans-serif';
         ctx.textAlign = 'left';
@@ -3892,12 +3935,12 @@ if (editBlock) { setEditBlock(null); return; }
         const sEntry0 = sTrack.entries[0];
         let sTargetLabel = sEntry0 ? ('🎬 ' + (sEntry0.label || sEntry0.showName || '').slice(0, 10)) : t('timeline.rightClickToImport');
         if (sTargetLabel) { ctx.fillStyle = '#6b7280'; ctx.font = '8px -apple-system, sans-serif'; ctx.fillText(sTargetLabel, 72, trackY + 12); }
-        ctx.strokeStyle = 'rgba(75, 85, 99, 0.1)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(LABEL_WIDTH, trackY + SHOW_TRACK_HEIGHT); ctx.lineTo(w, trackY + SHOW_TRACK_HEIGHT); ctx.stroke();
+        ctx.strokeStyle = 'rgba(75, 85, 99, 0.1)'; ctx.lineWidth = 0.5; ctx.beginPath(); ctx.moveTo(LABEL_WIDTH, trackY + SHOW_TRACK_HEIGHT); ctx.lineTo(fullW, trackY + SHOW_TRACK_HEIGHT); ctx.stroke();
         for (const entry of sTrack.entries) {
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
           const pad = 3; const barY = trackY + pad; const barH = SHOW_TRACK_HEIGHT - pad * 2;
           ctx.fillStyle = '#f59e0b'; ctx.globalAlpha = 0.88; ctx.beginPath(); ctx.roundRect(ex, barY, entryW, barH, 3); ctx.fill(); ctx.globalAlpha = 1;
           ctx.fillStyle = '#fbbf24'; ctx.beginPath(); ctx.roundRect(ex, barY, 3, barH, [3, 0, 0, 3]); ctx.fill(); ctx.beginPath(); ctx.roundRect(endX - 3, barY, 3, barH, [0, 3, 3, 0]); ctx.fill();
@@ -3931,7 +3974,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
         ctx.fillStyle = '#a78bfa';
         ctx.font = '9px -apple-system, sans-serif';
@@ -3954,13 +3997,13 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + SCENE_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + SCENE_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + SCENE_TRACK_HEIGHT);
         ctx.stroke();
         for (const entry of cTrack.entries) {
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
           const pad = 3;
           const barY = trackY + pad;
           const barH = SCENE_TRACK_HEIGHT - pad * 2;
@@ -4031,7 +4074,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
         ctx.fillStyle = '#f472b6';
         ctx.font = '9px -apple-system, sans-serif';
@@ -4054,13 +4097,13 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + MATRIX_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + MATRIX_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + MATRIX_TRACK_HEIGHT);
         ctx.stroke();
         for (const entry of cTrack.entries) {
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
           const pad = 3;
           const barY = trackY + pad;
           const barH = MATRIX_TRACK_HEIGHT - pad * 2;
@@ -4121,7 +4164,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 1;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY);
-        ctx.lineTo(w, trackY);
+        ctx.lineTo(fullW, trackY);
         ctx.stroke();
 
         // Track label
@@ -4151,7 +4194,7 @@ if (editBlock) { setEditBlock(null); return; }
         ctx.lineWidth = 0.5;
         ctx.beginPath();
         ctx.moveTo(LABEL_WIDTH, trackY + BLACKOUT_TRACK_HEIGHT);
-        ctx.lineTo(w, trackY + BLACKOUT_TRACK_HEIGHT);
+        ctx.lineTo(fullW, trackY + BLACKOUT_TRACK_HEIGHT);
         ctx.stroke();
 
         // Draw entries (grey blocks with X mark)
@@ -4159,7 +4202,7 @@ if (editBlock) { setEditBlock(null); return; }
           const ex = LABEL_WIDTH + (entry.time / duration) * drawW;
           const endX = LABEL_WIDTH + (entry.endTime / duration) * drawW;
           const entryW = Math.max(4, endX - ex);
-          if (ex < LABEL_WIDTH - 10 || ex > w + 10) continue;
+          if (ex < LABEL_WIDTH - 10 || ex > fullW + 10) continue;
 
           const pad = 3;
           const barY = trackY + pad;
@@ -4218,7 +4261,7 @@ if (editBlock) { setEditBlock(null); return; }
     // ressortir sur les pistes d'entrées.
     for (const s of sections) {
       const x = LABEL_WIDTH + (s.startTime / duration) * drawW;
-      if (x < LABEL_WIDTH + 1 || x > w) continue; // pas de ligne à t=0
+      if (x < LABEL_WIDTH + 1 || x > fullW) continue; // pas de ligne à t=0
       // Halo de contraste (sombre, large)
       ctx.strokeStyle = 'rgba(0, 0, 0, 0.55)';
       ctx.lineWidth = 3.5;
@@ -4296,7 +4339,155 @@ if (editBlock) { setEditBlock(null); return; }
     ftSelStart,
     ftSelEnd,
     ftSelFixture,
+    zoomLevel, // BUG FIX : absent des deps → le canvas ne se redessinait JAMAIS au zoom (Ctrl+molette sans effet visuel)
   ]);
+
+  // ── Colonne de libellés FIXE (overlay canvas) ─────────────────────────
+  // Le canvas principal défile horizontalement quand zoomé ; cette colonne
+  // (90 px, pointer-events-none) redessine les libellés fixtures/tiers/pistes
+  // par-dessus — ils ne disparaissent jamais de la vue. Miroir fidèle des
+  // libellés du rendu principal (checkbox, nom, badge tier, prefixes pistes).
+  // Les clics traversent (pointer-events-none) : checkboxes/collapse restent
+  // gérés par le conteneur (coordonnées viewport, inchangées).
+  useEffect(() => {
+    const cv = labelCanvasRef.current;
+    const host = containerRef.current;
+    if (!cv || !host) return;
+    const vh = host.clientHeight;
+    if (vh <= 0) return;
+    const dpr = window.devicePixelRatio || 1;
+    const vw = LABEL_WIDTH;
+    const bw = Math.round(vw * dpr), bh = Math.round(vh * dpr);
+    if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
+    const ctx = cv.getContext('2d');
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, vw, vh);
+    // Fond opaque + bordure droite
+    ctx.fillStyle = '#0a0a0f';
+    ctx.fillRect(0, 0, vw, vh);
+    ctx.strokeStyle = 'rgba(75, 85, 99, 0.2)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(vw - 0.5, 0);
+    ctx.lineTo(vw - 0.5, vh);
+    ctx.stroke();
+
+    const sy = scrollSync; // scrollTop (viewport space : yVis = yCanvas - sy)
+    const visV = (yVis: number, h: number) => yVis <= vh && yVis + h >= 0;
+
+    // ── Lignes fixtures / tiers ──
+    for (let di = 0; di < tieredLayout.list.length; di++) {
+      const row = tieredLayout.list[di];
+      const trackY = HEADER_HEIGHT + di * TRACK_HEIGHT - sy;
+      if (!visV(trackY, TRACK_HEIGHT)) continue;
+      if (row.type === 'header') {
+        const isCollapsed = collapsedTiers.has(row.tier);
+        const tierHue = TIER_HUE_DEG[row.tier] ?? 0;
+        const hc = `hsl(${tierHue}, 60%, 45%)`;
+        ctx.fillStyle = hc + '10';
+        ctx.fillRect(0, trackY, vw, TRACK_HEIGHT);
+        ctx.textAlign = 'left';
+        ctx.fillStyle = hc;
+        ctx.font = '10px sans-serif';
+        ctx.fillText(isCollapsed ? '▶' : '▼', 8, trackY + TRACK_HEIGHT / 2 + 4);
+        const tierName = row.tier.charAt(0).toUpperCase() + row.tier.slice(1);
+        ctx.fillStyle = '#d1d5db';
+        ctx.font = 'bold 10px -apple-system, sans-serif';
+        ctx.fillText(tierName, 24, trackY + TRACK_HEIGHT / 2 + 4);
+        const count = tieredLayout.sorted.filter(f => f.tier === row.tier).length;
+        ctx.fillStyle = '#6b7280';
+        ctx.font = '8px -apple-system, sans-serif';
+        ctx.fillText(`(${count})`, 24 + ctx.measureText(tierName).width + 4, trackY + TRACK_HEIGHT / 2 + 4);
+        continue;
+      }
+      const fixture = tieredLayout.sorted[row.fi];
+      // Checkbox enable/disable (miroir du canvas principal)
+      const cbSize = 14;
+      const cbX = 4;
+      const cbY = trackY + (TRACK_HEIGHT - cbSize) / 2;
+      const isDisabled = disabledFixtures?.has(fixture.id) ?? false;
+      ctx.fillStyle = isDisabled ? 'rgba(100,100,100,0.3)' : 'rgba(168,85,247,0.25)';
+      ctx.fillRect(cbX, cbY, cbSize, cbSize);
+      ctx.strokeStyle = isDisabled ? 'rgba(150,150,150,0.5)' : 'rgba(168,85,247,0.7)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(cbX, cbY, cbSize, cbSize);
+      if (!isDisabled) {
+        ctx.strokeStyle = '#a855f7';
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        ctx.moveTo(cbX + 3, cbY + cbSize / 2);
+        ctx.lineTo(cbX + 5.5, cbY + cbSize - 3.5);
+        ctx.lineTo(cbX + cbSize - 3, cbY + 3.5);
+        ctx.stroke();
+      }
+      // Nom + badge tier
+      const nameX = cbX + cbSize + 6;
+      ctx.textAlign = 'left';
+      ctx.fillStyle = isDisabled ? '#4b5563' : '#6b7280';
+      ctx.font = '10px -apple-system, sans-serif';
+      const displayName = fixture.name.length > 10 ? fixture.name.substring(0, 9) + '…' : fixture.name;
+      ctx.fillText(displayName, nameX, trackY + TRACK_HEIGHT / 2 + 4);
+      const tierColors: Record<string, string> = { primary: '#a855f7', secondary: '#3b82f6', tertiary: '#6b7280' };
+      ctx.fillStyle = (tierColors[fixture.tier] || '#6b7280') + '40';
+      ctx.font = '8px -apple-system, sans-serif';
+      ctx.fillText(fixture.tier.substring(0, 1).toUpperCase(), nameX + ctx.measureText(displayName).width + 4, trackY + TRACK_HEIGHT / 2 + 4);
+    }
+
+    // ── AutoScript + pistes additionnelles ──
+    let ty = HEADER_HEIGHT + tieredLayout.count * TRACK_HEIGHT + (energyCurve ? WAVEFORM_HEIGHT : 0) - sy;
+    const drawTrackLabel = (prefix: string, name: string, color: string, rowH: number, badge: string, dot: boolean) => {
+      if (visV(ty, rowH)) {
+        ctx.textAlign = 'left';
+        ctx.fillStyle = color;
+        ctx.font = '9px -apple-system, sans-serif';
+        const lbl = name.length > 11 ? name.substring(0, 10) + (dot ? '.' : '…') : name;
+        ctx.fillText(prefix + lbl, 6, ty + 12);
+        if (badge) {
+          ctx.fillStyle = '#6b7280';
+          ctx.font = '8px -apple-system, sans-serif';
+          ctx.fillText(badge, 72, ty + 12);
+        }
+      }
+      ty += rowH;
+    };
+    if (visV(ty, AUTOSCRIPT_TRACK_HEIGHT)) {
+      ctx.textAlign = 'left';
+      ctx.fillStyle = '#8b5cf6';
+      ctx.font = '9px -apple-system, sans-serif';
+      ctx.fillText(t('timeline.autoscriptLabel'), 6, ty + 12);
+    }
+    ty += AUTOSCRIPT_TRACK_HEIGHT;
+
+    const targetBadge = (tf: any): string => {
+      if (!tf) return '';
+      if (tf.type === 'group') {
+        const groups = (window as any).__useShowStore?.getState?.()?.fixtureGroups || [];
+        const g = groups.find((g: any) => g.id === tf.groupId);
+        return g ? '📁 ' + (g.name.length > 8 ? g.name.slice(0, 7) + '…' : g.name) : '📁 ?';
+      }
+      if (tf.type === 'fixture') return '💡 ×1';
+      return '🌐 ' + t('common.all');
+    };
+    const entryBadge = (e0: any, icon: string): string => {
+      if (!e0) return '';
+      const lbl = e0.label || e0.chaserName || e0.showName || e0.sceneName || e0.matrixName || '';
+      return lbl ? icon + ' ' + String(lbl).slice(0, 10) : '';
+    };
+
+    for (const trk of (efxTracks || [])) drawTrackLabel('EFX: ', (trk as any).name || '', '#06b6d4', EFX_TRACK_HEIGHT, targetBadge((trk as any).targetFixtures), false);
+    for (const trk of (colorTracks || [])) drawTrackLabel('CLR: ', (trk as any).name || '', '#ec4899', COLOR_TRACK_HEIGHT, targetBadge((trk as any).targetFixtures), false);
+    for (const trk of (strobeTracks || [])) drawTrackLabel('STR: ', (trk as any).name || '', '#a855f7', STROBE_TRACK_HEIGHT, targetBadge((trk as any).targetFixtures), false);
+    for (const trk of (dimmerTracks || [])) drawTrackLabel('DIM: ', (trk as any).name || '', '#f97316', DIMMER_TRACK_HEIGHT, targetBadge((trk as any).targetFixtures), false);
+    for (const trk of (chaserTracks || [])) drawTrackLabel('CHS: ', (trk as any).name || '', '#10b981', CHASER_TRACK_HEIGHT, entryBadge((trk as any).entries?.[0], '🎯'), false);
+    for (const trk of (showTracks || [])) drawTrackLabel('SHOW: ', (trk as any).name || '', '#f59e0b', SHOW_TRACK_HEIGHT, entryBadge((trk as any).entries?.[0], '🎬'), false);
+    for (const trk of (sceneTracks || [])) drawTrackLabel('SCN: ', (trk as any).name || '', '#a78bfa', SCENE_TRACK_HEIGHT, entryBadge((trk as any).entries?.[0], '🎭'), true);
+    for (const trk of (matrixTracks || [])) drawTrackLabel('MTX: ', (trk as any).name || '', '#f472b6', MATRIX_TRACK_HEIGHT, entryBadge((trk as any).entries?.[0], '🔲'), true);
+    for (const trk of (blackoutTracks || [])) {
+      const n = (trk as any).targetFixtureIds?.length || 0;
+      drawTrackLabel('BLK: ', (trk as any).name || '', '#94a3b8', BLACKOUT_TRACK_HEIGHT, n > 0 ? `👁 ×${n}` : '', true);
+    }
+  }, [tieredLayout, collapsedTiers, disabledFixtures, efxTracks, colorTracks, strobeTracks, dimmerTracks, chaserTracks, showTracks, sceneTracks, matrixTracks, blackoutTracks, energyCurve, scrollSync, containerWidth, totalHeight, t]);
 
   // (RAF playhead supprimé — doublon + ombre noire : le trait unique est dessiné dans le canvas principal)
 
@@ -4305,8 +4496,9 @@ if (editBlock) { setEditBlock(null); return; }
       {/* ── Fixture Enable/Disable Checkboxes ── */}
       <div
         ref={containerRef}
-        className="w-full rounded-lg overflow-x-hidden overflow-y-auto border border-gray-800/50 cursor-pointer select-none relative"
+        className="w-full rounded-lg overflow-x-auto overflow-y-auto border border-gray-800/50 cursor-pointer select-none relative"
         style={{ height: `${totalHeight}px`, maxHeight: '56vh', backgroundColor: '#0a0a0f' }}
+        onScroll={handleTimelineScroll}
         onMouseMove={handleMouseMove}
         onMouseLeave={handleMouseLeave}
         onMouseDown={handleMouseDown}
@@ -4315,6 +4507,32 @@ if (editBlock) { setEditBlock(null); return; }
         onContextMenu={handleContextMenu}
       >
         <canvas ref={canvasRef} className="w-full h-full" />
+      </div>
+
+      {/* ── Colonne de libellés FIXE (overlay) — ne défile jamais ── */}
+      <canvas
+        ref={labelCanvasRef}
+        className="absolute left-0 pointer-events-none z-10"
+        style={{ top: HEADER_HEIGHT, bottom: 0, width: LABEL_WIDTH }}
+      />
+
+      {/* ── Contrôles de zoom (découvrables ; Ctrl+molette aussi) ── */}
+      <div className="absolute right-2 z-20 flex items-center gap-0.5 rounded-md bg-black/70 border border-gray-700/50 px-1 py-0.5" style={{ top: 6 }}>
+        <button
+          onClick={() => setZoomLevel(z => Math.max(0.25, +(z - 0.25).toFixed(2)))}
+          className="w-5 h-5 rounded text-[12px] text-gray-400 hover:text-white hover:bg-gray-700/60 leading-none"
+          title="Zoom arrière (ou Ctrl+molette)"
+        >−</button>
+        <button
+          onClick={() => { setZoomLevel(1); const c = containerRef.current; if (c) c.scrollLeft = 0; }}
+          className="px-1 text-[9px] font-mono text-gray-400 hover:text-white"
+          title="Zoom 100 % (réinitialiser)"
+        >{Math.round(zoomLevel * 100)}%</button>
+        <button
+          onClick={() => setZoomLevel(z => Math.min(8, +(z + 0.25).toFixed(2)))}
+          className="w-5 h-5 rounded text-[12px] text-gray-400 hover:text-white hover:bg-gray-700/60 leading-none"
+          title="Zoom avant (ou Ctrl+molette)"
+        >+</button>
       </div>
 
       {/* ── Fixture Track Context Menu ── */}

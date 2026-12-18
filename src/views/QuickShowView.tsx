@@ -4376,11 +4376,11 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
     }));
   }, []);
   const handleBlackoutTrackContextMenu = useCallback((trackId: string, time: number, clientX: number, clientY: number) => {
-    // Open the fixture selection modal to add a new blackout entry to this track
-    setPendingBlackoutTrackId(trackId);
-    setPendingBlackoutTime(time);
-    setBlackoutSelectedFixtures(new Set(useShowStore.getState().patchedFixtures.map(f => f.id)));
-    setBlackoutPickModal({ trackId });
+    // Clic droit sur la piste → MENU (ajouter un bloc / supprimer la piste),
+    // comme les pistes scène/show/matrice. Auparavant le clic droit ouvrait
+    // DIRECTEMENT la modale de fixtures : « Supprimer la piste » était
+    // inaccessible (le menu blackoutInsertMenu n'était jamais ouvert).
+    setBlackoutInsertMenu({ trackId, time, x: clientX, y: clientY });
   }, []);
   const handleBlackoutEntryClick = useCallback((trackId: string, entry: BlackoutTrackEntry) => {}, []);
   const handleBlackoutEntryContextMenu = useCallback((trackId: string, entry: BlackoutTrackEntry, clientX: number, clientY: number) => {
@@ -7236,15 +7236,38 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <>
           <div className="fixed inset-0 z-40" onClick={() => setBlackoutInsertMenu(null)} />
           <div
-            className="fixed z-50 bg-[#1a1a2e] border border-slate-700/50 rounded-lg shadow-xl py-1 min-w-[160px]"
-            style={{ ...clampRect(blackoutInsertMenu.x, blackoutInsertMenu.y, 180, 60, window.innerWidth, window.innerHeight) }}
+            className="fixed z-50 bg-[#1a1a2e] border border-slate-700/50 rounded-lg shadow-xl py-1 min-w-[220px]"
+            style={{ ...clampRect(blackoutInsertMenu.x, blackoutInsertMenu.y, 240, 140, window.innerWidth, window.innerHeight) }}
             onClick={(e) => e.stopPropagation()}
           >
+            <div className="px-3 py-1.5 text-[10px] text-slate-400 uppercase tracking-wider border-b border-gray-800">
+              {t('quickshow.trackBlackout')}
+            </div>
+            <button
+              onClick={() => {
+                // Ajouter un bloc à l'heure cliquée → modale de sélection
+                // des fixtures (flux existant).
+                setPendingBlackoutTrackId(blackoutInsertMenu.trackId);
+                setPendingBlackoutTime(blackoutInsertMenu.time);
+                setBlackoutSelectedFixtures(new Set(useShowStore.getState().patchedFixtures.map(f => f.id)));
+                setBlackoutPickModal({ trackId: blackoutInsertMenu.trackId });
+                setBlackoutInsertMenu(null);
+              }}
+              className="w-full text-left px-3 py-1.5 text-xs text-slate-200 hover:bg-slate-600/20"
+            >
+              ⚫ {t('quickshow.addBlackoutEntry')}
+            </button>
             <button
               onClick={() => { handleDeleteBlackoutTrack(blackoutInsertMenu.trackId); setBlackoutInsertMenu(null); }}
               className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800"
             >
               {t('quickshow.deleteTrack')}
+            </button>
+            <button
+              onClick={() => setBlackoutInsertMenu(null)}
+              className="w-full text-left px-3 py-1.5 text-xs text-gray-500 hover:bg-gray-800"
+            >
+              {t('common.cancel')}
             </button>
           </div>
         </>
