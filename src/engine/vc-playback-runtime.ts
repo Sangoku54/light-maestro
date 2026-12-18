@@ -57,6 +57,7 @@ export const VC_SHOW_SOURCE_ID = 'vc-show';
 try { dmxBridge.registerSource(VC_PLAYBACK_SOURCE_ID, 'ltp', 78); } catch { /* arbitre indisponible */ }
 try { dmxBridge.registerSource(VC_SHOW_SOURCE_ID, 'ltp', 77); } catch { /* arbitre indisponible */ }
 import { decodeAudioUrl, audioUrlToBytes } from '../utils/audio-cache';
+import { resolveAudioUrlCached } from '../utils/project-audio';
 import { loadFixtureDefinitions, type CueInput } from '../hooks/dmx-cues';
 import {
   computeDmxForCue,
@@ -463,66 +464,33 @@ function startAudioAutoScript(widgetId: string, config: any, cues: any[]): void 
   })();
 }
 
-/** Régénère les cues puis démarre l'audioAutoScript (le cas échéant). */
-async function activateAudioAutoScript(widgetId: string, config: any): Promise<void> {
-  if (state.regenerating) return;
-  state.regenerating = true;
-  state.playIntent = true;
+/**
+ * Analyse audio + génération des cues DMX d'un widget audioAutoScript — SANS
+ * moteur DMX ni lecture. Le résultat est mis en cache dans `config`
+ * (`audioAnalysis` + `audioCues`, persistés dans le projet).
+ *
+ * Le buffer décodé passe par `decodeAudioUrl` (cache partagé module-wide) :
+ * l'analyse et la lecture réutilisent le MÊME buffer — zéro re-décodage.
+ *
+ * Retourne true si `config.audioCues` est prêt.
+ */
+async function computeAudioAutoScriptData(config: any): Promise<boolean> {
+  // 1. Analyse audio (buffer décodé mis en cache partagé).
+  let analysis = config.audioAnalysis;
+  if (!analysis?.sections?.length) {
+    const buffer = await decodeAudioUrl(config.audioDataUrl);
+    if (!buffer) return false;
+    // fileSize : estimation base64 (~0.75 × longueur URL) — sert uniquement
+    // aux métadonnées (bitrate), pas à l'analyse elle-même.
+    const approxBytes = Math.round((config.audioDataUrl?.length ?? 0) * 0.75);
+    analysis = await analyzeAudioBuffer(buffer, config.audioFileName || 'audio.mp3', approxBytes);
+    config.audioAnalysis = analysis;
+  }
 
-  try {
-    // ⚡ OPTIMISATION : si les cues DMX sont déjà en cache, les réutiliser immédiatement
-    // (évite de recalculer analyse audio + cues DMX à chaque lancement).
-    if (config.audioCues?.length > 0 && config.audioAnalysis?.sections?.length > 0) {
-      console.log('[VC audioAutoScript] ⚡ cues DMX en cache — lancement instantané');
-      if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues);
-      return;
-    }
-
-    // 1. S'assurer que le moteur DMX est prêt.
-    const api = (window as any).lightMaestro?.dmx;
-    if (api) {
-      try {
-        await api.stop().catch(() => {});
-        const universes = useShowStore.getState().universes;
-        if (universes.length > 0) {
-          await Promise.all(universes.map((u: any) => api.addUniverse({
-            id: u.id, name: u.name, type: u.type, output: true, input: false,
-            channels: u.channels, serialPort: (u as any).serialPort || '',
-            artnetIP: (u as any).artnetIP ?? '', artnetSubnet: (u as any).artnetSubnet ?? 0,
-            artnetUniverse: (u as any).artnetUniverse ?? 0,
-            sacnUniverse: (u as any).sacnUniverse ?? 1, sacnPriority: (u as any).sacnPriority ?? 100,
-          }).catch(() => {})));
-          await api.start().catch(() => {});
-          console.log('[VC audioAutoScript] moteur DMX prêt');
-        }
-      } catch { /* silencieux */ }
-    }
-
-    // 2. Analyse audio (mise en cache dans la config si absente).
-    let analysis = config.audioAnalysis;
-    if (!analysis?.sections?.length) {
-      console.log('[VC audioAutoScript] ré-analyse de l\'audio');
-      const buf = await audioUrlToBytes(config.audioDataUrl);
-      if (!buf) {
-        console.warn('[VC audioAutoScript] audio du widget illisible — reprise sur les cues existants');
-        if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues ?? []);
-        return;
-      }
-      const ctx = new AudioContext();
-      const ab = await ctx.decodeAudioData(buf);
-      analysis = await analyzeAudioBuffer(ab, config.audioFileName || 'audio.mp3', buf.byteLength);
-      ctx.close();
-      config.audioAnalysis = analysis;
-    }
-
-    // 3. Génération des cues DMX.
-    const fitState = useShowStore.getState();
-    if (!fitState.patchedFixtures?.length) {
-      console.warn('[VC audioAutoScript] aucune fixture patchée');
-      if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues ?? []);
-      return;
-    }
-    const defs = await loadFixtureDefinitions(
+  // 2. Génération des cues DMX.
+  const fitState = useShowStore.getState();
+  if (!fitState.patchedFixtures?.length) return false;
+  const defs = await loadFixtureDefinitions(
       fitState.patchedFixtures.map((f: any) => f.fixtureDefId),
     );
 
@@ -603,13 +571,165 @@ async function activateAudioAutoScript(widgetId: string, config: any): Promise<v
     }
     config.audioCues = cues;
     console.log('[VC audioAutoScript]', cues.length, 'cues régénérés');
-    if (state.playIntent) startAudioAutoScript(widgetId, config, cues);
+    return true;
+}
+
+/**
+ * Active l'audioAutoScript d'un widget : lancement INSTANTANE si analyse +
+ * cues déjà en cache (préchauffés au chargement du projet ou au clic
+ * précédent), sinon calcul à la volée puis lecture.
+ */
+async function activateAudioAutoScript(widgetId: string, config: any): Promise<void> {
+  if (state.regenerating) return;
+  state.regenerating = true;
+  state.playIntent = true;
+
+  try {
+    // ⚡ Lancement instantané : cues DMX + analyse déjà en cache → lecture directe.
+    if (config.audioCues?.length > 0 && config.audioAnalysis?.sections?.length > 0) {
+      console.log('[VC audioAutoScript] ⚡ cues DMX en cache — lancement instantané');
+      if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues);
+      return;
+    }
+
+    // 1. Moteur DMX — REDÉMARRAGE UNIQUEMENT s'il ne tourne pas déjà.
+    //    stop() + addUniverse() + start() sur matériel réel = des secondes
+    //    (réouverture des ports série) ; un moteur déjà lancé garde ses
+    //    univers — le redémarrer au clic est le latence « plusieurs secondes »
+    //    qui restait après le cache des cues.
+    const api = (window as any).lightMaestro?.dmx;
+    if (api) {
+      try {
+        const running = await api.isRunning().catch(() => false);
+        if (!running) {
+          const universes = useShowStore.getState().universes;
+          if (universes.length > 0) {
+            await api.stop().catch(() => {});
+            await Promise.all(universes.map((u: any) => api.addUniverse({
+              id: u.id, name: u.name, type: u.type, output: true, input: false,
+              channels: u.channels, serialPort: (u as any).serialPort || '',
+              artnetIP: (u as any).artnetIP ?? '', artnetSubnet: (u as any).artnetSubnet ?? 0,
+              artnetUniverse: (u as any).artnetUniverse ?? 0,
+              sacnUniverse: (u as any).sacnUniverse ?? 1, sacnPriority: (u as any).sacnPriority ?? 100,
+            }).catch(() => {})));
+            await api.start().catch(() => {});
+            console.log('[VC audioAutoScript] moteur DMX prêt');
+          }
+        }
+      } catch { /* silencieux */ }
+    }
+
+    // 2. Analyse + cues (cache config).
+    const ready = await computeAudioAutoScriptData(config);
+    if (!ready) {
+      console.warn('[VC audioAutoScript] préparation impossible — reprise sur les cues existants');
+      if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues ?? []);
+      return;
+    }
+    if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues);
   } catch (err) {
     console.error('[VC audioAutoScript] régénération échouée, repli', err);
     if (state.playIntent) startAudioAutoScript(widgetId, config, config.audioCues ?? []);
   } finally {
     state.regenerating = false;
   }
+}
+
+// ═══════════════════════════════════════════════════════════
+// PRÉCHAUFFAGE — lancement instantané au clic pendant un concert
+// ═══════════════════════════════════════════════════════════
+
+/** Widgets déjà préchauffés (clé : widgetId|taille audio) — pas de double travail. */
+const _prewarmedWidgets = new Set<string>();
+let _prewarmRunning = false;
+
+/**
+ * Préchauffe TOUS les widgets audioAutoScript : décodage audio (buffer en
+ * cache partagé) + analyse + cues DMX — SÉQUENTIELLEMENT (un widget à la
+ * fois : le pic mémoire reste borné, le cache LRU des buffers évite l'OOM).
+ *
+ * Appelée automatiquement à chaque changement de la liste de widgets
+ * (chargement de projet, ajout/import de widget — voir l'abonnement plus
+ * bas). Au clic pendant le concert : tout est en cache → lancement instantané.
+ */
+export function vcPrewarmAudioWidgets(): void {
+  if (_prewarmRunning) return;
+  _prewarmRunning = true;
+  void (async () => {
+    try {
+      const widgets = usePerformStore.getState().vcWidgets ?? [];
+      for (const w of widgets as any[]) {
+        const config = w?.config;
+        if (w?.type !== 'button') continue;
+
+        // ── audioAutoScript : décodage + analyse + cues DMX ──
+        if (config?.actionType === 'audioAutoScript') {
+          if (typeof config?.audioDataUrl !== 'string' || config.audioDataUrl.length === 0) continue;
+          const key = `${w.id}|${config.audioDataUrl.length}`;
+          if (_prewarmedWidgets.has(key)) continue;
+          _prewarmedWidgets.add(key);
+          try {
+            // Buffer décodé EN CACHE PARTAGÉ d'abord (même si l'analyse est déjà
+            // en cache config — après un redémarrage d'app les cues persistent
+            // dans le projet mais le buffer mémoire est perdu → on le recrée ici).
+            await decodeAudioUrl(config.audioDataUrl);
+            // Analyse + cues (no-op si déjà en cache config).
+            await computeAudioAutoScriptData(config);
+            console.log('[VC prewarm] widget prêt :', config.audioFileName || w.id);
+          } catch { /* widget illisible — ignoré, le clic recalculera */ }
+          continue;
+        }
+
+        // ── loadShow : résolution des URLs audio du show (cache borné) +
+        //    décodage des buffers (cache LRU) — au clic, preloadAudio et le
+        //    décodage à la lecture touchent tous les deux le cache. ──
+        if (config?.actionType === 'loadShow') {
+          const showId = config.showId;
+          const showName = config.showName;
+          let show: any = config.showData;
+          if (!show || !Array.isArray(show.tracks)) {
+            show = useShowStore.getState().shows.find((s: any) =>
+              s.id === showId || s.name === showName,
+            );
+          }
+          if (!show || !Array.isArray(show.tracks)) continue;
+          const audioItems = show.tracks
+            .filter((t: any) => t.type === 'audio')
+            .flatMap((t: any) => t.items ?? []);
+          if (audioItems.length === 0) continue;
+          const key = `${w.id}|${show.id ?? showName ?? ''}|${audioItems.length}`;
+          if (_prewarmedWidgets.has(key)) continue;
+          _prewarmedWidgets.add(key);
+          try {
+            for (const item of audioItems) {
+              // Résolution (cache borné — évite la relecture disque à chaque clic)
+              // puis décodage du buffer (cache LRU — décodage à la lecture instantané).
+              const url = await resolveAudioUrlCached(item);
+              if (url) await decodeAudioUrl(url);
+            }
+            console.log('[VC prewarm] show prêt :', show.name ?? showId, `(${audioItems.length} item(s) audio)`);
+          } catch { /* show illisible — ignoré, le clic recalculera */ }
+          continue;
+        }
+      }
+    } finally {
+      _prewarmRunning = false;
+    }
+  })();
+}
+
+// Préchauffage auto à chaque changement de la liste de widgets (chargement
+// projet, ajout, import). Debounce 800 ms : les déplacements de tuiles
+// (vcSetWidgets à chaque drag) ne déclenchent qu'un seul passage — et le set
+// _prewarmedWidgets rend les passages suivants no-op.
+if (typeof window !== 'undefined') {
+  let _prewarmTimer: ReturnType<typeof setTimeout> | 0 = 0;
+  usePerformStore.subscribe((s: any, prev: any) => {
+    if (s?.vcWidgets !== prev?.vcWidgets) {
+      clearTimeout(_prewarmTimer as number);
+      _prewarmTimer = setTimeout(() => vcPrewarmAudioWidgets(), 800) as unknown as ReturnType<typeof setTimeout>;
+    }
+  });
 }
 
 /** Active le widget « loadShow » (lecture d'un show depuis un fichier). */

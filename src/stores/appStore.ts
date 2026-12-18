@@ -49,6 +49,10 @@ export interface QuickShowState {
   intensity: 'low' | 'medium' | 'high' | 'dynamic';
   colorScheme: string;
   musicStyle: string;
+  /** Style choisi MANUELLEMENT par l'utilisateur : la détection auto ne
+   *  l'écrase plus (sinon un « Latino » validé bascule en « Rock » au
+   *  prochain audio — la détection heuristique est imperfecte). */
+  musicStyleManual?: boolean;
   movement: 'smooth' | 'sharp' | 'dynamic';
   beatDivision: 1 | 2 | 4 | 8;
   strobeLimit: number;
@@ -346,6 +350,7 @@ export const useAppStore = create<AppState>()(
                 intensity: incoming.intensity ?? 'dynamic',
                 colorScheme: incoming.colorScheme ?? 'auto',
                 musicStyle: incoming.musicStyle ?? 'dance',
+                musicStyleManual: incoming.musicStyleManual ?? false,
                 movement: incoming.movement ?? 'dynamic',
                 beatDivision: incoming.beatDivision ?? 2,
                 strobeLimit: incoming.strobeLimit ?? 10,

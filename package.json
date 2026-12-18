@@ -1,6 +1,6 @@
 {
   "name": "light-maestro",
-  "version": "1.0.55",
+  "version": "1.0.56",
   "description": "DMX lighting control + audio-reactive automation",
   "author": "Light Maestro",
   "main": "dist/electron/main.js",

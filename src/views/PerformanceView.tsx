@@ -30,7 +30,7 @@ import { computeShowFrame, diffShowFrame, type ChaserHoldMap, type BankLoopRunti
 import { ensureShowBankLoopsForItems } from '../engine/show-bankloops';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { useClockStore } from '../stores/clockStore';
-import { resolveAudioUrl, audioKeyOf } from '../utils/project-audio';
+import { resolveAudioUrl, resolveAudioUrlCached, audioKeyOf } from '../utils/project-audio';
 import { importCustomFixtureDefs } from '../utils/custom-fixtures';
 import { parseWidgetShowDocument } from '../utils/widget-show-import';
 import { AUTOSCRIPT_TIMELINE_VERSION, deserializeSongPresetRuntime } from '../engine/song-preset-playback';
@@ -316,7 +316,7 @@ const VirtualConsolePanel: React.FC = () => {
         if (track.type !== 'audio') continue;
         for (const item of track.items) {
           const url = (item as any).audioFileBase64
-            || ((item as any).audioRef ? await resolveAudioUrl(item as any) : null);
+            || ((item as any).audioRef ? await resolveAudioUrlCached(item as any) : null);
           if (url) itemAudioUrls.set(item.id, url);
         }
       }

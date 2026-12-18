@@ -657,6 +657,7 @@ export function genCues(
         case 'electro':   pool = [...pool, 'diamond', 'spiral']; break;
         case 'jazz':      pool = [...pool, 'randomWalk', 'static']; pool = pool.filter(p => p !== 'zigzag' && p !== 'bounce'); break;
         case 'reggaeton': pool = [...pool, 'bounce', 'heartbeat']; break;
+        case 'latino':    pool = [...pool, 'bounce', 'figure8']; break;
       }
 
       // Atmosphere bias
@@ -1963,10 +1964,13 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
     return () => { alive = false; };
   }, [audioFile.file]);
 
-  // Sync detected genre from audio analysis to musicStyle
+  // Sync detected genre from audio analysis to musicStyle — SAUF si l'utilisateur
+  // a choisi un style manuellement (musicStyleManual) : la détection heuristique
+  // est imperfecte (latino → rock) et ne doit PAS écraser une décision explicite.
   useEffect(() => {
     const ga = resolvedAnalysis;
     if (!ga) return;
+    if (qs.musicStyleManual) return;
     try {
       const g = JSON.parse(ga.genre || '{}');
       if (g.genre && g.genre !== qs.musicStyle) {
@@ -2275,7 +2279,13 @@ const AutoScriptPanel: React.FC<{ audioFile: ReturnType<typeof useAudioFileLoade
         // Chaque nouvel audio (nouveau genre détecté) re-synchronise la palette
         // sur l'ambiance déterminée. Un choix manuel persiste tant qu'on garde
         // le même genre ; dès qu'un nouvel audio change d'ambiance, on le suit.
-        setQs({ colorScheme: g.palette || 'auto' });
+        // SAUF style manuel : la palette suit le choix de l'utilisateur (la
+        // détection étant imperfecte, elle ne doit pas imposer son ambiance).
+        if (qs.musicStyleManual && qs.musicStyle) {
+          setQs({ colorScheme: qs.musicStyle });
+        } else {
+          setQs({ colorScheme: g.palette || 'auto' });
+        }
       } catch {
         setQs({ colorScheme: 'auto' });
       }
@@ -4974,12 +4984,25 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         <div className="flex items-center gap-1">
           <span className="text-[9px] text-gray-500 font-semibold uppercase tracking-wider select-none">{t('quickshow.styleLabel')}</span>
           <select
-            value={qs.musicStyle || 'dance'}
-            onChange={e => setQs({ musicStyle: e.target.value })}
+            value={qs.musicStyleManual ? (qs.musicStyle || 'dance') : 'auto'}
+            onChange={e => {
+              const v = e.target.value;
+              if (v === 'auto') {
+                // Retour à la détection automatique : resync immédiat depuis
+                // l'analyse en cours (le sync useEffect ne tourne que sur
+                // changement d'analyse).
+                let detected = '';
+                try { detected = JSON.parse(resolvedAnalysis?.genre || '{}').genre || ''; } catch { /* ignore */ }
+                setQs({ musicStyleManual: false, ...(detected ? { musicStyle: detected } : {}) });
+              } else {
+                setQs({ musicStyle: v, musicStyleManual: true });
+              }
+            }}
             className="bg-gray-800 border border-gray-700 rounded px-2 py-1 text-xs text-gray-300"
             title={t('quickshow.musicStyleHint')}
           >
-            {['dance','techno','house','hiphop','dubstep','drum_and_bass','trance','disco','electro','pop','rock','rnb','reggaeton','latino','funk','ballad','reggae','trap','jazz','blues','latin','lo_fi','ambient'].map(s => (
+            <option value="auto">Auto (détection)</option>
+            {['dance','techno','house','hiphop','dubstep','drum_and_bass','trance','disco','electro','pop','rock','metal','rnb','reggaeton','latino','funk','ballad','reggae','trap','jazz','blues','lo_fi','ambient'].map(s => (
               <option key={s} value={s}>{(s.charAt(0).toUpperCase() + s.slice(1)).replace(/_/g, ' ')}</option>
             ))}
           </select>

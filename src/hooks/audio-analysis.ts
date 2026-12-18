@@ -1544,7 +1544,7 @@ function detectGenre(
     // --- Mid-tempo / Groove ---
     { genre: 'hiphop', label: 'Hip-Hop', desc: 'Basses lourdes, trap/boom-bap', bMin: 65, bMax: 105, bassW: 0.95, centroidW: 0.25, onsetW: 0.4, evarW: 0.4, bregW: 0.55, harmonicW: 0.2, subBassW: 0.9, energyGrowthW: 0.0, pal: 'warm' },
     { genre: 'reggaeton', label: 'Reggaeton', desc: 'Dembow, latin urbain', bMin: 85, bMax: 105, bassW: 0.8, centroidW: 0.35, onsetW: 0.6, evarW: 0.3, bregW: 0.9, harmonicW: 0.3, subBassW: 0.75, energyGrowthW: 0.0, pal: 'reggaeton' },
-    { genre: 'latin_pop', label: 'Latino/Pop', desc: 'Pop latin, reggaeton-pop', bMin: 85, bMax: 115, bassW: 0.65, centroidW: 0.5, onsetW: 0.5, evarW: 0.5, bregW: 0.7, harmonicW: 0.55, subBassW: 0.55, energyGrowthW: 0.1, pal: 'latino' },
+    { genre: 'latino', label: 'Latino/Pop', desc: 'Pop latin, reggaeton-pop', bMin: 85, bMax: 118, bassW: 0.65, centroidW: 0.5, onsetW: 0.5, evarW: 0.5, bregW: 0.75, harmonicW: 0.55, subBassW: 0.55, energyGrowthW: 0.1, pal: 'latino' },
 
     // --- Energetic / Dance ---
     { genre: 'disco', label: 'Disco', desc: 'Groovy, dansant, funk-disco', bMin: 110, bMax: 135, bassW: 0.65, centroidW: 0.5, onsetW: 0.55, evarW: 0.35, bregW: 0.8, harmonicW: 0.5, subBassW: 0.5, energyGrowthW: 0.05, pal: 'party' },
@@ -1557,12 +1557,15 @@ function detectGenre(
     { genre: 'drum_and_bass', label: 'Drum & Bass', desc: 'Breakbeats rapides, bass', bMin: 160, bMax: 185, bassW: 0.75, centroidW: 0.6, onsetW: 0.7, evarW: 0.5, bregW: 0.6, harmonicW: 0.2, subBassW: 0.7, energyGrowthW: 0.05, pal: 'cool' },
 
     // --- Rock / Guitar ---
-    { genre: 'rock', label: 'Rock', desc: 'Guitares, batterie live', bMin: 75, bMax: 150, bassW: 0.45, centroidW: 0.5, onsetW: 0.65, evarW: 0.75, bregW: 0.35, harmonicW: 0.4, subBassW: 0.3, energyGrowthW: 0.05, pal: 'rock' },
+    // Rock : plage BPM resserrée (88-142 au lieu de 75-150) — l'ancienne plage
+    // trop large donnait au rock un bpmS=1.0 sur almost tout le répertoire
+    // (dont le latino 90-105) → faux positifs « rock » systématiques.
+    { genre: 'rock', label: 'Rock', desc: 'Guitares, batterie live', bMin: 88, bMax: 142, bassW: 0.45, centroidW: 0.5, onsetW: 0.65, evarW: 0.75, bregW: 0.35, harmonicW: 0.4, subBassW: 0.3, energyGrowthW: 0.05, pal: 'rock' },
     { genre: 'metal', label: 'Metal', desc: 'Lourd, agressif, double pédale', bMin: 80, bMax: 180, bassW: 0.55, centroidW: 0.55, onsetW: 0.8, evarW: 0.85, bregW: 0.3, harmonicW: 0.15, subBassW: 0.4, energyGrowthW: 0.05, pal: 'monochrome' },
 
     // --- Funk / Soul ---
     { genre: 'funk', label: 'Funk', desc: 'Groovy, syncopé, slap bass', bMin: 90, bMax: 120, bassW: 0.6, centroidW: 0.5, onsetW: 0.7, evarW: 0.55, bregW: 0.55, harmonicW: 0.4, subBassW: 0.4, energyGrowthW: 0.05, pal: 'party' },
-    { genre: 'jazz', label: 'Jazz', desc: 'Improvisation, swing', bMin: 60, bMax: 160, bassW: 0.35, centroidW: 0.45, onsetW: 0.4, evarW: 0.65, bregW: 0.2, harmonicW: 0.7, subBassW: 0.3, energyGrowthW: 0.05, pal: 'cool' },
+    { genre: 'jazz', label: 'Jazz', desc: 'Improvisation, swing', bMin: 72, bMax: 148, bassW: 0.35, centroidW: 0.45, onsetW: 0.4, evarW: 0.65, bregW: 0.2, harmonicW: 0.7, subBassW: 0.3, energyGrowthW: 0.05, pal: 'cool' },
   ];
 
   let best = genres[0];

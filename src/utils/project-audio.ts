@@ -307,6 +307,41 @@ export async function resolveAudioUrl(
  * Le nom retenu est celui du preset : c'est la clé de `last-audio`, pas le
  * `audioFileName` affiché sur le bloc (`4-Until` ≠ `4-Until.wav`).
  */
+/**
+ * Cache des URLs résolues (audioRef → data URL), borné.
+ *
+ * Sans ce cache, `preloadAudio` d'un show RE-LIT le blob disque (IPC +
+ * ~55 Mo) à CHAQUE clic : plusieurs secondes de latence au lancement.
+ * Le cache garde les N dernières URLs résolues — ces mêmes strings servent
+ * de clés au cache des AudioBuffers (audio-cache), la mémoire est donc
+ * partagée, pas dupliquée.
+ */
+const _resolvedUrlCache = new Map<string, string>();
+const MAX_RESOLVED_URLS = 4;
+
+/**
+ * `resolveAudioUrl` avec cache par audioRef : la 1re résolution lit le blob
+ * disque, les suivantes sont instantanées (LRU borné à MAX_RESOLVED_URLS).
+ */
+export async function resolveAudioUrlCached(
+  fields: { audioFileBase64?: string; audioDataBase64?: string; audioRef?: string },
+  get?: (key: string) => Promise<any>,
+): Promise<string | null> {
+  const direct = fields?.audioFileBase64 || (fields as any)?.audioDataBase64;
+  if (typeof direct === 'string' && direct.length > 0) return direct;
+  const ref = (fields as any)?.audioRef;
+  if (typeof ref !== 'string' || ref.length === 0) return null;
+  const hit = _resolvedUrlCache.get(ref);
+  if (hit !== undefined) return hit.length > 0 ? hit : null;
+  const url = await resolveAudioUrl(fields, get);
+  if (_resolvedUrlCache.size >= MAX_RESOLVED_URLS) {
+    const oldest = _resolvedUrlCache.keys().next().value;
+    if (oldest !== undefined) _resolvedUrlCache.delete(oldest);
+  }
+  _resolvedUrlCache.set(ref, url ?? '');
+  return url;
+}
+
 export function audioSourceForShowItem(item: any, songPresets: any[] = []): any {
   const preset = songPresets.find((candidate) => candidate?.id === item?.resourceId);
   if (!preset) return item;
