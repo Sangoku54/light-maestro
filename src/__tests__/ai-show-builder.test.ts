@@ -8,7 +8,7 @@
 import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   validatePlan, fuzzyFindName, extractJson, buildSystemPrompt, normName,
-  extractOnsetTimes, chatCompletion,
+  extractOnsetTimes, chatCompletion, repairTruncatedJson,
   type AiContext,
 } from '../utils/ai-show-builder';
 
@@ -366,6 +366,99 @@ describe('validatePlan — mouvement', () => {
       entries: [{ type: 'movement', debut: 5, fin: 8, motif: 'sweep', fixtures: ['wash'] }],
     }, CTX);
     expect(r.entries[0].fixtureIds).toEqual(['f2', 'f3']);
+  });
+});
+
+describe('repairTruncatedJson — réponse modèle coupée', () => {
+  it('tronqué en plein tableau → blocs complets récupérés', () => {
+    const tronque = '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#ff0000"},{"type":"col';
+    const r = repairTruncatedJson(tronque);
+    expect(r).not.toBeNull();
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].couleur).toBe('#ff0000');
+  });
+
+  it('tronqué dans le SEUL bloc (chaîne ouverte) → rien de récupérable (null)', () => {
+    const tronque = '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#00ff00","libelle":"mon b';
+    // Aucun bloc ENTIER : null → l'appelant affiche une erreur claire au lieu
+    // d'un plan vide trompeur. Le bloc inachevé n'est jamais deviné.
+    expect(repairTruncatedJson(tronque)).toBeNull();
+  });
+
+  it('tronqué après un bloc complet + second bloc inachevé → 1 bloc récupéré', () => {
+    const tronque = '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#00ff00"},{"libelle":"mon b';
+    const r = repairTruncatedJson(tronque);
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].couleur).toBe('#00ff00');
+  });
+
+  it('accolade dans une chaîne échappée : pas de faux cut', () => {
+    const tronque = '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#ff0000","libelle":"} pas ici"},{"typ';
+    const r = repairTruncatedJson(tronque);
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].libelle).toBe('} pas ici');
+  });
+
+  it('JSON valide → retourné tel quel', () => {
+    expect(repairTruncatedJson('{"entries":[]}')).toEqual({ entries: [] });
+  });
+
+  it('ruble sans aucune structure JSON → null', () => {
+    expect(repairTruncatedJson('désolé, je ne peux pas')).toBeNull();
+  });
+
+  it('racine tableau tronquée → éléments complets récupérés', () => {
+    const r = repairTruncatedJson('[{"type":"color","debut":0,"fin":5},{"type":"di');
+    expect(Array.isArray(r)).toBe(true);
+    expect(r).toHaveLength(1);
+  });
+
+  it('extractJson accepte une racine tableau (avant : échec)', () => {
+    expect(extractJson('[{"type":"color"},{"type":"dimmer"}]')).toHaveLength(2);
+  });
+
+  it('tronqué → relance max_tokens 4096 → plan ENTIER, sans drapeau', async () => {
+    const calls: any[] = [];
+    vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init: any) => {
+      const body = JSON.parse(init.body);
+      calls.push(body);
+      const content = body.max_tokens
+        ? '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#ff0000"},{"type":"color","debut":6,"fin":9,"couleur":"#00ff00"}]}'
+        : '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#ff0000"},{"type":"col';
+      return {
+        ok: true, status: 200,
+        json: async () => ({ choices: [{ message: { content }, finish_reason: body.max_tokens ? 'stop' : 'length' }] }),
+      };
+    }));
+    const raw = await chatCompletion({ baseUrl: 'https://x.test/v1', apiKey: 'k', model: 'm' } as any, 'sys', 'user');
+    expect(calls).toHaveLength(2);
+    // 1ʳᵉ requête : AUCUN max_tokens (les configs existantes gardent leur comportement).
+    expect(calls[0].max_tokens).toBeUndefined();
+    // Relance : plus d'output demandé.
+    expect(calls[1].max_tokens).toBe(4096);
+    expect(raw.__lm_truncated).toBeUndefined();
+    const plan = validatePlan(raw, CTX);
+    expect(plan.entries).toHaveLength(2);
+    expect(plan.note).toBeUndefined();
+    vi.unstubAllGlobals();
+  });
+
+  it('bout en bout : chatCompletion réparé → validatePlan avertit dans la note', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({
+        choices: [{
+          message: { content: '{"entries":[{"type":"color","debut":0,"fin":5,"couleur":"#ff0000"},{"type":"col' },
+          finish_reason: 'length',
+        }],
+      }),
+    })));
+    const raw = await chatCompletion({ baseUrl: 'https://x.test/v1', apiKey: 'k', model: 'm' } as any, 'sys', 'user');
+    expect(raw.__lm_truncated).toBe(true);
+    const plan = validatePlan(raw, CTX);
+    expect(plan.entries).toHaveLength(1);
+    expect(plan.note).toMatch(/coupée/i);
+    vi.unstubAllGlobals();
   });
 });
 

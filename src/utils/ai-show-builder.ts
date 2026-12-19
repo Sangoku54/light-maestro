@@ -293,16 +293,84 @@ Sois PRÉCIS sur les temps. Ne jamais inventer de fixture/effect hors liste. Jam
 // Appel provider (compatible OpenAI)
 // ═══════════════════════════════════════════════════════════
 
-/** Extrait le premier objet JSON d'une réponse (gère les fences markdown). */
+/** Extrait le premier objet/tableau JSON d'une réponse (gère les fences markdown). */
 export function extractJson(content: string): any {
   if (!content) throw new Error('Réponse vide du provider');
   // Fences ```json ... ```
   const fence = content.match(/```(?:json)?\s*([\s\S]*?)```/i);
   const body = fence ? fence[1] : content;
-  const start = body.indexOf('{');
-  const end = body.lastIndexOf('}');
-  if (start < 0 || end <= start) throw new Error('Aucun JSON dans la réponse du provider');
+  // Racine objet OU tableau (un modèle peut répondre directement [{...},{...}]).
+  const objStart = body.indexOf('{');
+  const arrStart = body.indexOf('[');
+  let start = -1;
+  if (objStart >= 0 && arrStart >= 0) start = Math.min(objStart, arrStart);
+  else start = objStart >= 0 ? objStart : arrStart;
+  if (start < 0) throw new Error('Aucun JSON dans la réponse du provider');
+  const end = body.lastIndexOf(body[start] === '[' ? ']' : '}');
+  if (end <= start) throw new Error('Aucun JSON dans la réponse du provider');
   return JSON.parse(body.slice(start, end + 1));
+}
+
+/**
+ * Répare un JSON TRONQUÉ (réponse modèle coupée par max_tokens, collage
+ * incomplet) : coupe au dernier élément COMPLET et referme les accolades /
+ * crochets encore ouverts — scan conscience des chaînes (un `}` dans une
+ * valeur ne compte pas). Sémantique : les blocs complets sont récupérés, le
+ * dernier bloc inachevé est ignoré (jamais deviné). Retourne null si rien
+ * de récupérable.
+ */
+export function repairTruncatedJson(text: string): any | null {
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { /*tronqué → réparation */ }
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  const body = fence ? fence[1] : text;
+  const objStart = body.indexOf('{');
+  const arrStart = body.indexOf('[');
+  let rootIdx = -1;
+  if (objStart >= 0 && arrStart >= 0) rootIdx = Math.min(objStart, arrStart);
+  else rootIdx = objStart >= 0 ? objStart : arrStart;
+  if (rootIdx < 0) return null;
+
+  // Passe 1 : dernière position « sûre » = fin d'un } ou ] complété à
+  // profondeur ≥ 1 (un élément entier de la racine).
+  let inStr = false, esc = false, depth = 0, lastSafe = -1;
+  for (let i = rootIdx; i < body.length; i++) {
+    const c = body[i];
+    if (esc) { esc = false; continue; }
+    if (inStr) {
+      if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') { inStr = true; continue; }
+    if (c === '{' || c === '[') { depth++; continue; }
+    if (c === '}' || c === ']') {
+      depth--;
+      if (depth >= 1) lastSafe = i;
+    }
+  }
+  if (lastSafe < 0) return null;
+  let candidate = body.slice(rootIdx, lastSafe + 1).replace(/,\s*$/, '');
+
+  // Passe 2 : refermer les ouvrants encore ouverts DANS le candidat (le scan
+  // porte sur le candidat, pas sur le texte brut — un ouvrant après la coupure
+  // ne doit pas être refermé).
+  const stack: string[] = [];
+  inStr = false; esc = false;
+  for (const c of candidate) {
+    if (esc) { esc = false; continue; }
+    if (inStr) {
+      if (c === '\\') esc = true;
+      else if (c === '"') inStr = false;
+      continue;
+    }
+    if (c === '"') { inStr = true; continue; }
+    if (c === '{') stack.push('}');
+    else if (c === '[') stack.push(']');
+    else if ((c === '}' || c === ']') && stack.length) stack.pop();
+  }
+  while (stack.length) candidate += stack.pop();
+  try { return JSON.parse(candidate); } catch { return null; }
 }
 
 /**
@@ -317,60 +385,130 @@ export async function chatCompletion(cfg: AiConfig, systemPrompt: string, userTe
   const base = (cfg.baseUrl?.trim() || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
   const model = cfg.model?.trim() || DEFAULT_AI_CONFIG.model;
   const apiKey = cfg.apiKey?.trim() || '';
-  const body = JSON.stringify({
-    model,
-    temperature: 0.4,
-    messages: [
-      { role: 'system', content: systemPrompt },
-      { role: 'user', content: userText },
-    ],
-  });
-  const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+  const messages = [
+    { role: 'system', content: systemPrompt },
+    { role: 'user', content: userText },
+  ];
 
-  let res: Response;
-  // Timeout 60 s : sans lui, un provider qui ne répond jamais laisse l'UI en
-  // « Génération… » indéfiniment (aucun retour, impossible de réessayer).
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), 60000);
-  try {
-    res = await fetch(`${base}/chat/completions`, { method: 'POST', headers, body, signal: ctrl.signal });
-  } catch (e) {
-    if (ctrl.signal.aborted) {
-      throw new Error(`Délai dépassé (60 s) — ${base} n'a pas répondu. Réessayez ou vérifiez l'URL/clé.`);
+  /** Un POST complet (fetch + erreurs HTTP actionnables + décodage). */
+  const post = async (maxTokens?: number): Promise<any> => {
+    const body = JSON.stringify({
+      model,
+      temperature: 0.4,
+      // max_tokens OPTIONNEL : la 1ʳᵉ requête ne l'envoie PAS (les configs qui
+      // marchent aujourd'hui gardent exactement le même comportement) ; seule
+      // la relance après troncature le demande (sorties modèle par défaut
+      // parfois minuscules → plan coupé en plein tableau).
+      ...(maxTokens ? { max_tokens: maxTokens } : {}),
+      messages,
+    });
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
+
+    let res: Response;
+    // Timeout 60 s : sans lui, un provider qui ne répond jamais laisse l'UI en
+    // « Génération… » indéfiniment (aucun retour, impossible de réessayer).
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 60000);
+    try {
+      res = await fetch(`${base}/chat/completions`, { method: 'POST', headers, body, signal: ctrl.signal });
+    } catch (e) {
+      if (ctrl.signal.aborted) {
+        throw new Error(`Délai dépassé (60 s) — ${base} n'a pas répondu. Réessayez ou vérifiez l'URL/clé.`);
+      }
+      throw new Error(`Provider injoignable (${base}) : ${e instanceof Error ? e.message : String(e)}`);
+    } finally {
+      clearTimeout(timer);
     }
-    throw new Error(`Provider injoignable (${base}) : ${e instanceof Error ? e.message : String(e)}`);
-  } finally {
-    clearTimeout(timer);
+    if (!res.ok) {
+      const detail = (await res.text().catch(() => '')).slice(0, 240);
+      // Erreurs HTTP traduites en actions concrètes (l'utilisateur a déjà été
+      // bloqué par un nom de modèle refusé silencieusement par le provider).
+      if (res.status === 401 || res.status === 403) {
+        throw new Error(`Clé API refusée (HTTP ${res.status}) — vérifiez la clé dans ⚙️ Provider IA. ${detail}`);
+      }
+      if (res.status === 404) {
+        throw new Error(`Modèle ou URL introuvable (HTTP 404) — vérifiez le NOM DU MODÈLE et l'URL de base dans ⚙️ Provider IA (le provider doit proposer ce modèle pour votre compte). ${detail}`);
+      }
+      if (res.status === 429) {
+        throw new Error(`Limite de débit atteinte (HTTP 429) — attendez quelques secondes puis « Générer » à nouveau.`);
+      }
+      throw new Error(`HTTP ${res.status} — ${detail}`);
+    }
+    return res.json().catch(() => { throw new Error('Réponse non-JSON du provider'); });
+  };
+
+  /** Résultat d'une tentative : JSON propre / récupérable tronqué / échec. */
+  type Attempt =
+    | { kind: 'json'; value: any }
+    | { kind: 'repair'; value: any }
+    | { kind: 'fail'; error: Error; retryable: boolean };
+
+  const attempt = async (maxTokens?: number): Promise<Attempt> => {
+    let json: any;
+    try {
+      json = await post(maxTokens);
+    } catch (e) {
+      return { kind: 'fail', error: e instanceof Error ? e : new Error(String(e)), retryable: false };
+    }
+    const choice = json?.choices?.[0];
+    const content = choice?.message?.content;
+    if (typeof content !== 'string' || !content.trim()) {
+      if (choice?.finish_reason === 'length') {
+        return { kind: 'fail', error: new Error('Réponse coupée (max_tokens atteint).'), retryable: true };
+      }
+      if (typeof content !== 'string') {
+        return { kind: 'fail', error: new Error('Format de réponse inattendu (choices[0].message.content absent)'), retryable: false };
+      }
+      return { kind: 'fail', error: new Error('Réponse vide du modèle — réessayez, ou changez de modèle dans ⚙️ Provider IA.'), retryable: false };
+    }
+    try {
+      return { kind: 'json', value: extractJson(content) };
+    } catch (jsonErr) {
+      // Réponse COUPÉE en plein JSON (max_tokens du modèle) : on récupère les
+      // blocs COMPLETS (repairTruncatedJson) au lieu de rejeter le plan entier.
+      const repaired = repairTruncatedJson(content);
+      if (repaired && typeof repaired === 'object') return { kind: 'repair', value: repaired };
+      return {
+        kind: 'fail',
+        error: new Error(
+          `Réponse du modèle coupée ou illisible (${jsonErr instanceof Error ? jsonErr.message : String(jsonErr)}) — `
+          + `réessayez, ou demandez moins de blocs d'un seul coup.`,
+        ),
+        retryable: choice?.finish_reason === 'length',
+      };
+    }
+  };
+
+  const first = await attempt();
+  if (first.kind !== 'fail') {
+    if (first.kind === 'json') return first.value;
+    // Récupéré mais tronqué : une RELANCE avec plus d'output peut donner le
+    // plan ENTIER. Un provider qui refuse max_tokens ne doit PAS faire perdre
+    // la récupération de la 1ʳᵉ tentative (try/catch).
+    try {
+      const second = await attempt(4096);
+      if (second.kind === 'json') return second.value;
+      if (second.kind === 'repair') {
+        try { second.value.__lm_truncated = true; } catch { /* array figé */ }
+        return second.value;
+      }
+    } catch { /* la relance échoue → on retombe sur la 1ʳᵉ */ }
+    try { first.value.__lm_truncated = true; } catch { /* array figé */ }
+    return first.value;
   }
-  if (!res.ok) {
-    const detail = (await res.text().catch(() => '')).slice(0, 240);
-    // Erreurs HTTP traduites en actions concrètes (l'utilisateur a déjà été
-    // bloqué par un nom de modèle refusé silencieusement par le provider).
-    if (res.status === 401 || res.status === 403) {
-      throw new Error(`Clé API refusée (HTTP ${res.status}) — vérifiez la clé dans ⚙️ Provider IA. ${detail}`);
-    }
-    if (res.status === 404) {
-      throw new Error(`Modèle ou URL introuvable (HTTP 404) — vérifiez le NOM DU MODÈLE et l'URL de base dans ⚙️ Provider IA (le provider doit proposer ce modèle pour votre compte). ${detail}`);
-    }
-    if (res.status === 429) {
-      throw new Error(`Limite de débit atteinte (HTTP 429) — attendez quelques secondes puis « Générer » à nouveau.`);
-    }
-    throw new Error(`HTTP ${res.status} — ${detail}`);
+  if (first.retryable) {
+    // Échec relançable (troncature pure) : même relance avec max_tokens 4096.
+    try {
+      const second = await attempt(4096);
+      if (second.kind === 'json') return second.value;
+      if (second.kind === 'repair') {
+        try { second.value.__lm_truncated = true; } catch { /* array figé */ }
+        return second.value;
+      }
+    } catch { /* ignore */ }
   }
-  const json = await res.json().catch(() => { throw new Error('Réponse non-JSON du provider'); });
-  const content = json?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string' || !content.trim()) {
-    const reason = json?.choices?.[0]?.finish_reason;
-    if (reason === 'length') {
-      throw new Error('Réponse coupée (max_tokens atteint) — réessayez avec une demande plus courte.');
-    }
-    if (typeof content !== 'string') {
-      throw new Error('Format de réponse inattendu (choices[0].message.content absent)');
-    }
-    throw new Error('Réponse vide du modèle — réessayez, ou changez de modèle dans ⚙️ Provider IA.');
-  }
-  return extractJson(content);
+  throw first.error;
 }
 
 export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiContext): Promise<any> {
@@ -592,5 +730,10 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
   // Tri chronologique (application en ordre)
   entries.sort((a, b) => a.time - b.time);
   const note = typeof raw?.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 300) : undefined;
-  return { entries, dropped, note };
+  // Réponse tronquée réparée : l'utilisateur DOIT savoir que le plan est
+  // incomplet (le dernier bloc inachevé a été ignoré, pas deviné).
+  const trunc = raw?.__lm_truncated
+    ? '⚠ Réponse du modèle coupée — blocs complets récupérés, bloc inachevé ignoré. Régénérez pour un plan complet.'
+    : undefined;
+  return { entries, dropped, note: [trunc, note].filter(Boolean).join(' ') || undefined };
 }

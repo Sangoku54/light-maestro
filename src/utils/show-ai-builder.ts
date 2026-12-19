@@ -243,5 +243,10 @@ export function validateShowPlan(raw: any, ctx: ShowAiContext): ShowAiPlanResult
 
   entries.sort((a, b) => a.time - b.time);
   const note = typeof raw?.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 300) : undefined;
-  return { entries, dropped, note };
+  // Réponse tronquée réparée (voir repairTruncatedJson) : plan assumément
+  // incomplet — signalé dans l'aperçu, jamais silencieux.
+  const trunc = raw?.__lm_truncated
+    ? '⚠ Réponse du modèle coupée — blocs complets récupérés, bloc inachevé ignoré. Régénérez pour un plan complet.'
+    : undefined;
+  return { entries, dropped, note: [trunc, note].filter(Boolean).join(' ') || undefined };
 }

@@ -15,7 +15,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  loadAiConfig, saveAiConfig, callAiProvider, validatePlan, extractJson,
+  loadAiConfig, saveAiConfig, callAiProvider, validatePlan, extractJson, repairTruncatedJson,
   type AiConfig, type AiContext, type AiPlanResult, type AiTrackKind,
 } from '../utils/ai-show-builder';
 import {
@@ -132,6 +132,20 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
         setPasteError('Aucun bloc valide dans ce JSON — motifs de rejet ci-dessous.');
       }
     } catch (e) {
+      // JSON tronqué (IA externe qui coupe) : récupérer les blocs complets
+      // plutôt que de rejeter le collage entier.
+      const repaired = repairTruncatedJson(pasteText);
+      if (repaired && typeof repaired === 'object') {
+        try { (repaired as any).__lm_truncated = true; } catch { /* array figé */ }
+        const plan = isShow
+          ? validateShowPlan(repaired, context as ShowAiContext)
+          : validatePlan(repaired, context as AiContext);
+        if (plan.entries.length > 0) {
+          setResult(plan);
+          setPasteError(`JSON tronqué réparé — ${plan.entries.length} bloc(s) complet(s) récupéré(s), la fin incomplète est ignorée.`);
+          return;
+        }
+      }
       setPasteError(e instanceof Error ? e.message : String(e));
     }
   }, [pasteText, context, isShow]);
