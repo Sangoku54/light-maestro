@@ -500,7 +500,10 @@ export const ShowManager: React.FC = () => {
     // Chasers avec steps uniquement : un chaser vide ne se joue pas
     // (computeChaserTrackOverrides le saute) — ne pas le proposer à l'IA.
     chasers: chasers.filter((c: any) => (c.steps?.length ?? 0) > 0).map((c: any) => ({ id: c.id, name: c.name })),
-    effects: effects.map((e: any) => ({ id: e.id, name: e.name, pattern: e.pattern })),
+    // Effets avec au moins une fixture : computeShowFrame n'anime rien si
+    // fixtureIds est vide — ne pas proposer un effet muet à l'IA.
+    effects: effects.filter((e: any) => (e.fixtureIds?.length ?? 0) > 0)
+      .map((e: any) => ({ id: e.id, name: e.name, pattern: e.pattern })),
     matrices: matrices.map((m: any) => ({ id: m.id, name: m.name, pattern: m.pattern })),
     bankPacks: THEME_PACKS.map((p) => ({ id: p.id, label: p.label })),
     bankLabels: BANK_THEMES.map((b) => b.label),

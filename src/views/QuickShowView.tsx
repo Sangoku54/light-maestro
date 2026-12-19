@@ -4499,6 +4499,10 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       bpm: effectiveBpm || resolvedAnalysis?.bpm || 120,
       sections: (sections || []).map(s => ({ type: s.type, start: s.startTime, end: s.endTime })),
       fixtures: (patchedFixtures || []).map(f => ({ id: f.id, name: f.name, tier: f.tier, type: f.fixtureType })),
+      // TOUS les effets (pas de filtre fixtureIds) : dans QuickShow, computeEfxOverrides
+      // anime les cibles de la PISTE (targetFixtures du bloc AI) — l'effet ne fournit
+      // que son motif/vitesse. (Dans le ShowManager, c'est l'inverse : computeShowFrame
+      // exige effect.fixtureIds — le filtre y est appliqué.)
       effects: (effectEntities || []).map(e => ({ id: e.id, name: e.name, pattern: e.pattern || '' })),
       // Bibliothèque de scènes UTILISATEUR — le type « scene » du plan les
       // référence par nom (looks complets programmés dans Configuration).
