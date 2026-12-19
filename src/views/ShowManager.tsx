@@ -14,7 +14,9 @@ import { syncMatrixEnabled, restoreMatrixEnabled } from '../hooks/rgb-matrix-pla
 import { loadFixtureDefinitions, type DmxFixtureDefinition } from '../hooks/dmx-cues';
 import { computeShowFrame, diffShowFrame, type BankLoopRuntimeMap } from '../engine/show-playback';
 import { ensureShowBankLoops, ensureShowBankLoopsForItems, DEFAULT_BANK_PACK, type BankSlotInfo } from '../engine/show-bankloops';
-import { THEME_PACKS } from '../engine/autoloop-themes';
+import { THEME_PACKS, BANK_THEMES } from '../engine/autoloop-themes';
+import { AiShowPanel } from '../components/AiShowPanel';
+import type { ShowAiContext, ShowAiPlanResult } from '../utils/show-ai-builder';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { useClockStore } from '../stores/clockStore';
 import { sendChannelsToHardware, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
@@ -85,6 +87,7 @@ export const ShowManager: React.FC = () => {
   const [waveformVersion, setWaveformVersion] = useState(0);
   const audioCanvasRefs = useRef<Map<string, HTMLCanvasElement>>(new Map());
   const [deleteConfirm, setDeleteConfirm] = useState<string | null>(null);
+  const [aiOpen, setAiOpen] = useState(false);
   const [addItemTrackId, setAddItemTrackId] = useState<string | null>(null);
   const [addItemBtnRect, setAddItemBtnRect] = useState<DOMRect | null>(null);
   // Presets audio dont le fichier existe VRAIMENT (base64 embarqué, blob
@@ -485,6 +488,65 @@ export const ShowManager: React.FC = () => {
       tracks: selectedShow.tracks.filter((t) => t.id !== trackId),
     });
   };
+
+  // ── Assistant IA (text → blocs) : contexte du show sélectionné ──
+  // Ressources RÉELLES uniquement (scènes/chasers/effets du store + les 6 packs
+  // de banques 6×4×32) — la validation rejette toute ressource inventée.
+  const aiCtx = useMemo<ShowAiContext>(() => ({
+    duration: Math.max(1, (selectedShow?.duration ?? 60000) / 1000),
+    scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
+    chasers: chasers.map((c) => ({ id: c.id, name: c.name })),
+    effects: effects.map((e: any) => ({ id: e.id, name: e.name, pattern: e.pattern })),
+    bankPacks: THEME_PACKS.map((p) => ({ id: p.id, label: p.label })),
+    bankLabels: BANK_THEMES.map((b) => b.label),
+  }), [selectedShow, scenes, chasers, effects]);
+
+  // Applique le plan validé : un ShowTrackItem par entrée (MILLISECONDES),
+  // rangé dans la piste du type correspondant (créée si absente, nom « AI … »).
+  // Les bankloops se résolvent d'eux-mêmes au démarrage de lecture
+  // (ensureShowBankLoopsForItems parcourt déjà les resourceIds des items).
+  const applyShowAiPlan = useCallback((plan: ShowAiPlanResult | any) => {
+    const show = useShowStore.getState().shows.find((s) => s.id === selectedShowId);
+    if (!show || !plan?.entries?.length) return;
+    const kindToTrackType: Record<string, ShowTrack['type']> = {
+      scene: 'scene', chaser: 'chaser', efx: 'efx', bankloop: 'bankloop',
+    };
+    const kindLabel: Record<string, string> = {
+      scene: 'AI Scènes', chaser: 'AI Chasers', efx: 'AI Effets', bankloop: 'AI Banques',
+    };
+    const tracks = [...show.tracks];
+    let duration = show.duration;
+    for (const entry of plan.entries) {
+      const type = kindToTrackType[entry.kind];
+      if (!type) continue;
+      const startMs = Math.round(entry.time * 1000);
+      const durMs = Math.max(200, Math.round((entry.endTime - entry.time) * 1000));
+      const item: ShowTrackItem = {
+        id: 'tmi-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+        startTime: startMs,
+        duration: durMs,
+        resourceId: entry.resourceId,
+        fadeIn: 500,
+        fadeOut: 500,
+        name: entry.label || entry.name,
+      };
+      let trk = tracks.find((t) => t.type === type && t.name === kindLabel[type]);
+      if (!trk) {
+        trk = {
+          id: 'trk-' + Date.now() + '-' + Math.random().toString(36).slice(2, 8),
+          name: kindLabel[type],
+          type,
+          items: [],
+          muted: false,
+          solo: false,
+        };
+        tracks.push(trk);
+      }
+      trk.items.push(item);
+      if (startMs + durMs > duration) duration = startMs + durMs;
+    }
+    updateShow(show.id, { tracks, duration });
+  }, [selectedShowId, updateShow]);
 
   const handleToggleMute = (trackId: string) => {
     if (!selectedShow) return;
@@ -1141,6 +1203,15 @@ export const ShowManager: React.FC = () => {
         </div>
 
         <div className="flex-1" />
+
+        {/* Assistant IA — text → blocs (conception ; la lecture reste déterministe) */}
+        <button
+          onClick={() => setAiOpen(true)}
+          className="px-2.5 py-1 rounded-md text-[10px] font-semibold bg-purple-600/25 text-purple-200 border border-purple-600/40 hover:bg-purple-600/40 transition-colors"
+          title="Décrire le show en langage naturel → blocs proposés (scènes, chasers, effets, banques)"
+        >
+          ✨ IA
+        </button>
 
         {/* Duration input */}
         <div className="flex items-center gap-1.5">
@@ -1953,6 +2024,16 @@ export const ShowManager: React.FC = () => {
           </div>
         </div>
       )})()}
+
+      {/* ── Assistant IA (text → blocs) — même composant que QuickShow,
+          variante 'show' : prompt/validation/application propres au ShowManager ── */}
+      <AiShowPanel
+        open={aiOpen}
+        onClose={() => setAiOpen(false)}
+        variant="show"
+        context={aiCtx}
+        onApply={applyShowAiPlan}
+      />
     </div>
   );
 };

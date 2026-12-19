@@ -33,6 +33,10 @@ const CTX: AiContext = {
     { id: 's1', name: 'Intro mélancolique' },
     { id: 's2', name: 'Drop Rouge Intensité' },
   ],
+  chasers: [
+    { id: 'c1', name: 'Chaser Refrain' },
+    { id: 'c2', name: 'Montée Bleue' },
+  ],
 };
 
 describe('validatePlan — assainissement déterministe', () => {
@@ -256,7 +260,7 @@ describe('validatePlan — scènes utilisateur', () => {
   it('correspondance floue (accents/casse/mots-clés)', () => {
     const r = validatePlan({
       entries: [
-        { type: 'scene', debut: 0, fin: 15, scene: 'intro melancholique' },
+        { type: 'scene', debut: 0, fin: 15, scene: 'intro melancolique' },
         { type: 'scene', debut: 45, fin: 75, scene: 'drop rouge' },
       ],
     }, CTX);
@@ -278,6 +282,41 @@ describe('validatePlan — scènes utilisateur', () => {
     }, { ...CTX, scenes: [] });
     expect(r.entries).toHaveLength(0);
     expect(r.dropped[0].reason).toMatch(/aucune scène/i);
+  });
+});
+
+describe('validatePlan — chasers utilisateur', () => {
+  it('nom exact → chaserId résolu', () => {
+    const r = validatePlan({
+      entries: [{ type: 'chaser', debut: 45, fin: 75, chaser: 'Chaser Refrain' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].kind).toBe('chaser');
+    expect(r.entries[0].chaserId).toBe('c1');
+    expect(r.entries[0].chaserName).toBe('Chaser Refrain');
+  });
+
+  it('correspondance floue + alias de type (chase)', () => {
+    const r = validatePlan({
+      entries: [{ type: 'chase', debut: 15, fin: 45, chaser: 'montee bleue' }],
+    }, CTX);
+    expect(r.entries[0].chaserId).toBe('c2');
+  });
+
+  it('chaser inventé → rejet (jamais deviné)', () => {
+    const r = validatePlan({
+      entries: [{ type: 'chaser', debut: 0, fin: 10, chaser: 'Chaser Mariage' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/chaser inconnu/i);
+  });
+
+  it('bibliothèque vide → rejet explicite', () => {
+    const r = validatePlan({
+      entries: [{ type: 'chaser', debut: 0, fin: 10, chaser: 'Chaser Refrain' }],
+    }, { ...CTX, chasers: [] });
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/aucun chaser/i);
   });
 });
 

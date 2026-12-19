@@ -4503,12 +4503,15 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       // Bibliothèque de scènes UTILISATEUR — le type « scene » du plan les
       // référence par nom (looks complets programmés dans Configuration).
       scenes: (scenesForAutoscript || []).map((sc: any) => ({ id: sc.id, name: sc.name })),
+      // Bibliothèque de CHASERS utilisateur — le type « chaser » les référence
+      // par nom (séquences programmées).
+      chasers: (chaserEntities || []).map((c: any) => ({ id: c.id, name: c.name })),
       // Transitoires audio détectés (attaques/coups) — le LLM aligne les blocs
       // sur les VRAIS événements sonores (tirs, impacts…) au lieu des heures
       // déclarées à la main.
       onsets: extractOnsetTimes(resolvedAnalysis?.onsetCurve),
     };
-  }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm, scenesForAutoscript]);
+  }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm, scenesForAutoscript, chaserEntities]);
 
   const applyAiPlan = useCallback((plan: AiPlanResult) => {
     if (!plan.entries.length) return;
@@ -4703,7 +4706,32 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         return [...prev, { id: genId('scntrk'), name: 'AI Scènes', entries: newEntries }];
       });
     }
-  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks, setFixtureTracks, setSceneTracks]);
+
+    // ── Chasers utilisateur (piste ChaserTrack — comme EFX : une piste par
+    // signature de cible, séquences programmées posées sur la timeline) ──
+    const chaserGroups = groupBy(plan.entries.filter(e => e.kind === 'chaser'));
+    if (chaserGroups.size > 0) {
+      setChaserTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of chaserGroups) {
+          const newEntries = entries.map(e => ({
+            id: genId('chse'), time: e.time, endTime: e.endTime,
+            chaserId: e.chaserId ?? '', chaserName: e.chaserName, label: e.label,
+          }));
+          const existing = next.find(t => sigOfTarget(t.targetFixtures) === k);
+          if (existing) {
+            next = next.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+          } else {
+            next = [...next, {
+              id: genId('chstrk'), name: `AI Chaser ${next.length + 1}`, entries: newEntries,
+              targetFixtures: k === '__all__' ? { type: 'all' as const } : { type: 'fixture' as const, fixtureIds: k.split(',') },
+            }];
+          }
+        }
+        return next;
+      });
+    }
+  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks, setFixtureTracks, setSceneTracks, setChaserTracks]);
 
   const handleLibraryPick = useCallback(async (kind: QuickLibraryKind, resource?: any) => {
     if (kind === 'blackout') {

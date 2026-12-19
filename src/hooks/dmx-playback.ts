@@ -2796,8 +2796,19 @@ export function computeLaserChannels(
   options?: { blankWhenStrobe?: boolean },
 ): void {
   const laserPhase = ((pf.startAddress % 16) / 16) * 2 * Math.PI;
-  const lissajous = pf.startAddress % 3 === 2;
-  const laserRadius = 60 + Math.round(energy * 40); // 60..100 selon l'énergie
+  const energyClamped = Math.max(0, Math.min(1, energy));
+  // 3 formes de scan réparties par fixture (diversité — plainte utilisateur
+  // « le laser fait toujours la même chose ») : 0 cercle · 1 figure-8 (1:2) ·
+  // 2 onde lente (y à demi-fréquence = dérive de phase, look « vague »).
+  const shape = pf.startAddress % 3;
+  // Cycle de pattern piloté par l'ÉNERGIE (morceau chaud = motifs qui
+  // défilent plus vite) et DÉCALÉ par fixture (stagger) : 3 lasers ne
+  // changent plus tous en même temps (avant : cycle fixe 2 s, phase commune).
+  const patternCycle = 2.5 - 1.5 * energyClamped;           // 2.5 s → 1 s
+  const stagger = (laserPhase / (2 * Math.PI)) * patternCycle; // 0..cycle
+  // Respiration lente du rayon (vie) — reste borné dans 60..100 environ.
+  const breathe = 0.92 + 0.08 * Math.sin(Math.PI * laserT);
+  const laserRadius = Math.round((60 + Math.round(energyClamped * 40)) * breathe);
 
   // Mode : toujours un mode pilotable en DMX (jamais sound/off).
   if (fa.laserModeOffset !== null) {
@@ -2815,25 +2826,28 @@ export function computeLaserChannels(
       ? 0
       : (masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255);
   }
-  // Pattern : cycle un motif toutes les ~2 s.
+  // Pattern : cycle énergie-dépendant + stagger par fixture.
   if (fa.patternOffset !== null && fa.patternCaps.length > 0) {
-    const idx = Math.floor(laserT / 2) % fa.patternCaps.length;
+    const idx = Math.floor((laserT + stagger) / patternCycle) % fa.patternCaps.length;
     chVals[pf.startAddress + fa.patternOffset] = capMid(fa.patternCaps[idx]);
   }
-  // Scan X/Y : cercle (phase par fixture) ou Lissajous (1 laser sur 3).
+  // Scan X/Y : 3 formes (cercle / figure-8 / onde lente), phase par fixture.
   if (fa.scanXOffset !== null) {
     chVals[pf.startAddress + fa.scanXOffset] = Math.round(128 + laserRadius * Math.sin(2 * Math.PI * laserT + laserPhase));
   }
   if (fa.scanYOffset !== null) {
-    const yv = lissajous
-      ? Math.sin(4 * Math.PI * laserT + laserPhase)
-      : Math.cos(2 * Math.PI * laserT + laserPhase);
+    const yv = shape === 1
+      ? Math.sin(4 * Math.PI * laserT + laserPhase)      // figure-8 (Lissajous 1:2)
+      : shape === 2
+        ? Math.cos(Math.PI * laserT + laserPhase)        // onde lente (dérive)
+        : Math.cos(2 * Math.PI * laserT + laserPhase);   // cercle
     chVals[pf.startAddress + fa.scanYOffset] = Math.round(128 + laserRadius * yv);
   }
   // Roue couleur : cycle seulement si aucune couleur de palette écrite.
+  // Même stagger que les patterns (pas toutes les roues en phase).
   if (fa.laserColorMode === 'wheel' && fa.wheelOffset !== null && fa.wheelCaps.length > 0
       && chVals[pf.startAddress + fa.wheelOffset] === undefined) {
-    const idx = Math.floor(laserT / 2) % fa.wheelCaps.length;
+    const idx = Math.floor((laserT + stagger) / patternCycle) % fa.wheelCaps.length;
     chVals[pf.startAddress + fa.wheelOffset] = capMid(fa.wheelCaps[idx]);
   }
   // Couleur 2 canaux (R+G / R+B / G+B, ex. Galaxian 3D) : écrire les
@@ -2875,11 +2889,15 @@ export function computeLaserChannels(
   }
   // Vitesses + rotations : oscillent, déphasées par fixture. La vitesse de
   // scan reste bornée à 0-127 (au-delà, l'OFL IODA passe en « With gaps »).
+  // Amplitudes pilotées par l'énergie (40..90 scan, 44..84 pattern) : un
+  // morceau calme → délires lents, un drop → vitesses hautes.
   if (fa.laserSpeedScanOffset !== null) {
-    chVals[pf.startAddress + fa.laserSpeedScanOffset] = Math.min(127, Math.round(128 + 60 * Math.sin(2 * Math.PI * laserT + laserPhase)));
+    const ampScan = 40 + 50 * energyClamped;
+    chVals[pf.startAddress + fa.laserSpeedScanOffset] = Math.min(127, Math.round(128 + ampScan * Math.sin(2 * Math.PI * laserT + laserPhase)));
   }
   if (fa.laserSpeedPatternOffset !== null) {
-    chVals[pf.startAddress + fa.laserSpeedPatternOffset] = Math.round(128 + 64 * Math.sin(2 * Math.PI * laserT / 4));
+    const ampPattern = 44 + 40 * energyClamped;
+    chVals[pf.startAddress + fa.laserSpeedPatternOffset] = Math.round(128 + ampPattern * Math.sin(2 * Math.PI * laserT / 4));
   }
   fa.laserRotationOffsets.forEach((off, i) => {
     chVals[pf.startAddress + off] = Math.round(128 + 65 * Math.sin(2 * Math.PI * laserT / (4 * (i + 1)) + laserPhase));

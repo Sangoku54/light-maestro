@@ -57,6 +57,7 @@ export function saveAiConfig(cfg: AiConfig): void {
 export interface AiContextFixture { id: string; name: string; tier: string; type: string; }
 export interface AiContextEffect { id: string; name: string; pattern: string; }
 export interface AiContextScene { id: string; name: string; }
+export interface AiContextChaser { id: string; name: string; }
 export interface AiContextSection { type: string; start: number; end: number; }
 
 export interface AiContext {
@@ -67,6 +68,8 @@ export interface AiContext {
   effects: AiContextEffect[];
   /** Bibliothèque de scènes UTILISATEUR (looks complets programmés, canaux DMX réels). */
   scenes?: AiContextScene[];
+  /** Bibliothèque de CHASERS utilisateur (séquences programmées). */
+  chasers?: AiContextChaser[];
   /**
    * Transitoires audio détectés (onsets : coups, percussions, attaques) en
    * secondes — extraits de `TrackAnalysis.onsetCurve`. Permet au LLM d'aligner
@@ -135,7 +138,7 @@ const MOVEMENT_SYNONYMS: Record<string, MovementPatternName> = {
 // Plan (sortie validée du LLM)
 // ═══════════════════════════════════════════════════════════
 
-export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout' | 'movement' | 'scene';
+export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout' | 'movement' | 'scene' | 'chaser';
 
 export interface AiPlanEntry {
   kind: AiTrackKind;
@@ -155,6 +158,8 @@ export interface AiPlanEntry {
   movementSpeed?: number;     // Hz 0.1-8 (optionnel)
   sceneId?: string;      // scene (résolue depuis la bibliothèque utilisateur)
   sceneName?: string;
+  chaserId?: string;     // chaser (résolu depuis la bibliothèque utilisateur)
+  chaserName?: string;
   fixtureIds?: string[];   // vide/absent = toutes les fixtures
   fixtureNames?: string[];
   label?: string;
@@ -199,7 +204,12 @@ export function fuzzyFindName(query: string, names: string[]): string | null {
     }
     if (score > bestScore) { bestScore = score; best = n; }
   }
-  return bestScore > 0 ? best : null;
+  // Majorité STRICTE des tokens du plus petit côté : « Chaser Mariage » ne doit
+  // PAS matcher « Chaser Refrain » sur le seul mot « chaser » (contrat
+  // « jamais deviné » — une moitié de nom commune est une ambiguïté, pas un
+  // synonyme). Les chemins exact/contains gardent les cas simples.
+  if (!best || bestScore * 2 <= Math.min(qt.length, normName(best).split(' ').filter(Boolean).length)) return null;
+  return best;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -216,6 +226,9 @@ export function buildSystemPrompt(ctx: AiContext): string {
     // Bibliothèque de scènes UTILISATEUR (looks complets programmés) — le type
     // « scene » les référence par nom (résolution floue côté validation).
     scenes_utilisateur: (ctx.scenes ?? []).map(s => ({ nom: s.name })),
+    // Bibliothèque de CHASERS utilisateur — le type « chaser » les référence
+    // par nom (séquences programmées : étapes, couleurs, mouvement).
+    chasers_utilisateur: (ctx.chasers ?? []).map(c => ({ nom: c.name })),
     // Transitoires audio détectés (attaques/coups) — alignement des blocs sur
     // les VRAIS événements sonores quand l'utilisateur décrit un son.
     onsets_audio_detectes_secondes: (ctx.onsets ?? []).slice(0, 80),
@@ -255,6 +268,7 @@ Champs spécifiques par type :
 - blackout: "fixtures":["<noms>"] (obligatoire — quelles fixtures rendre inactives)
 - movement: "motif":"<sweep|circle|wave|figure8|zigzag|diamond|spiral|heartbeat|bounce|randomWalk|static|panOnly|tiltOnly>" (obligatoire), "amplitude":0-100 optionnel, "vitesse" Hz optionnel
 - scene   : "scene":"<nom de la liste scenes_utilisateur>" (obligatoire)
+- chaser  : "chaser":"<nom de la liste chasers_utilisateur>" (obligatoire)
 - "libelle" optionnel pour nommer le bloc.
 
 QUAND UTILISER « scene » : une scène utilisateur est un LOOK COMPLET programmé
@@ -262,6 +276,10 @@ QUAND UTILISER « scene » : une scène utilisateur est un LOOK COMPLET programm
 quand l'utilisateur demande « une de mes scènes », « un look programmé »,
 « mon truc pour le refrain », ou veut réutiliser un préréglage existant.
 Pour un réglage fin (juste une couleur, juste un dimmer), préfère color/dimmer.
+
+QUAND UTILISER « chaser » : un chaser utilisateur est une SÉQUENCE programmée
+(étapes qui défilent : couleurs/mouvements enchaînés). Utilise-le pour
+« mon chaser X », « une séquence programmée », « fais défiler mes étapes ».
 
 EXEMPLE (à ${ctx.bpm} bpm, « intro mesures 1 à 8 : washs en cercle bleu, dimmer 80 % ») :
 {"entries":[{"type":"efx","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"effet":"<effet cercle de la liste>","fixtures":["<wash>"]},{"type":"color","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"couleur":"#0000ff","fixtures":["<wash>"]},{"type":"dimmer","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"valeur":80,"fixtures":["<wash>"]}]}
@@ -285,7 +303,13 @@ export function extractJson(content: string): any {
   return JSON.parse(body.slice(start, end + 1));
 }
 
-export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiContext): Promise<any> {
+/**
+ * Appel bas niveau « compatible OpenAI » — partagé par les deux builders
+ * (QuickShow `callAiProvider` et ShowManager `callShowAiProvider`) :
+ * POST {base}/chat/completions, Bearer, réponse choices[0].message.content
+ * extraite en JSON (extractJson gère les fences markdown).
+ */
+export async function chatCompletion(cfg: AiConfig, systemPrompt: string, userText: string): Promise<any> {
   // trim() : une espace collée à l'URL ou au modèle (copié-collé du dashboard)
   // produirait une fetch relative ou un modèle inconnu sans message clair.
   const base = (cfg.baseUrl?.trim() || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
@@ -295,7 +319,7 @@ export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiCon
     model,
     temperature: 0.4,
     messages: [
-      { role: 'system', content: buildSystemPrompt(ctx) },
+      { role: 'system', content: systemPrompt },
       { role: 'user', content: userText },
     ],
   });
@@ -320,12 +344,16 @@ export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiCon
   return extractJson(content);
 }
 
+export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiContext): Promise<any> {
+  return chatCompletion(cfg, buildSystemPrompt(ctx), userText);
+}
+
 // ═══════════════════════════════════════════════════════════
 // Validation déterministe du plan
 // ═══════════════════════════════════════════════════════════
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout', 'movement', 'scene'];
+const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout', 'movement', 'scene', 'chaser'];
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -366,6 +394,7 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
         : kindRaw.startsWith('bl') ? 'blackout'
         : kindRaw.startsWith('mov') || kindRaw.startsWith('mvt') ? 'movement'
         : kindRaw === 'scn' || kindRaw.startsWith('scen') ? 'scene'
+        : kindRaw === 'chase' || kindRaw === 'ch' || kindRaw.startsWith('chas') ? 'chaser'
         : (kindRaw === 'effect' || kindRaw === 'efx' || kindRaw === 'mouvement') ? (kindRaw === 'efx' || kindRaw === 'effect' ? 'efx' : 'movement')
         : null
     ) as AiTrackKind | null;
@@ -399,10 +428,15 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
         //    → « les wash » / « washs » cible TOUS les washs (promesse du
         //    prompt système — sinon un pluriel ne ciblait qu'UNE fixture).
         if (hits.length === 0) {
+          // Le type est normalisé SANS espace ('led_par' → 'ledpar') : la requête
+          // « led par » (deux mots) doit matcher le type — sinon seul le fuzzy
+          // par mots-clés (ambigu) restait, et il vient d'être rendu strict.
+          const nqCompact = nq.replace(/ /g, '');
           hits = ctx.fixtures.filter(f => {
             const nn = normName(f.name);
-            const nt = normName(f.type || '');
-            return (nn.length > 0 && (nn.includes(nq) || nq.includes(nn))) || (nt.length > 0 && nt.includes(nq));
+            const nt = normName(f.type || '').replace(/ /g, '');
+            return (nn.length > 0 && (nn.includes(nq) || nq.includes(nn)))
+              || (nt.length > 0 && nqCompact.length > 0 && nt.includes(nqCompact));
           });
         }
         // 3) Dernier recours : fuzzy par mots-clés (un seul résultat)
@@ -494,6 +528,28 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
       if (!sc) { dropped.push({ reason: `scène inconnue « ${q} »`, raw: item }); continue; }
       base.sceneId = sc.id;
       base.sceneName = matchName;
+    } else if (kind === 'chaser') {
+      // Chaser UTILISATEUR — résolution par nom (exact → flou) sur la
+      // bibliothèque réelle ; un chaser inventé est rejeté.
+      const q = it.chaser ?? it.sequence ?? it.nom_chaser ?? it.chaserName;
+      if (typeof q !== 'string' || !q.trim()) {
+        dropped.push({ reason: 'nom de chaser manquant', raw: item });
+        continue;
+      }
+      const chaserNames = (ctx.chasers ?? []).map(c => c.name);
+      if (chaserNames.length === 0) {
+        dropped.push({ reason: 'aucun chaser utilisateur dans la bibliothèque', raw: item });
+        continue;
+      }
+      const matchName = fuzzyFindName(q, chaserNames);
+      if (!matchName) {
+        dropped.push({ reason: `chaser inconnu « ${q} »`, raw: item });
+        continue;
+      }
+      const ch = (ctx.chasers ?? []).find(c => c.name === matchName);
+      if (!ch) { dropped.push({ reason: `chaser inconnu « ${q} »`, raw: item }); continue; }
+      base.chaserId = ch.id;
+      base.chaserName = matchName;
     } else if (kind === 'blackout') {
       // Blackout : les cibles sont OBLIGATOIRES (sinon on éteindrait tout le monde)
       if (!fixtureIds || fixtureIds.length === 0) {

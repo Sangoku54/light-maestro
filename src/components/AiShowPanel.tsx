@@ -18,14 +18,24 @@ import {
   loadAiConfig, saveAiConfig, callAiProvider, validatePlan, extractJson,
   type AiConfig, type AiContext, type AiPlanResult, type AiTrackKind,
 } from '../utils/ai-show-builder';
+import {
+  callShowAiProvider, validateShowPlan,
+  type ShowAiContext, type ShowAiPlanResult, type ShowAiKind,
+} from '../utils/show-ai-builder';
 
 interface AiShowPanelProps {
   open: boolean;
   onClose: () => void;
+  /**
+   * 'quick' (défaut) : assistant QuickShow — pistes fines (couleur/dimmer/…).
+   * 'show' : assistant SHOW MANAGER — items référencés par resourceId
+   * (scènes, chasers, effets, slots de banques pré-programmées 6×4×32).
+   */
+  variant?: 'quick' | 'show';
   /** Contexte du show en cours de conception (durée, bpm, sections, fixtures, effets). */
-  context: AiContext;
+  context: AiContext | ShowAiContext;
   /** Applique le plan validé (l'appelant écrit dans ses pistes + pushHistory). */
-  onApply: (plan: AiPlanResult) => void;
+  onApply: (plan: AiPlanResult | ShowAiPlanResult) => void;
 }
 
 const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: string }> = {
@@ -36,6 +46,7 @@ const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: strin
   blackout: { icon: '⚫', label: 'Blackout', color: 'text-slate-300' },
   movement: { icon: '🎥', label: 'Mouvement', color: 'text-blue-300' },
   scene: { icon: '🎭', label: 'Scène', color: 'text-rose-300' },
+  chaser: { icon: '🌀', label: 'Chaser', color: 'text-amber-300' },
 };
 
 /** Providers prédéfinis — un seul modèle par requête suffit (tâche de
@@ -55,6 +66,15 @@ const PROVIDER_PRESETS: { label: string; baseUrl: string; model: string }[] = [
   { label: 'Personnalisé…', baseUrl: '', model: '' },
 ];
 
+const SHOW_KIND_META: Record<ShowAiKind, { icon: string; label: string; color: string }> = {
+  scene: { icon: '🎭', label: 'Scène', color: 'text-rose-300' },
+  chaser: { icon: '🌀', label: 'Chaser', color: 'text-amber-300' },
+  efx: { icon: '✨', label: 'Effet', color: 'text-cyan-300' },
+  bankloop: { icon: '🎰', label: 'Banque', color: 'text-emerald-300' },
+};
+
+const describeShowEntry = (e: ShowAiPlanResult['entries'][number]): string => e.name || e.resourceId;
+
 const fmtTime = (s: number) => {
   const m = Math.floor(s / 60);
   const sec = s - m * 60;
@@ -73,16 +93,18 @@ const describeEntry = (e: AiPlanResult['entries'][number]): string => {
     case 'blackout': return `👁 ×${e.fixtureIds?.length ?? 0} · ${target}`;
     case 'movement': return `${e.movementPattern}${e.movementAmplitude !== undefined ? ` · amp ${e.movementAmplitude}%` : ''}${e.movementSpeed !== undefined ? ` · ${e.movementSpeed}Hz` : ''} · ${target}`;
     case 'scene': return `${e.sceneName ?? '?'}${e.fixtureNames && e.fixtureNames.length > 0 ? ` · ${e.fixtureNames.slice(0, 3).join(', ')}` : ''}`;
+    case 'chaser': return `${e.chaserName ?? '?'}${e.fixtureNames && e.fixtureNames.length > 0 ? ` · ${e.fixtureNames.slice(0, 3).join(', ')}` : ''}`;
   }
 };
 
-export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context, onApply }) => {
+export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant = 'quick', context, onApply }) => {
+  const isShow = variant === 'show';
   const [text, setText] = useState('');
   const [cfg, setCfg] = useState<AiConfig>(() => loadAiConfig());
   const [showCfg, setShowCfg] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [result, setResult] = useState<AiPlanResult | null>(null);
+  const [result, setResult] = useState<AiPlanResult | ShowAiPlanResult | null>(null);
   // Feedback de sauvegarde : le bouton était Muet (aucun retour visuel →
   // « le bouton ne marche pas » alors qu'il enregistrait). Feedback + auto-save.
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
@@ -101,7 +123,9 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
     setPasteError(null);
     try {
       const raw = extractJson(pasteText);
-      const plan = validatePlan(raw, context);
+      const plan = isShow
+        ? validateShowPlan(raw, context as ShowAiContext)
+        : validatePlan(raw, context as AiContext);
       setResult(plan);
       if (plan.entries.length === 0) {
         setPasteError('Aucun bloc valide dans ce JSON — motifs de rejet ci-dessous.');
@@ -109,7 +133,7 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
     } catch (e) {
       setPasteError(e instanceof Error ? e.message : String(e));
     }
-  }, [pasteText, context]);
+  }, [pasteText, context, isShow]);
 
   useEffect(() => {
     if (open) { setCfg(loadAiConfig()); setError(null); }
@@ -140,8 +164,12 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
     setError(null);
     setResult(null);
     try {
-      const raw = await callAiProvider(cfg, text.trim(), context);
-      const plan = validatePlan(raw, context);
+      const raw = isShow
+        ? await callShowAiProvider(cfg, text.trim(), context as ShowAiContext)
+        : await callAiProvider(cfg, text.trim(), context as AiContext);
+      const plan = isShow
+        ? validateShowPlan(raw, context as ShowAiContext)
+        : validatePlan(raw, context as AiContext);
       setResult(plan);
       if (plan.entries.length === 0) {
         setError('Aucun bloc valide dans la réponse — voir les motifs de rejet ci-dessous.');
@@ -151,7 +179,7 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
     } finally {
       setLoading(false);
     }
-  }, [text, cfg, context, loading]);
+  }, [text, cfg, context, loading, isShow]);
 
   const apply = useCallback(() => {
     if (!result || result.entries.length === 0) return;
@@ -173,7 +201,9 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
         <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800 sticky top-0 bg-[#141420] z-10">
           <div className="flex items-center gap-2">
             <span className="text-base">✨</span>
-            <span className="text-sm font-semibold text-purple-200">Assistant IA — conception</span>
+            <span className="text-sm font-semibold text-purple-200">
+              {isShow ? 'Assistant IA — Show Manager' : 'Assistant IA — conception'}
+            </span>
             <span className="text-[9px] text-gray-500 uppercase tracking-wider">texte → blocs</span>
           </div>
           <button onClick={onClose} className="text-gray-500 hover:text-white text-sm">✕</button>
@@ -185,7 +215,9 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
             value={text}
             onChange={e => setText(e.target.value)}
             rows={3}
-            placeholder={'Exemple : « pendant l\'intro (mesures 1 à 8), seulement les wash : effet cercle, couleur bleu, dimmer 80 %. Au drop, strobe 12 Hz sur tout le monde. »'}
+            placeholder={isShow
+              ? 'Exemple : « commence par un slot EDM Effets pendant 30 s, puis ma scène Intro au milieu, et finis sur mon chaser Refrain. »'
+              : 'Exemple : « pendant l\'intro (mesures 1 à 8), seulement les wash : effet cercle, couleur bleu, dimmer 80 %. Au drop, strobe 12 Hz sur tout le monde. »'}
             className="w-full px-3 py-2 bg-gray-900 border border-gray-700 rounded-lg text-xs text-gray-200 placeholder-gray-600 focus:border-purple-600 focus:outline-none resize-y"
             disabled={loading}
           />
@@ -301,7 +333,9 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
                 value={pasteText}
                 onChange={e => setPasteText(e.target.value)}
                 rows={5}
-                placeholder={'{"entries":[{"type":"color","debut":0,"fin":15,"couleur":"#0000ff","couleur_fin":"#ffff00","fixtures":["wash"]}]}'}
+                placeholder={isShow
+                  ? '{"entries":[{"type":"bankloop","debut":0,"fin":30,"pack":"EDM","banque":"Effets","slot":5}]}'
+                  : '{"entries":[{"type":"color","debut":0,"fin":15,"couleur":"#0000ff","couleur_fin":"#ffff00","fixtures":["wash"]}]}'}
                 className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-[10px] font-mono text-gray-300 focus:border-cyan-600 focus:outline-none resize-y"
               />
               <div className="flex gap-2">
@@ -341,13 +375,18 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
                 Aperçu — {result.entries.length} bloc(s) proposé(s)
               </div>
               {result.entries.map((e, i) => {
-                const meta = KIND_META[e.kind];
+                const meta = isShow
+                  ? SHOW_KIND_META[(e as ShowAiPlanResult['entries'][number]).kind]
+                  : KIND_META[(e as AiPlanResult['entries'][number]).kind];
+                const desc = isShow
+                  ? describeShowEntry(e as ShowAiPlanResult['entries'][number])
+                  : describeEntry(e as AiPlanResult['entries'][number]);
                 return (
                   <div key={i} className="flex items-center gap-2 px-2.5 py-1.5 rounded-lg bg-gray-900/60 border border-gray-800">
                     <span className="text-sm">{meta.icon}</span>
                     <span className={`text-[10px] font-semibold w-16 ${meta.color}`}>{meta.label}</span>
                     <span className="text-[10px] font-mono text-gray-400">{fmtTime(e.time)} → {fmtTime(e.endTime)}</span>
-                    <span className="text-[10px] text-gray-300 flex-1 truncate" title={describeEntry(e)}>{describeEntry(e)}</span>
+                    <span className="text-[10px] text-gray-300 flex-1 truncate" title={desc}>{desc}</span>
                   </div>
                 );
               })}
