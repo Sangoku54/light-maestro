@@ -345,13 +345,28 @@ export async function chatCompletion(cfg: AiConfig, systemPrompt: string, userTe
   }
   if (!res.ok) {
     const detail = (await res.text().catch(() => '')).slice(0, 240);
-    // Certains providers/modèles rejettent response_format → on n'a pas besoin
-    // de repli ici : on ne l'envoie déjà pas (compatibilité Ollama/LM Studio).
+    // Erreurs HTTP traduites en actions concrètes (l'utilisateur a déjà été
+    // bloqué par un nom de modèle refusé silencieusement par le provider).
+    if (res.status === 401 || res.status === 403) {
+      throw new Error(`Clé API refusée (HTTP ${res.status}) — vérifiez la clé dans ⚙️ Provider IA. ${detail}`);
+    }
+    if (res.status === 404) {
+      throw new Error(`Modèle ou URL introuvable (HTTP 404) — vérifiez le NOM DU MODÈLE et l'URL de base dans ⚙️ Provider IA (le provider doit proposer ce modèle pour votre compte). ${detail}`);
+    }
+    if (res.status === 429) {
+      throw new Error(`Limite de débit atteinte (HTTP 429) — attendez quelques secondes puis « Générer » à nouveau.`);
+    }
     throw new Error(`HTTP ${res.status} — ${detail}`);
   }
   const json = await res.json().catch(() => { throw new Error('Réponse non-JSON du provider'); });
   const content = json?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') throw new Error('Format de réponse inattendu (choices[0].message.content absent)');
+  if (typeof content !== 'string') {
+    const reason = json?.choices?.[0]?.finish_reason;
+    throw new Error(reason === 'length'
+      ? 'Réponse coupée (max_tokens atteint) — réessayez avec une demande plus courte.'
+      : 'Format de réponse inattendu (choices[0].message.content absent)');
+  }
+  if (!content.trim()) throw new Error('Réponse vide du modèle — réessayez, ou changez de modèle dans ⚙️ Provider IA.');
   return extractJson(content);
 }
 
