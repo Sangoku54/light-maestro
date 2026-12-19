@@ -34,6 +34,7 @@ const KIND_META: Record<AiTrackKind, { icon: string; label: string; color: strin
   strobe: { icon: '⚡', label: 'Strobe', color: 'text-purple-300' },
   efx: { icon: '✨', label: 'Effet', color: 'text-cyan-300' },
   blackout: { icon: '⚫', label: 'Blackout', color: 'text-slate-300' },
+  movement: { icon: '🎥', label: 'Mouvement', color: 'text-blue-300' },
 };
 
 /** Providers prédéfinis — un seul modèle par requête suffit (tâche de
@@ -69,6 +70,7 @@ const describeEntry = (e: AiPlanResult['entries'][number]): string => {
     case 'strobe': return `${e.speed} Hz${e.endSpeed !== undefined ? '→' + e.endSpeed + ' Hz' : ''} · ${target}`;
     case 'efx': return `${e.effectName}${e.pattern ? ` (${e.pattern})` : ''} · ${target}`;
     case 'blackout': return `👁 ×${e.fixtureIds?.length ?? 0} · ${target}`;
+    case 'movement': return `${e.movementPattern}${e.movementAmplitude !== undefined ? ` · amp ${e.movementAmplitude}%` : ''}${e.movementSpeed !== undefined ? ` · ${e.movementSpeed}Hz` : ''} · ${target}`;
   }
 };
 

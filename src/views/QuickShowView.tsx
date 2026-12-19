@@ -14,7 +14,7 @@ import { ColorPickerModal } from '../components/ColorPickerModal';
 import { AudioFileUpload, useAudioFileLoader } from '../hooks/useAudioFileLoader';
 import { TrackAnalysis, TrackSection, SECTION_COLORS, keyToPalette, SectionAnalysis, AtmosphereType } from '../hooks/audio-analysis';
 import type { GenreProfile } from '../hooks/audio-analysis';
-import { computeFixtureTrackOverrides, computeEfxOverrides, type FixtureTrack } from '../hooks/fixture-tracks';
+import { computeFixtureTrackOverrides, computeEfxOverrides, createFixtureTrack, type FixtureTrack, type MovementBlock } from '../hooks/fixture-tracks';
 import { loadFixtureDefinitions, clearFixtureDefCache, type DmxCue, type DmxFixtureDefinition, SECTION_MIN_INTENSITY } from '../hooks/dmx-cues';
 import { findIncompatibleFixtures } from '../hooks/rgb-matrix-playback';
 import { useDmxPlayback, computeDmxForCue, computeColorTrackColors, type ColorTrackRef, type DimmerTrackRef, computeDimmerTrackOverrides, computeStrobeTrackOverrides, computeChaserTrackOverrides, type ChaserTrackRef, computeSceneTrackOverrides, computeShowTrackOverrides } from '../hooks/dmx-playback';
@@ -44,7 +44,7 @@ import { MasterClockBar } from '../components/MasterClockBar';
 import type { StageScene } from '../stores/showStore';
 import { AutoLoopsPanel } from './AutoLoopsPanel';
 import { AiShowPanel } from '../components/AiShowPanel';
-import type { AiContext, AiPlanResult, AiPlanEntry } from '../utils/ai-show-builder';
+import { extractOnsetTimes, type AiContext, type AiPlanResult, type AiPlanEntry } from '../utils/ai-show-builder';
 import { QuickResourceLibrary, type QuickLibraryKind } from '../components/QuickResourceLibrary';
 import { THEME_PACKS } from '../engine/autoloop-themes';
 import { Stage3D } from './Stage3D';
@@ -4500,6 +4500,10 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       sections: (sections || []).map(s => ({ type: s.type, start: s.startTime, end: s.endTime })),
       fixtures: (patchedFixtures || []).map(f => ({ id: f.id, name: f.name, tier: f.tier, type: f.fixtureType })),
       effects: (effectEntities || []).map(e => ({ id: e.id, name: e.name, pattern: e.pattern || '' })),
+      // Transitoires audio détectés (attaques/coups) — le LLM aligne les blocs
+      // sur les VRAIS événements sonores (tirs, impacts…) au lieu des heures
+      // déclarées à la main.
+      onsets: extractOnsetTimes(resolvedAnalysis?.onsetCurve),
     };
   }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm]);
 
@@ -4646,7 +4650,40 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         return next;
       });
     }
-  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks]);
+
+    // ── Mouvement (fixture tracks — movementBlocks) ──
+    // Les fixtures tracks sont la couche « blocs utilisateur » à priorité
+    // AUTOSCRIPT dans le playback (trackMovement) : le mouvement IA est donc
+    // honoré tel quel pendant la lecture. resolveTrackTargets ne connaît pas
+    // « all » → '__all__' crée UNE piste par fixture patchée.
+    const moveEntries = plan.entries.filter(e => e.kind === 'movement');
+    if (moveEntries.length > 0) {
+      const fixtures = useShowStore.getState().patchedFixtures || [];
+      setFixtureTracks(prev => {
+        let next = prev;
+        for (const [k, entries] of groupBy(moveEntries)) {
+          const targetIds = k === '__all__' ? fixtures.map((f: any) => f.id) : k.split(',');
+          for (const fid of targetIds) {
+            const fx = fixtures.find((f: any) => f.id === fid);
+            const newBlocks: MovementBlock[] = entries.map(e => ({
+              id: genId('mvb'), time: e.time, endTime: e.endTime,
+              pattern: (e.movementPattern || 'sweep') as MovementBlock['pattern'],
+              amplitude: Math.round(Math.max(0, Math.min(100, e.movementAmplitude ?? 70)) * 2.55), // 0-100 % → 0-255
+              ...(e.movementSpeed !== undefined ? { speed: e.movementSpeed } : {}),
+            }));
+            const target = `fixture:${fid}`;
+            const existing = next.find(t => t.target === target);
+            if (existing) {
+              next = next.map(t => t.target === target ? { ...t, movementBlocks: appendAll(t.movementBlocks, newBlocks) } : t);
+            } else {
+              next = [...next, { ...createFixtureTrack(target, `AI ${fx?.name ?? fid}`), movementBlocks: newBlocks }];
+            }
+          }
+        }
+        return next;
+      });
+    }
+  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks, setFixtureTracks]);
 
   const handleLibraryPick = useCallback(async (kind: QuickLibraryKind, resource?: any) => {
     if (kind === 'blackout') {

@@ -64,13 +64,75 @@ export interface AiContext {
   sections: AiContextSection[];
   fixtures: AiContextFixture[];
   effects: AiContextEffect[];
+  /**
+   * Transitoires audio détectés (onsets : coups, percussions, attaques) en
+   * secondes — extraits de `TrackAnalysis.onsetCurve`. Permet au LLM d'aligner
+   * les blocs sur les VRAIS événements sonores (« tirs au loin » calés sur les
+   * transients réels) au lieu des heures déclarées à la main.
+   */
+  onsets?: number[];
 }
+
+/**
+ * Extrait les temps (secondes) des onsets d'une courbe binaire 10 Hz.
+ * Les frames actives contiguës sont regroupées en un événement (centre de la
+ * rafale) ; au-delà de `maxEvents`, décimation uniforme (préserve la
+ * répartition temporelle plutôt que de tronquer la fin du morceau).
+ */
+export function extractOnsetTimes(onsetCurve: number[] | undefined, maxEvents = 80, analysisRate = 10): number[] {
+  if (!Array.isArray(onsetCurve) || onsetCurve.length === 0) return [];
+  const times: number[] = [];
+  let runStart = -1;
+  for (let i = 0; i < onsetCurve.length; i++) {
+    const on = Number(onsetCurve[i]) > 0.5;
+    if (on && runStart < 0) runStart = i;
+    if (!on && runStart >= 0) {
+      times.push(((runStart + i - 1) / 2) / analysisRate); // centre de la rafale
+      runStart = -1;
+    }
+  }
+  if (runStart >= 0) times.push(runStart / analysisRate);
+  if (times.length > maxEvents) {
+    const step = times.length / maxEvents;
+    const out: number[] = [];
+    for (let k = 0; k < maxEvents; k++) out.push(times[Math.floor(k * step)]);
+    times.length = 0;
+    times.push(...out);
+  }
+  return times.map(t => Math.round(t * 10) / 10);
+}
+
+/**
+ * Motifs de mouvement acceptés (miroir de MovementBlock['pattern'] dans
+ * hooks/fixture-tracks.ts) + synonymes français/anglais pour le LLM.
+ */
+export const MOVEMENT_PATTERNS = [
+  'static', 'sweep', 'circle', 'bounce', 'wave', 'figure8', 'zigzag',
+  'diamond', 'spiral', 'heartbeat', 'randomWalk', 'panOnly', 'tiltOnly',
+] as const;
+export type MovementPatternName = typeof MOVEMENT_PATTERNS[number];
+
+const MOVEMENT_SYNONYMS: Record<string, MovementPatternName> = {
+  static: 'static', fixe: 'static', arret: 'static',
+  sweep: 'sweep', balayage: 'sweep', searchlight: 'sweep', projecteur: 'sweep',
+  helico: 'sweep', helicoptere: 'sweep', phare: 'sweep',
+  circle: 'circle', cercle: 'circle', rond: 'circle',
+  bounce: 'bounce', rebond: 'bounce',
+  wave: 'wave', vague: 'wave',
+  figure8: 'figure8', huit: 'figure8', figurehuit: 'figure8',
+  zigzag: 'zigzag',
+  diamond: 'diamond', diamant: 'diamond',
+  spiral: 'spiral', spirale: 'spiral',
+  heartbeat: 'heartbeat', pouls: 'heartbeat', cardiaque: 'heartbeat',
+  randomwalk: 'randomWalk', aleatoire: 'randomWalk', hasard: 'randomWalk',
+  panonly: 'panOnly', tiltOnly: 'tiltOnly',
+};
 
 // ═══════════════════════════════════════════════════════════
 // Plan (sortie validée du LLM)
 // ═══════════════════════════════════════════════════════════
 
-export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout';
+export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout' | 'movement';
 
 export interface AiPlanEntry {
   kind: AiTrackKind;
@@ -84,7 +146,10 @@ export interface AiPlanEntry {
   endSpeed?: number;
   effectId?: string;     // efx (résolu depuis la bibliothèque)
   effectName?: string;
-  pattern?: string;
+  pattern?: string;      // efx : motif de l'effet résolu
+  movementPattern?: MovementPatternName; // movement : motif de faisceau validé
+  movementAmplitude?: number; // 0-100 (défaut 70)
+  movementSpeed?: number;     // Hz 0.1-8 (optionnel)
   fixtureIds?: string[];   // vide/absent = toutes les fixtures
   fixtureNames?: string[];
   label?: string;
@@ -143,6 +208,9 @@ export function buildSystemPrompt(ctx: AiContext): string {
     sections: ctx.sections.map(s => ({ type: s.type, debut: Math.round(s.start * 10) / 10, fin: Math.round(s.end * 10) / 10 })),
     fixtures: ctx.fixtures.map(f => ({ nom: f.name, tier: f.tier, type: f.type })),
     effets: ctx.effects.map(e => ({ nom: e.name, pattern: e.pattern })),
+    // Transitoires audio détectés (attaques/coups) — alignement des blocs sur
+    // les VRAIS événements sonores quand l'utilisateur décrit un son.
+    onsets_audio_detectes_secondes: (ctx.onsets ?? []).slice(0, 80),
   };
   return `Tu es l'assistant création lumière de Light Maestro. Tu traduis une demande en FRANÇAIS (ou anglais) en BLOCS D'EFFETS Lumière pour une timeline.
 
@@ -159,6 +227,15 @@ CIBLES :
 - « les wash » / « washs » = fixtures dont le nom ou le type contient « wash ».
 - Si aucune cible n'est précisée, omets « fixtures » ( = toutes les fixtures).
 
+ALIGNEMENT SUR L'AUDIO :
+- « onsets_audio_detectes_secondes » = transitoires RÉELLEMENT détectés dans le morceau (coups, percussions, attaques, sons brusques).
+- Quand l'utilisateur décrit un son (tir, impact, hélicoptère, explosion…), aligne les blocs sur ces événements détectés (±0,3 s) s'ils existent près des heures indiquées ; sinon utilise les heures de l'utilisateur.
+
+MOTIFS DE MOUVEMENT (type « movement » — un faisceau qui bouge, pour les fixtures motorisées) :
+- sweep = balayage gauche↔droite (phares, searchlight, HÉLICOPTÈRE) ; circle = cercle ; wave = vague ondoyante ; figure8 = huit ; zigzag = angles vifs ; diamond = losange ; spiral = spirale ; heartbeat = pulsation régulière ; bounce = rebond saccadé ; randomWalk = erratique ; panOnly / tiltOnly = un seul axe ; static = fixe.
+- Synonymes acceptés : balayage→sweep, searchlight→sweep, hélicoptère→sweep, cercle→circle, rebond→bounce, huit→figure8, pouls→heartbeat, aléatoire→randomWalk, spirale→spiral, vague→wave, diamant→diamond.
+- Champs : « amplitude » optionnelle (0-100, défaut 70), « vitesse » optionnelle (Hz, 0.1-8 — omets pour la vitesse audio-reactive).
+
 SCHÉMA JSON STRICT (réponds UNIQUEMENT avec cet objet JSON, aucune autre texte) :
 {"entries":[{"type":"color|dimmer|strobe|efx|blackout","debut":<s>,"fin":<s>,...champs spécifiques...}],"note":"<optionnel, bref commentaire>"}
 
@@ -168,6 +245,7 @@ Champs spécifiques par type :
 - strobe  : "vitesse":1-25 (obligatoire, Hz), "vitesse_fin" optionnel
 - efx     : "effet":"<nom de la liste des effets>" (obligatoire)
 - blackout: "fixtures":["<noms>"] (obligatoire — quelles fixtures rendre inactives)
+- movement: "motif":"<sweep|circle|wave|figure8|zigzag|diamond|spiral|heartbeat|bounce|randomWalk|static|panOnly|tiltOnly>" (obligatoire), "amplitude":0-100 optionnel, "vitesse" Hz optionnel
 - "libelle" optionnel pour nommer le bloc.
 
 EXEMPLE (à ${ctx.bpm} bpm, « intro mesures 1 à 8 : washs en cercle bleu, dimmer 80 % ») :
@@ -232,7 +310,7 @@ export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiCon
 // ═══════════════════════════════════════════════════════════
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout'];
+const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout', 'movement'];
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -271,7 +349,8 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
         : kindRaw.startsWith('dim') ? 'dimmer'
         : kindRaw.startsWith('str') ? 'strobe'
         : kindRaw.startsWith('bl') ? 'blackout'
-        : (kindRaw === 'effect' || kindRaw === 'efx') ? 'efx'
+        : kindRaw.startsWith('mov') || kindRaw.startsWith('mvt') ? 'movement'
+        : (kindRaw === 'effect' || kindRaw === 'efx' || kindRaw === 'mouvement') ? (kindRaw === 'efx' || kindRaw === 'effect' ? 'efx' : 'movement')
         : null
     ) as AiTrackKind | null;
     if (!kind) { dropped.push({ reason: `type inconnu « ${kindRaw} »`, raw: item }); continue; }
@@ -358,6 +437,25 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
       base.effectId = eff?.id ?? '';
       base.effectName = matchName;
       base.pattern = eff?.pattern ?? '';
+    } else if (kind === 'movement') {
+      // Motif de faisceau — synonymes FR/EN résolus vers MOVEMENT_PATTERNS.
+      const qRaw = it.motif ?? it.pattern ?? it.mouvement ?? it.move;
+      if (qRaw === undefined || qRaw === null || String(qRaw).trim() === '') {
+        dropped.push({ reason: 'motif de mouvement manquant', raw: item });
+        continue;
+      }
+      const patternKey = normName(String(qRaw)).replace(/\s+/g, '');
+      const resolved = MOVEMENT_SYNONYMS[patternKey]
+        ?? (MOVEMENT_PATTERNS.find(p => normName(p) === patternKey) as MovementPatternName | undefined);
+      if (!resolved) {
+        dropped.push({ reason: `motif inconnu « ${qRaw} » (attendu : ${MOVEMENT_PATTERNS.join(', ')})`, raw: item });
+        continue;
+      }
+      base.movementPattern = resolved;
+      const amp = num(it.amplitude ?? it.amp);
+      base.movementAmplitude = amp !== null ? clamp(Math.round(amp), 0, 100) : 70;
+      const spd = num(it.vitesse ?? it.speed);
+      if (spd !== null) base.movementSpeed = clamp(spd, 0.1, 8);
     } else if (kind === 'blackout') {
       // Blackout : les cibles sont OBLIGATOIRES (sinon on éteindrait tout le monde)
       if (!fixtureIds || fixtureIds.length === 0) {

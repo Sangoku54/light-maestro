@@ -8,6 +8,7 @@
 import { describe, it, expect } from 'vitest';
 import {
   validatePlan, fuzzyFindName, extractJson, buildSystemPrompt, normName,
+  extractOnsetTimes,
   type AiContext,
 } from '../utils/ai-show-builder';
 
@@ -187,5 +188,101 @@ describe('buildSystemPrompt', () => {
     expect(p).toContain('Gobo light #1');
     expect(p).toContain('Circle Wash');
     expect(p).toContain('JSON');
+  });
+
+  it('embarque les onsets audio et la règle d alignement + les motifs de mouvement', () => {
+    const p = buildSystemPrompt({ ...CTX, onsets: [5.2, 16.3] });
+    expect(p).toContain('5.2');
+    expect(p).toContain('16.3');
+    expect(p).toContain('onsets_audio_detectes');
+    expect(p).toContain('movement');
+    expect(p).toContain('sweep');
+  });
+});
+
+describe('extractOnsetTimes — transitoires audio → temps', () => {
+  it('regroupe les frames actives contiguës en un événement (centre)', () => {
+    // 10 Hz : frames 50-52 actives (5.0-5.2 s) → centre ≈ 5.1 s
+    const curve = new Array(100).fill(0);
+    curve[50] = 1; curve[51] = 1; curve[52] = 1;
+    const times = extractOnsetTimes(curve);
+    expect(times).toHaveLength(1);
+    expect(times[0]).toBeCloseTo(5.1, 1);
+  });
+
+  it('deux rafales séparées → deux événements', () => {
+    const curve = new Array(200).fill(0);
+    curve[49] = 1; // ~5.0 s
+    curve[159] = 1; curve[160] = 1; // ~16 s
+    const times = extractOnsetTimes(curve);
+    expect(times).toHaveLength(2);
+    expect(times[0]).toBeCloseTo(4.9, 1);
+    // centre de la rafale 15.95 → arrondi 0.1 s → 16.0
+    expect(times[1]).toBeGreaterThanOrEqual(15.9);
+    expect(times[1]).toBeLessThanOrEqual(16.1);
+  });
+
+  it('courbe vide / absente → []', () => {
+    expect(extractOnsetTimes(undefined)).toEqual([]);
+    expect(extractOnsetTimes([])).toEqual([]);
+  });
+
+  it('décimation uniforme au-delà du max (répartition temporelle préservée)', () => {
+    // 500 événements → max 10 : le dernier doit rester proche de la fin
+    const curve: number[] = [];
+    for (let i = 0; i < 5000; i++) curve.push(i % 10 === 0 ? 1 : 0);
+    const times = extractOnsetTimes(curve, 10);
+    expect(times).toHaveLength(10);
+    expect(times[0]).toBeLessThanOrEqual(0.5);
+    expect(times[9]).toBeGreaterThan(45);
+  });
+});
+
+describe('validatePlan — mouvement', () => {
+  it('motif exact conservé + amplitude par défaut 70', () => {
+    const r = validatePlan({
+      entries: [{ type: 'movement', debut: 5, fin: 8, motif: 'sweep' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].movementPattern).toBe('sweep');
+    expect(r.entries[0].movementAmplitude).toBe(70);
+  });
+
+  it('synonymes français résolus (hélicoptère → sweep, huit → figure8)', () => {
+    const r = validatePlan({
+      entries: [
+        { type: 'movement', debut: 5, fin: 8, motif: 'hélicoptère' },
+        { type: 'movement', debut: 9, fin: 12, motif: 'Huit' },
+        { type: 'movement', debut: 13, fin: 16, motif: 'balayage' },
+      ],
+    }, CTX);
+    expect(r.entries.map(e => e.movementPattern)).toEqual(['sweep', 'figure8', 'sweep']);
+  });
+
+  it('motif inconnu → rejet avec raison', () => {
+    const r = validatePlan({
+      entries: [{ type: 'movement', debut: 5, fin: 8, motif: 'danse macabre' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/motif inconnu/i);
+  });
+
+  it('amplitude bornée 0-100, vitesse bornée 0.1-8', () => {
+    const r = validatePlan({
+      entries: [
+        { type: 'movement', debut: 0, fin: 5, motif: 'wave', amplitude: 450, vitesse: 99 },
+        { type: 'movement', debut: 5, fin: 10, motif: 'circle', amplitude: -20 },
+      ],
+    }, CTX);
+    expect(r.entries[0].movementAmplitude).toBe(100);
+    expect(r.entries[0].movementSpeed).toBe(8);
+    expect(r.entries[1].movementAmplitude).toBe(0);
+  });
+
+  it('mouvement sur les wash : cibles résolues par catégorie', () => {
+    const r = validatePlan({
+      entries: [{ type: 'movement', debut: 5, fin: 8, motif: 'sweep', fixtures: ['wash'] }],
+    }, CTX);
+    expect(r.entries[0].fixtureIds).toEqual(['f2', 'f3']);
   });
 });
