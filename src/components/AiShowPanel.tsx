@@ -375,6 +375,11 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
               <div className="text-[10px] text-gray-400 uppercase tracking-wider">
                 Aperçu — {result.entries.length} bloc(s) proposé(s)
               </div>
+              {(result as { note?: string }).note && (
+                <div className="text-[10px] text-gray-400 italic leading-relaxed px-0.5">
+                  💬 {(result as { note?: string }).note}
+                </div>
+              )}
               {result.entries.map((e, i) => {
                 const meta = isShow
                   ? SHOW_KIND_META[(e as ShowAiPlanResult['entries'][number]).kind]

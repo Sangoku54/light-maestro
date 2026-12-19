@@ -168,6 +168,8 @@ export interface AiPlanEntry {
 export interface AiPlanResult {
   entries: AiPlanEntry[];
   dropped: { reason: string; raw: unknown }[];
+  /** Intentions déclarées par le LLM (tronqué 300 car.) — affichées dans l'aperçu. */
+  note?: string;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -571,5 +573,6 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
 
   // Tri chronologique (application en ordre)
   entries.sort((a, b) => a.time - b.time);
-  return { entries, dropped };
+  const note = typeof raw?.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 300) : undefined;
+  return { entries, dropped, note };
 }

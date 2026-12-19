@@ -161,6 +161,14 @@ describe('validateShowPlan — temps et robustesse', () => {
     expect(r.dropped[0].reason).toMatch(/type inconnu/i);
   });
 
+  it('note du LLM transmise (aperçu transparent)', () => {
+    const r = validateShowPlan({
+      entries: [{ type: 'efx', debut: 0, fin: 10, effet: 'circle wash' }],
+      note: 'Introduction douce puis montée',
+    }, CTX);
+    expect(r.note).toBe('Introduction douce puis montée');
+  });
+
   it('entries triées par temps', () => {
     const r = validateShowPlan({
       entries: [

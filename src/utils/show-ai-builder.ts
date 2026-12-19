@@ -49,6 +49,8 @@ export interface ShowAiPlanEntry {
 export interface ShowAiPlanResult {
   entries: ShowAiPlanEntry[];
   dropped: { reason: string; raw: unknown }[];
+  /** Intentions déclarées par le LLM (tronqué 300 car.) — affichées dans l'aperçu. */
+  note?: string;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -240,5 +242,6 @@ export function validateShowPlan(raw: any, ctx: ShowAiContext): ShowAiPlanResult
   }
 
   entries.sort((a, b) => a.time - b.time);
-  return { entries, dropped };
+  const note = typeof raw?.note === 'string' && raw.note.trim() ? raw.note.trim().slice(0, 300) : undefined;
+  return { entries, dropped, note };
 }
