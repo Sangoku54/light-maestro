@@ -71,6 +71,7 @@ const SHOW_KIND_META: Record<ShowAiKind, { icon: string; label: string; color: s
   chaser: { icon: '🌀', label: 'Chaser', color: 'text-amber-300' },
   efx: { icon: '✨', label: 'Effet', color: 'text-cyan-300' },
   bankloop: { icon: '🎰', label: 'Banque', color: 'text-emerald-300' },
+  matrix: { icon: '🔢', label: 'Matrice', color: 'text-indigo-300' },
 };
 
 const describeShowEntry = (e: ShowAiPlanResult['entries'][number]): string => e.name || e.resourceId;

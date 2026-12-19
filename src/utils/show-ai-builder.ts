@@ -24,15 +24,18 @@ export interface ShowAiContext {
   scenes: { id: string; name: string }[];
   chasers: { id: string; name: string }[];
   effects: { id: string; name: string; pattern?: string }[];
+  matrices?: { id: string; name: string; pattern?: string }[];  // matrices RGB
   bankPacks: { id: string; label: string }[];   // THEME_PACKS (6)
   bankLabels: string[];                            // BANK_THEMES (4 libellés)
+  /** Blocs DÉJÀ posés sur la timeline (l'IA complète au lieu d'empiler). */
+  existing?: { kind: string; time: number; endTime: number; name: string }[];
 }
 
 // ═══════════════════════════════════════════════════════════
 // Plan
 // ═══════════════════════════════════════════════════════════
 
-export type ShowAiKind = 'scene' | 'chaser' | 'efx' | 'bankloop';
+export type ShowAiKind = 'scene' | 'chaser' | 'efx' | 'bankloop' | 'matrix';
 
 export interface ShowAiPlanEntry {
   kind: ShowAiKind;
@@ -58,8 +61,13 @@ export function buildShowSystemPrompt(ctx: ShowAiContext): string {
     scenes: ctx.scenes.map(s => ({ nom: s.name })),
     chasers: ctx.chasers.map(c => ({ nom: c.name })),
     effets: ctx.effects.map(e => ({ nom: e.name, motif: e.pattern || '' })),
+    matrices_rgb: (ctx.matrices ?? []).map(m => ({ nom: m.name, motif: m.pattern || '' })),
     banques_packs: ctx.bankPacks.map(p => ({ id: p.id, nom: p.label })),
     banques_categories: ctx.bankLabels,
+    // Blocs déjà sur la timeline : l'IA doit COMPLÉTER le show, pas réécrire
+    // par-dessus (sauf demande explicite de l'utilisateur).
+    blocs_deja_places: (ctx.existing ?? []).slice(0, 60)
+      .map(b => `${b.kind} ${Math.round(b.time)}-${Math.round(b.endTime)}s : ${b.name}`),
   };
   return `Tu es l'assistant création lumière de Light Maestro pour le SHOW MANAGER. Tu traduis une demande en FRANÇAIS (ou anglais) en BLOCS posés sur la timeline d'un show.
 
@@ -74,6 +82,8 @@ TYPES DE BLOCS (les SEULES ressources possibles — tout dans les listes ci-dess
 - scene    : "scene":"<nom>" — un look complet programmé par l'utilisateur.
 - chaser   : "chaser":"<nom>" — une séquence programmée (étapes défilantes).
 - efx      : "effet":"<nom>" — un effet programmé.
+- matrix   : "matrice":"<nom de la liste matrices_rgb>" (obligatoire) — une matrice
+             RGB programmée (le moteur rgb-matrix la rend pendant la plage).
 - bankloop : "pack":"<nom ou id d'un pack>","banque":"<une des 4 catégories>","slot":<1-32 optionnel, défaut 1>
              — un slot des BANQUES PRÉ-PROGRAMMÉES (6 packs thématiques × 4 banques × 32 slots).
              Exemple : {"type":"bankloop","debut":0,"fin":30,"pack":"EDM","banque":"Effets","slot":5}.
@@ -85,7 +95,10 @@ RÈGLES :
 - N'utilise QUE des noms de la liste (approximations tolérées, préfère les noms exacts).
 - Une ressource introuvable sera rejetée — ne jamais inventer.
 - "libelle" optionnel pour nommer le bloc.
-- Pour un show instrumental/démo sans audio, place les blocs sur toute la durée demandée.`;
+- Pour un show instrumental/démo sans audio, place les blocs sur toute la durée demandée.
+- "blocs_deja_places" liste ce qui EST DÉJÀ sur la timeline : complète-le (trous,
+  transitions, fin) au lieu de réécrire les mêmes plage/ressource — sauf si
+  l'utilisateur demande explicitement de refaire un passage.`;
 }
 
 // ═══════════════════════════════════════════════════════════
@@ -102,7 +115,7 @@ export async function callShowAiProvider(cfg: AiConfig, userText: string, ctx: S
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
-const SHOW_KINDS: ShowAiKind[] = ['scene', 'chaser', 'efx', 'bankloop'];
+const SHOW_KINDS: ShowAiKind[] = ['scene', 'chaser', 'efx', 'bankloop', 'matrix'];
 
 /** Résout un pack de banques par id OU libellé (insensible casse/accents). */
 function resolveBankPack(q: string, packs: { id: string; label: string }[]): string | null {
@@ -166,6 +179,7 @@ export function validateShowPlan(raw: any, ctx: ShowAiContext): ShowAiPlanResult
         : kindRaw.startsWith('chas') || kindRaw === 'chase' || kindRaw === 'ch' ? 'chaser'
         : kindRaw.startsWith('ef') || kindRaw === 'effect' ? 'efx'
         : kindRaw.startsWith('bank') ? 'bankloop'
+        : kindRaw.startsWith('mat') || kindRaw === 'rgb' ? 'matrix'
         : null
     ) as ShowAiKind | null;
     if (!kind) { dropped.push({ reason: `type inconnu « ${kindRaw} »`, raw: item }); continue; }
@@ -201,6 +215,12 @@ export function validateShowPlan(raw: any, ctx: ShowAiContext): ShowAiPlanResult
       if (!matchName) { dropped.push({ reason: `effet inconnu « ${q} »`, raw: item }); continue; }
       const eff = ctx.effects.find(e => e.name === matchName)!;
       entry = { kind, time, endTime, resourceId: eff.id, name: matchName, label };
+    } else if (kind === 'matrix') {
+      const q = it.matrice ?? it.matrix ?? it.nom_matrice;
+      const matchName = typeof q === 'string' ? fuzzyFindName(q, (ctx.matrices ?? []).map(m => m.name)) : null;
+      if (!matchName) { dropped.push({ reason: `matrice inconnue « ${q} »`, raw: item }); continue; }
+      const mx = (ctx.matrices ?? []).find(m => m.name === matchName)!;
+      entry = { kind, time, endTime, resourceId: mx.id, name: matchName, label };
     } else if (kind === 'bankloop') {
       const packQ = it.pack ?? it.banque_pack;
       const packId = typeof packQ === 'string' ? resolveBankPack(packQ, ctx.bankPacks) : null;

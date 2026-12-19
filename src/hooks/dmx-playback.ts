@@ -2384,7 +2384,14 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               if (fa.laserColorGateOffset !== null) chVals[pf.startAddress + fa.laserColorGateOffset] = 0;
               if (fa.rgbOffsets) for (const o of fa.rgbOffsets) chVals[pf.startAddress + o] = 0;
             } else {
-              computeLaserChannels(fa, pf, chVals, ct, effectiveEnergy, paletteColor);
+              // Laser POMPÉ sur la musique : l'énergie palier-par-cue est modulée
+              // par l'enveloppe dimmer continue (RMS + respiration + accents
+              // d'onsets) → cycle de patterns, vitesses de scan et rayon suivent
+              // le morceau réel au lieu de répéter le même palier figé.
+              const laserEnergy = envelopeDimmerLevel !== undefined
+                ? Math.max(0.05, Math.min(1, 0.35 * effectiveEnergy + 0.65 * envelopeDimmerLevel))
+                : effectiveEnergy;
+              computeLaserChannels(fa, pf, chVals, ct, laserEnergy, paletteColor);
             }
           }
         }
@@ -3411,7 +3418,12 @@ export function computeDmxForCue(
       // Lissajous, vitesses oscillantes. C'est CE chemin (QuickShow/AutoScript
       // live) qui joue en concert — les lasers doivent bouger ici aussi.
       if (fa.isLaser) {
-        computeLaserChannels(fa, pf, chVals, cue.time, energy, paletteColor, {
+        // Même pompe musicale que le tick live (enveloppe dimmer continue) :
+        // le crossfade et la vue 3D montrent le même laser que la sortie DMX.
+        const laserEnergy = envelopeDimmerLevel !== undefined
+          ? Math.max(0.05, Math.min(1, 0.35 * energy + 0.65 * envelopeDimmerLevel))
+          : energy;
+        computeLaserChannels(fa, pf, chVals, cue.time, laserEnergy, paletteColor, {
           blankWhenStrobe: (isDrop || isChorus) && !!cue.strobe,
         });
       }

@@ -497,9 +497,16 @@ export const ShowManager: React.FC = () => {
     scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
     chasers: chasers.map((c) => ({ id: c.id, name: c.name })),
     effects: effects.map((e: any) => ({ id: e.id, name: e.name, pattern: e.pattern })),
+    matrices: matrices.map((m: any) => ({ id: m.id, name: m.name, pattern: m.pattern })),
     bankPacks: THEME_PACKS.map((p) => ({ id: p.id, label: p.label })),
     bankLabels: BANK_THEMES.map((b) => b.label),
-  }), [selectedShow, scenes, chasers, effects]);
+    // Blocs déjà posés (toutes pistes) — l'IA complète au lieu d'empiler.
+    existing: (selectedShow?.tracks ?? []).flatMap((t) =>
+      t.items.map((it) => ({
+        kind: t.type, time: it.startTime / 1000, endTime: (it.startTime + it.duration) / 1000, name: it.name,
+      })),
+    ),
+  }), [selectedShow, scenes, chasers, effects, matrices]);
 
   // Applique le plan validé : un ShowTrackItem par entrée (MILLISECONDES),
   // rangé dans la piste du type correspondant (créée si absente, nom « AI … »).
@@ -509,10 +516,10 @@ export const ShowManager: React.FC = () => {
     const show = useShowStore.getState().shows.find((s) => s.id === selectedShowId);
     if (!show || !plan?.entries?.length) return;
     const kindToTrackType: Record<string, ShowTrack['type']> = {
-      scene: 'scene', chaser: 'chaser', efx: 'efx', bankloop: 'bankloop',
+      scene: 'scene', chaser: 'chaser', efx: 'efx', bankloop: 'bankloop', matrix: 'matrix',
     };
     const kindLabel: Record<string, string> = {
-      scene: 'AI Scènes', chaser: 'AI Chasers', efx: 'AI Effets', bankloop: 'AI Banques',
+      scene: 'AI Scènes', chaser: 'AI Chasers', efx: 'AI Effets', bankloop: 'AI Banques', matrix: 'AI Matrices',
     };
     const tracks = [...show.tracks];
     let duration = show.duration;

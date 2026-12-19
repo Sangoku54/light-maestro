@@ -20,6 +20,9 @@ const CTX: ShowAiContext = {
   effects: [
     { id: 'e1', name: 'Circle Wash', pattern: 'circle' },
   ],
+  matrices: [
+    { id: 'm1', name: 'Wall Washer Matrice', pattern: 'chase' },
+  ],
   bankPacks: [
     { id: 'default', label: 'Défaut' },
     { id: 'edm', label: 'EDM / Festival' },
@@ -67,6 +70,22 @@ describe('validateShowPlan — ressources utilisateur', () => {
       entries: [{ type: 'efx', debut: 0, fin: 20, effet: 'circle wash' }],
     }, CTX);
     expect(r.entries[0].resourceId).toBe('e1');
+  });
+
+  it('matrice : résolution par nom + alias de type (rgb)', () => {
+    const r = validateShowPlan({
+      entries: [{ type: 'rgb', debut: 20, fin: 50, matrice: 'wall washer matrice' }],
+    }, CTX);
+    expect(r.entries[0].kind).toBe('matrix');
+    expect(r.entries[0].resourceId).toBe('m1');
+  });
+
+  it('matrice inconnue → rejet', () => {
+    const r = validateShowPlan({
+      entries: [{ type: 'matrix', debut: 0, fin: 10, matrice: 'Grille XYZ' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/matrice inconnue/i);
   });
 });
 
