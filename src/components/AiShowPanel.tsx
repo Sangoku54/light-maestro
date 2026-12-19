@@ -215,6 +215,11 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
           <textarea
             value={text}
             onChange={e => setText(e.target.value)}
+            onKeyDown={e => {
+              // Ctrl/Cmd+Entrée : générer sans quitter le clavier (le handler
+              // est LOCAL au textarea — aucun risque avec les raccourcis globaux).
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); void generate(); }
+            }}
             rows={3}
             placeholder={isShow
               ? 'Exemple : « commence par un slot EDM Effets pendant 30 s, puis ma scène Intro au milieu, et finis sur mon chaser Refrain. »'
@@ -306,6 +311,7 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
             <button
               onClick={generate}
               disabled={loading || !text.trim()}
+              title="Ctrl+Entrée aussi"
               className="flex-1 px-3 py-2 rounded-lg text-xs font-semibold bg-purple-600/30 text-purple-200 border border-purple-600/40 hover:bg-purple-600/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
             >
               {loading ? '⏳ Génération…' : '✨ Générer les blocs'}
