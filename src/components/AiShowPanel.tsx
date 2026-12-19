@@ -15,7 +15,7 @@
 
 import React, { useCallback, useEffect, useState } from 'react';
 import {
-  loadAiConfig, saveAiConfig, callAiProvider, validatePlan,
+  loadAiConfig, saveAiConfig, callAiProvider, validatePlan, extractJson,
   type AiConfig, type AiContext, type AiPlanResult, type AiTrackKind,
 } from '../utils/ai-show-builder';
 
@@ -82,6 +82,30 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
   // Feedback de sauvegarde : le bouton était Muet (aucun retour visuel →
   // « le bouton ne marche pas » alors qu'il enregistrait). Feedback + auto-save.
   const [saveState, setSaveState] = useState<'idle' | 'saved' | 'error'>('idle');
+
+  // ── Mode « Coller du JSON » : l'app devient indépendante de tout provider ──
+  // N'importe quelle IA externe (dont l'agent de codage dans le chat) peut
+  // produire le plan JSON ; on le colle ici → MÊME validation déterministe
+  // (validatePlan) → même aperçu → même Appliquer. Le LLM ne touche jamais
+  // au DMX : ce chemin court-circuite uniquement le provider, pas la
+  // validation ni l'aperçu.
+  const [showPaste, setShowPaste] = useState(false);
+  const [pasteText, setPasteText] = useState('');
+  const [pasteError, setPasteError] = useState<string | null>(null);
+
+  const loadPastedPlan = useCallback(() => {
+    setPasteError(null);
+    try {
+      const raw = extractJson(pasteText);
+      const plan = validatePlan(raw, context);
+      setResult(plan);
+      if (plan.entries.length === 0) {
+        setPasteError('Aucun bloc valide dans ce JSON — motifs de rejet ci-dessous.');
+      }
+    } catch (e) {
+      setPasteError(e instanceof Error ? e.message : String(e));
+    }
+  }, [pasteText, context]);
 
   useEffect(() => {
     if (open) { setCfg(loadAiConfig()); setError(null); }
@@ -249,7 +273,55 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, context
             >
               {loading ? '⏳ Génération…' : '✨ Générer les blocs'}
             </button>
+            <button
+              onClick={() => setShowPaste(v => !v)}
+              className={`px-3 py-2 rounded-lg text-xs font-semibold border transition-colors ${
+                showPaste
+                  ? 'bg-cyan-600/30 text-cyan-200 border-cyan-600/40'
+                  : 'bg-gray-800/50 text-gray-400 border-gray-700 hover:text-gray-200'
+              }`}
+              title="Charger un plan JSON produit par une IA externe (autre provider, chat, script…)"
+            >
+              📋 JSON
+            </button>
           </div>
+
+          {/* Mode « Coller du JSON » — plan produit par n'importe quelle IA externe */}
+          {showPaste && (
+            <div className="space-y-1.5 px-3 py-2 rounded-lg border border-cyan-800/40 bg-cyan-950/20">
+              <div className="text-[9px] text-cyan-400/80 leading-relaxed">
+                Collez le JSON d'un plan (produit par n'importe quelle IA : chat, autre provider, script).
+                La validation et l'aperçu sont <strong>identiques</strong> au mode provider — aucun saut de sécurité.
+              </div>
+              <textarea
+                value={pasteText}
+                onChange={e => setPasteText(e.target.value)}
+                rows={5}
+                placeholder={'{"entries":[{"type":"color","debut":0,"fin":15,"couleur":"#0000ff","couleur_fin":"#ffff00","fixtures":["wash"]}]}'}
+                className="w-full px-2 py-1.5 bg-gray-900 border border-gray-700 rounded text-[10px] font-mono text-gray-300 focus:border-cyan-600 focus:outline-none resize-y"
+              />
+              <div className="flex gap-2">
+                <button
+                  onClick={loadPastedPlan}
+                  disabled={!pasteText.trim()}
+                  className="flex-1 px-2 py-1.5 rounded text-[10px] font-semibold bg-cyan-600/30 text-cyan-200 border border-cyan-600/40 hover:bg-cyan-600/45 disabled:opacity-40 transition-colors"
+                >
+                  Charger ce JSON
+                </button>
+                {pasteText && (
+                  <button
+                    onClick={() => { setPasteText(''); setPasteError(null); }}
+                    className="px-2 py-1.5 rounded text-[10px] text-gray-400 border border-gray-700 hover:bg-gray-800"
+                  >
+                    Vider
+                  </button>
+                )}
+              </div>
+              {pasteError && (
+                <div className="text-[9px] text-amber-400 leading-relaxed">{pasteError}</div>
+              )}
+            </div>
+          )}
 
           {/* Erreur */}
           {error && (
