@@ -5,10 +5,10 @@
  * (temps bornés, couleurs hex, cotes dans les plages, fixtures/effets
  * réels, blackout toujours ciblé).
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import {
   validatePlan, fuzzyFindName, extractJson, buildSystemPrompt, normName,
-  extractOnsetTimes,
+  extractOnsetTimes, chatCompletion,
   type AiContext,
 } from '../utils/ai-show-builder';
 
@@ -366,5 +366,56 @@ describe('validatePlan — mouvement', () => {
       entries: [{ type: 'movement', debut: 5, fin: 8, motif: 'sweep', fixtures: ['wash'] }],
     }, CTX);
     expect(r.entries[0].fixtureIds).toEqual(['f2', 'f3']);
+  });
+});
+
+describe('chatCompletion — erreurs provider actionnables', () => {
+  afterEach(() => { vi.unstubAllGlobals(); });
+  const CFG = { baseUrl: 'https://x.test/v1', apiKey: 'k', model: 'm' };
+
+  const stubHttp = (status: number, body = '') => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: false, status, text: async () => body,
+    })));
+  };
+
+  it('401/403 → message clé refusée', async () => {
+    stubHttp(401, 'invalid key');
+    await expect(chatCompletion(CFG as any, 'sys', 'user')).rejects.toThrow(/Clé API refusée/i);
+  });
+
+  it('404 → message « nom du modèle » (piège Agnes vécu)', async () => {
+    stubHttp(404, 'model not available for your group');
+    await expect(chatCompletion(CFG as any, 'sys', 'user')).rejects.toThrow(/NOM DU MODÈLE/);
+  });
+
+  it('429 → message limite de débit', async () => {
+    stubHttp(429);
+    await expect(chatCompletion(CFG as any, 'sys', 'user')).rejects.toThrow(/Limite de débit/i);
+  });
+
+  it('réponse vide → message explicite', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ choices: [{ message: { content: '   ' }, finish_reason: 'stop' }] }),
+    })));
+    await expect(chatCompletion(CFG as any, 'sys', 'user')).rejects.toThrow(/Réponse vide/i);
+  });
+
+  it('réponse coupée (finish_reason=length) → message max_tokens', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ choices: [{ message: { content: '' }, finish_reason: 'length' }] }),
+    })));
+    await expect(chatCompletion(CFG as any, 'sys', 'user')).rejects.toThrow(/max_tokens/i);
+  });
+
+  it('succès → JSON extrait (fences markdown tolérées)', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({
+      ok: true, status: 200,
+      json: async () => ({ choices: [{ message: { content: '```json\n{"entries":[]}\n```' }, finish_reason: 'stop' }] }),
+    })));
+    const r = await chatCompletion(CFG as any, 'sys', 'user');
+    expect(r).toEqual({ entries: [] });
   });
 });

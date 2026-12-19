@@ -360,13 +360,16 @@ export async function chatCompletion(cfg: AiConfig, systemPrompt: string, userTe
   }
   const json = await res.json().catch(() => { throw new Error('Réponse non-JSON du provider'); });
   const content = json?.choices?.[0]?.message?.content;
-  if (typeof content !== 'string') {
+  if (typeof content !== 'string' || !content.trim()) {
     const reason = json?.choices?.[0]?.finish_reason;
-    throw new Error(reason === 'length'
-      ? 'Réponse coupée (max_tokens atteint) — réessayez avec une demande plus courte.'
-      : 'Format de réponse inattendu (choices[0].message.content absent)');
+    if (reason === 'length') {
+      throw new Error('Réponse coupée (max_tokens atteint) — réessayez avec une demande plus courte.');
+    }
+    if (typeof content !== 'string') {
+      throw new Error('Format de réponse inattendu (choices[0].message.content absent)');
+    }
+    throw new Error('Réponse vide du modèle — réessayez, ou changez de modèle dans ⚙️ Provider IA.');
   }
-  if (!content.trim()) throw new Error('Réponse vide du modèle — réessayez, ou changez de modèle dans ⚙️ Provider IA.');
   return extractJson(content);
 }
 
