@@ -494,8 +494,12 @@ export const ShowManager: React.FC = () => {
   // de banques 6×4×32) — la validation rejette toute ressource inventée.
   const aiCtx = useMemo<ShowAiContext>(() => ({
     duration: Math.max(1, (selectedShow?.duration ?? 60000) / 1000),
-    scenes: scenes.map((s) => ({ id: s.id, name: s.name })),
-    chasers: chasers.map((c) => ({ id: c.id, name: c.name })),
+    // Scènes avec canaux uniquement : une scène vide ne produit aucun DMX.
+    scenes: scenes.filter((s: any) => s.channels && Object.keys(s.channels).length > 0)
+      .map((s: any) => ({ id: s.id, name: s.name })),
+    // Chasers avec steps uniquement : un chaser vide ne se joue pas
+    // (computeChaserTrackOverrides le saute) — ne pas le proposer à l'IA.
+    chasers: chasers.filter((c: any) => (c.steps?.length ?? 0) > 0).map((c: any) => ({ id: c.id, name: c.name })),
     effects: effects.map((e: any) => ({ id: e.id, name: e.name, pattern: e.pattern })),
     matrices: matrices.map((m: any) => ({ id: m.id, name: m.name, pattern: m.pattern })),
     bankPacks: THEME_PACKS.map((p) => ({ id: p.id, label: p.label })),

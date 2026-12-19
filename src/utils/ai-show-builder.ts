@@ -327,10 +327,19 @@ export async function chatCompletion(cfg: AiConfig, systemPrompt: string, userTe
   if (apiKey) headers.Authorization = `Bearer ${apiKey}`;
 
   let res: Response;
+  // Timeout 60 s : sans lui, un provider qui ne répond jamais laisse l'UI en
+  // « Génération… » indéfiniment (aucun retour, impossible de réessayer).
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 60000);
   try {
-    res = await fetch(`${base}/chat/completions`, { method: 'POST', headers, body });
+    res = await fetch(`${base}/chat/completions`, { method: 'POST', headers, body, signal: ctrl.signal });
   } catch (e) {
+    if (ctrl.signal.aborted) {
+      throw new Error(`Délai dépassé (60 s) — ${base} n'a pas répondu. Réessayez ou vérifiez l'URL/clé.`);
+    }
     throw new Error(`Provider injoignable (${base}) : ${e instanceof Error ? e.message : String(e)}`);
+  } finally {
+    clearTimeout(timer);
   }
   if (!res.ok) {
     const detail = (await res.text().catch(() => '')).slice(0, 240);

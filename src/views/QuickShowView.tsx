@@ -4502,10 +4502,16 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       effects: (effectEntities || []).map(e => ({ id: e.id, name: e.name, pattern: e.pattern || '' })),
       // Bibliothèque de scènes UTILISATEUR — le type « scene » du plan les
       // référence par nom (looks complets programmés dans Configuration).
-      scenes: (scenesForAutoscript || []).map((sc: any) => ({ id: sc.id, name: sc.name })),
+      // Scènes AVEC canaux uniquement : une scène vide ne produit aucun DMX.
+      scenes: (scenesForAutoscript || [])
+        .filter((sc: any) => sc.channels && Object.keys(sc.channels).length > 0)
+        .map((sc: any) => ({ id: sc.id, name: sc.name })),
       // Bibliothèque de CHASERS utilisateur — le type « chaser » les référence
-      // par nom (séquences programmées).
-      chasers: (chaserEntities || []).map((c: any) => ({ id: c.id, name: c.name })),
+      // par nom (séquences programmées). Seuls les chasers AVEC steps sont
+      // proposés : computeChaserTrackOverrides ignore silencieusement les
+      // chasers vides — les proposer serait un piège (bloc posé, rien ne joue).
+      chasers: (chaserEntities || []).filter((c: any) => (c.steps?.length ?? 0) > 0)
+        .map((c: any) => ({ id: c.id, name: c.name })),
       // Transitoires audio détectés (attaques/coups) — le LLM aligne les blocs
       // sur les VRAIS événements sonores (tirs, impacts…) au lieu des heures
       // déclarées à la main.
