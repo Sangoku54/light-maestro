@@ -407,7 +407,7 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
                   disabled={result.entries.length === 0}
                   className="flex-1 px-3 py-2 rounded-lg text-xs font-semibold bg-emerald-600/30 text-emerald-200 border border-emerald-600/40 hover:bg-emerald-600/45 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
                 >
-                  ✓ Appliquer à la timeline
+                  {isShow ? '✓ Appliquer au show' : '✓ Appliquer à la timeline'}
                 </button>
                 <button
                   onClick={() => setResult(null)}
