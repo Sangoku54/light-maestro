@@ -29,6 +29,10 @@ const CTX: AiContext = {
     { id: 'e1', name: 'Circle Wash', pattern: 'circle' },
     { id: 'e2', name: 'Strobe Flash', pattern: 'strobe' },
   ],
+  scenes: [
+    { id: 's1', name: 'Intro mélancolique' },
+    { id: 's2', name: 'Drop Rouge Intensité' },
+  ],
 };
 
 describe('validatePlan — assainissement déterministe', () => {
@@ -235,6 +239,45 @@ describe('extractOnsetTimes — transitoires audio → temps', () => {
     expect(times).toHaveLength(10);
     expect(times[0]).toBeLessThanOrEqual(0.5);
     expect(times[9]).toBeGreaterThan(45);
+  });
+});
+
+describe('validatePlan — scènes utilisateur', () => {
+  it('nom exact → sceneId résolu', () => {
+    const r = validatePlan({
+      entries: [{ type: 'scene', debut: 45, fin: 75, scene: 'Drop Rouge Intensité' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(1);
+    expect(r.entries[0].kind).toBe('scene');
+    expect(r.entries[0].sceneId).toBe('s2');
+    expect(r.entries[0].sceneName).toBe('Drop Rouge Intensité');
+  });
+
+  it('correspondance floue (accents/casse/mots-clés)', () => {
+    const r = validatePlan({
+      entries: [
+        { type: 'scene', debut: 0, fin: 15, scene: 'intro melancholique' },
+        { type: 'scene', debut: 45, fin: 75, scene: 'drop rouge' },
+      ],
+    }, CTX);
+    expect(r.entries[0].sceneId).toBe('s1');
+    expect(r.entries[1].sceneId).toBe('s2');
+  });
+
+  it('scène inventée → rejet (jamais devinée)', () => {
+    const r = validatePlan({
+      entries: [{ type: 'scene', debut: 0, fin: 10, scene: 'Ambiance Mariage' }],
+    }, CTX);
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/scène inconnue/i);
+  });
+
+  it('bibliothèque vide → rejet explicite', () => {
+    const r = validatePlan({
+      entries: [{ type: 'scene', debut: 0, fin: 10, scene: 'Intro mélancolique' }],
+    }, { ...CTX, scenes: [] });
+    expect(r.entries).toHaveLength(0);
+    expect(r.dropped[0].reason).toMatch(/aucune scène/i);
   });
 });
 

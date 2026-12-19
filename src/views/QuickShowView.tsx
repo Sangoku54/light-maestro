@@ -4500,12 +4500,15 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
       sections: (sections || []).map(s => ({ type: s.type, start: s.startTime, end: s.endTime })),
       fixtures: (patchedFixtures || []).map(f => ({ id: f.id, name: f.name, tier: f.tier, type: f.fixtureType })),
       effects: (effectEntities || []).map(e => ({ id: e.id, name: e.name, pattern: e.pattern || '' })),
+      // Bibliothèque de scènes UTILISATEUR — le type « scene » du plan les
+      // référence par nom (looks complets programmés dans Configuration).
+      scenes: (scenesForAutoscript || []).map((sc: any) => ({ id: sc.id, name: sc.name })),
       // Transitoires audio détectés (attaques/coups) — le LLM aligne les blocs
       // sur les VRAIS événements sonores (tirs, impacts…) au lieu des heures
       // déclarées à la main.
       onsets: extractOnsetTimes(resolvedAnalysis?.onsetCurve),
     };
-  }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm]);
+  }, [resolvedAnalysis, sections, patchedFixtures, effectEntities, effectiveBpm, scenesForAutoscript]);
 
   const applyAiPlan = useCallback((plan: AiPlanResult) => {
     if (!plan.entries.length) return;
@@ -4683,7 +4686,24 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
         return next;
       });
     }
-  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks, setFixtureTracks]);
+
+    // ── Scènes utilisateur (piste SceneTrack — pas de cible : une scène porte
+    // ses propres canaux DMX). Toutes les scènes d'un plan dans UNE piste « AI Scènes ». ──
+    const sceneEntries = plan.entries.filter(e => e.kind === 'scene');
+    if (sceneEntries.length > 0) {
+      setSceneTracks(prev => {
+        const newEntries = sceneEntries.map(e => ({
+          id: genId('scne'), time: e.time, endTime: e.endTime,
+          sceneId: e.sceneId ?? '', sceneName: e.sceneName, label: e.label,
+        }));
+        const existing = prev.find(t => t.name === 'AI Scènes');
+        if (existing) {
+          return prev.map(t => t.id === existing.id ? { ...t, entries: appendAll(t.entries, newEntries) } : t);
+        }
+        return [...prev, { id: genId('scntrk'), name: 'AI Scènes', entries: newEntries }];
+      });
+    }
+  }, [pushHistory, setEfxTracks, setColorTracks, setStrobeTracks, setDimmerTracks, setBlackoutTracks, setFixtureTracks, setSceneTracks]);
 
   const handleLibraryPick = useCallback(async (kind: QuickLibraryKind, resource?: any) => {
     if (kind === 'blackout') {

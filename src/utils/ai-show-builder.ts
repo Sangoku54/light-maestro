@@ -56,6 +56,7 @@ export function saveAiConfig(cfg: AiConfig): void {
 
 export interface AiContextFixture { id: string; name: string; tier: string; type: string; }
 export interface AiContextEffect { id: string; name: string; pattern: string; }
+export interface AiContextScene { id: string; name: string; }
 export interface AiContextSection { type: string; start: number; end: number; }
 
 export interface AiContext {
@@ -64,6 +65,8 @@ export interface AiContext {
   sections: AiContextSection[];
   fixtures: AiContextFixture[];
   effects: AiContextEffect[];
+  /** Bibliothèque de scènes UTILISATEUR (looks complets programmés, canaux DMX réels). */
+  scenes?: AiContextScene[];
   /**
    * Transitoires audio détectés (onsets : coups, percussions, attaques) en
    * secondes — extraits de `TrackAnalysis.onsetCurve`. Permet au LLM d'aligner
@@ -132,7 +135,7 @@ const MOVEMENT_SYNONYMS: Record<string, MovementPatternName> = {
 // Plan (sortie validée du LLM)
 // ═══════════════════════════════════════════════════════════
 
-export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout' | 'movement';
+export type AiTrackKind = 'color' | 'dimmer' | 'strobe' | 'efx' | 'blackout' | 'movement' | 'scene';
 
 export interface AiPlanEntry {
   kind: AiTrackKind;
@@ -150,6 +153,8 @@ export interface AiPlanEntry {
   movementPattern?: MovementPatternName; // movement : motif de faisceau validé
   movementAmplitude?: number; // 0-100 (défaut 70)
   movementSpeed?: number;     // Hz 0.1-8 (optionnel)
+  sceneId?: string;      // scene (résolue depuis la bibliothèque utilisateur)
+  sceneName?: string;
   fixtureIds?: string[];   // vide/absent = toutes les fixtures
   fixtureNames?: string[];
   label?: string;
@@ -208,6 +213,9 @@ export function buildSystemPrompt(ctx: AiContext): string {
     sections: ctx.sections.map(s => ({ type: s.type, debut: Math.round(s.start * 10) / 10, fin: Math.round(s.end * 10) / 10 })),
     fixtures: ctx.fixtures.map(f => ({ nom: f.name, tier: f.tier, type: f.type })),
     effets: ctx.effects.map(e => ({ nom: e.name, pattern: e.pattern })),
+    // Bibliothèque de scènes UTILISATEUR (looks complets programmés) — le type
+    // « scene » les référence par nom (résolution floue côté validation).
+    scenes_utilisateur: (ctx.scenes ?? []).map(s => ({ nom: s.name })),
     // Transitoires audio détectés (attaques/coups) — alignement des blocs sur
     // les VRAIS événements sonores quand l'utilisateur décrit un son.
     onsets_audio_detectes_secondes: (ctx.onsets ?? []).slice(0, 80),
@@ -246,7 +254,14 @@ Champs spécifiques par type :
 - efx     : "effet":"<nom de la liste des effets>" (obligatoire)
 - blackout: "fixtures":["<noms>"] (obligatoire — quelles fixtures rendre inactives)
 - movement: "motif":"<sweep|circle|wave|figure8|zigzag|diamond|spiral|heartbeat|bounce|randomWalk|static|panOnly|tiltOnly>" (obligatoire), "amplitude":0-100 optionnel, "vitesse" Hz optionnel
+- scene   : "scene":"<nom de la liste scenes_utilisateur>" (obligatoire)
 - "libelle" optionnel pour nommer le bloc.
+
+QUAND UTILISER « scene » : une scène utilisateur est un LOOK COMPLET programmé
+( intensité + couleurs + effets + mouvement, canaux DMX réels). Utilise-le
+quand l'utilisateur demande « une de mes scènes », « un look programmé »,
+« mon truc pour le refrain », ou veut réutiliser un préréglage existant.
+Pour un réglage fin (juste une couleur, juste un dimmer), préfère color/dimmer.
 
 EXEMPLE (à ${ctx.bpm} bpm, « intro mesures 1 à 8 : washs en cercle bleu, dimmer 80 % ») :
 {"entries":[{"type":"efx","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"effet":"<effet cercle de la liste>","fixtures":["<wash>"]},{"type":"color","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"couleur":"#0000ff","fixtures":["<wash>"]},{"type":"dimmer","debut":0,"fin":${Math.round(8 * 4 * 60 / ctx.bpm * 10) / 10},"valeur":80,"fixtures":["<wash>"]}]}
@@ -310,7 +325,7 @@ export async function callAiProvider(cfg: AiConfig, userText: string, ctx: AiCon
 // ═══════════════════════════════════════════════════════════
 
 const HEX_RE = /^#[0-9a-fA-F]{6}$/;
-const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout', 'movement'];
+const KINDS: AiTrackKind[] = ['color', 'dimmer', 'strobe', 'efx', 'blackout', 'movement', 'scene'];
 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
@@ -350,6 +365,7 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
         : kindRaw.startsWith('str') ? 'strobe'
         : kindRaw.startsWith('bl') ? 'blackout'
         : kindRaw.startsWith('mov') || kindRaw.startsWith('mvt') ? 'movement'
+        : kindRaw === 'scn' || kindRaw.startsWith('scen') ? 'scene'
         : (kindRaw === 'effect' || kindRaw === 'efx' || kindRaw === 'mouvement') ? (kindRaw === 'efx' || kindRaw === 'effect' ? 'efx' : 'movement')
         : null
     ) as AiTrackKind | null;
@@ -456,6 +472,28 @@ export function validatePlan(raw: any, ctx: AiContext): AiPlanResult {
       base.movementAmplitude = amp !== null ? clamp(Math.round(amp), 0, 100) : 70;
       const spd = num(it.vitesse ?? it.speed);
       if (spd !== null) base.movementSpeed = clamp(spd, 0.1, 8);
+    } else if (kind === 'scene') {
+      // Scène UTILISATEUR — résolution par nom (exact → flou) sur la
+      // bibliothèque réelle ; une scène inventée est rejetée (jamais devinée).
+      const q = it.scene ?? it.scenes ?? it.nom_scene ?? it.sceneName ?? it.name;
+      if (typeof q !== 'string' || !q.trim()) {
+        dropped.push({ reason: 'nom de scène manquant', raw: item });
+        continue;
+      }
+      const sceneNames = (ctx.scenes ?? []).map(s => s.name);
+      if (sceneNames.length === 0) {
+        dropped.push({ reason: 'aucune scène utilisateur dans la bibliothèque', raw: item });
+        continue;
+      }
+      const matchName = fuzzyFindName(q, sceneNames);
+      if (!matchName) {
+        dropped.push({ reason: `scène inconnue « ${q} »`, raw: item });
+        continue;
+      }
+      const sc = (ctx.scenes ?? []).find(s => s.name === matchName);
+      if (!sc) { dropped.push({ reason: `scène inconnue « ${q} »`, raw: item }); continue; }
+      base.sceneId = sc.id;
+      base.sceneName = matchName;
     } else if (kind === 'blackout') {
       // Blackout : les cibles sont OBLIGATOIRES (sinon on éteindrait tout le monde)
       if (!fixtureIds || fixtureIds.length === 0) {
