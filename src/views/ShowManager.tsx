@@ -191,6 +191,13 @@ export const ShowManager: React.FC = () => {
   // ── Keyboard ──
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
+      // Ne JAMAIS intercepter une saisie en cours (textarea, input,
+      // contentEditable). ShowManager reste MONTÉ en permanence (App garde
+      // toutes les vues montées, masquées seulement) : sans ce garde, la
+      // barre d'espace tapée dans le panneau AI de QuickShow était avalée
+      // par ce play/pause (preventDefault) — et Échap tuait le show.
+      const tgt = e.target as HTMLElement | null;
+      if (tgt && (tgt.tagName === 'INPUT' || tgt.tagName === 'TEXTAREA' || tgt.tagName === 'SELECT' || tgt.isContentEditable)) return;
       if (e.key === ' ') { e.preventDefault(); if (playState === 'playing') pausePlayback(); else if (playState === 'paused') resumePlayback(); else startPlayback(); }
       if (e.key === 'Escape') { stopPlayback(); }
     };
