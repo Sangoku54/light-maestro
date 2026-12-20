@@ -113,6 +113,29 @@ function classifyChannel(
   return 'silent-risk';
 }
 
+/**
+ * Un canal « jamais écrit » est-il VOLONTAIREMENT silencieux (donc sain) ?
+ * preset (sélecteur user) / macro (caps vides, rien à écrire) / paramètre
+ * secondaire (speed, fine, mode, master…) — ces canaux ne sont pas des bugs.
+ * Partagé par les audits (fixture-exploitation, probe) pour qu'ils PARTAGENT
+ * la même définition de « canaux parlant muet = bug » que fixture-coverage :
+ * auparavant fixture-exploitation n'excluait que presetOverrideOffsets et
+ * signalait à tort les macros sans caps (ex. « MODE » d'un laser TONIO).
+ */
+export function isIntentionallySilentChannel(
+  fa: FixtureChannelAnalysis | undefined,
+  ch: DmxFixtureChannel,
+  offset: number,
+): boolean {
+  if (fa) {
+    if (fa.presetOverrideOffsets.includes(offset)) return true;
+    if (fa.macroOffsets.includes(offset)) return true;
+  }
+  const name = ch.name ?? '';
+  const type = String(ch.type ?? '');
+  return SILENT_BENIGN_TYPE_RE.test(type) || SILENT_BENIGN_NAME_RE.test(name);
+}
+
 /** Analyse complète de la couverture d'une fixture patchée. */
 export function auditFixtureCoverage(
   pf: PatchedFixture,
