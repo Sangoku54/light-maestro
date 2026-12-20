@@ -11,6 +11,7 @@ import { TopBar } from './components/layout/TopBar';
 import { Sidebar } from './components/layout/Sidebar';
 import { QuickShowView } from './views/QuickShowView';
 import { ToastHost, toast } from './components/Toast';
+import { FixtureHealthMonitor } from './components/FixtureHealthMonitor';
 import { SafetyModal } from './components/SafetyModal';
 import { DisclaimerModal } from './components/DisclaimerModal';
 import { DesignView } from './views/DesignView';
@@ -833,6 +834,9 @@ const App: React.FC = () => {
         {/* Status Bar */}
         <StatusBar />
         <ToastHost />
+        {/* Santé des fixtures : universelle (tout projet, toute fixture) —
+            alerte au branchement + rapport au lancement (santé + changements). */}
+        <FixtureHealthMonitor />
 
         {/* Avertissement photosensibilité : une fois, persisté (safetyAccepted) */}
         {!safetyAccepted && <SafetyModal />}

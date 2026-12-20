@@ -1,4 +1,18 @@
 {
+  "fixtureHealth": {
+    "title": "Santé des fixtures",
+    "allHealthy": "{{count}} fixtures analysées — toutes en exploitation optimale",
+    "patchWarning": "{{name}} : canal(aux) non piloté(s) — {{channels}}",
+    "healthyCount": "fixtures en exploitation optimale",
+    "withIssues": "· {{count}} avec un point faible",
+    "deadChannels": "Canaux non pilotés",
+    "deadChannelLine": "ch{{offset}} « {{name}} » ({{type}}) jamais écrit",
+    "sinceLastLaunch": "Depuis le dernier lancement",
+    "changeAdded": "ajoutée",
+    "changeModified": "modifiée",
+    "changeRemoved": "supprimée",
+    "understood": "Compris"
+  },
   "app": {
     "title": "Light Maestro",
     "version": "Light Maestro v1.0",

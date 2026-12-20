@@ -1,4 +1,18 @@
 {
+  "fixtureHealth": {
+    "title": "Fixture health",
+    "allHealthy": "{{count}} fixtures analyzed — all optimally exploited",
+    "patchWarning": "{{name}}: undriven channel(s) — {{channels}}",
+    "healthyCount": "fixtures optimally exploited",
+    "withIssues": "· {{count}} with a weak point",
+    "deadChannels": "Undriven channels",
+    "deadChannelLine": "ch{{offset}} \"{{name}}\" ({{type}}) never written",
+    "sinceLastLaunch": "Since last launch",
+    "changeAdded": "added",
+    "changeModified": "modified",
+    "changeRemoved": "removed",
+    "understood": "Got it"
+  },
   "app": {
     "title": "Light Maestro",
     "version": "Light Maestro v1.0",
