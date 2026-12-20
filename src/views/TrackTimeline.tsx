@@ -424,8 +424,18 @@ const MATRIX_TRACK_HEIGHT = 26;
 const BLACKOUT_TRACK_HEIGHT = 26;
 const LABEL_WIDTH = 90;
 
-const fmt = (s: number) =>
-  `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}.${String(Math.floor((s % 1) * 10)).padStart(1, '0')}`;
+// Même implémentation que formatTimeInput (utils/time-input) : arrondi au
+// dixième via entiers — le floor brut de (s%1)*10 dérivait en flottants
+// binaires (42.8 s affichait « 0:42.7 »). Les modales d'édition lisent/écrivent
+// ce format : timeline et champs doivent rester IDENTIQUE au dixième près.
+const fmt = (s: number) => {
+  if (!Number.isFinite(s) || s < 0) return '0:00.0';
+  const tenths = Math.round(s * 10);
+  const m = Math.floor(tenths / 600);
+  const sec = Math.floor((tenths % 600) / 10);
+  const d = tenths % 10;
+  return `${m}:${String(sec).padStart(2, '0')}.${d}`;
+};
 
 // ─── Helpers ──────────────────────────────────────────────
 

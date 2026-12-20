@@ -31,6 +31,7 @@ import { pickAudioUrl, audioBufferToWavDataUrl } from '../utils/audio-cache';
 import { resolveAudioUrlWithFallback, resolveProjectAudio } from '../utils/project-audio';
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
+import { formatTimeInput, parseTimeInput } from '../utils/time-input';
 import { sceneEntryDurationSeconds } from '../utils/show-items';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
@@ -52,6 +53,19 @@ import TrackTimeline from './TrackTimeline';
 import type { EfxTrack, EfxTrackEntry, ColorTrack, ColorTrackEntry, StrobeTrack, StrobeTrackEntry, DimmerTrack, DimmerTrackEntry, ChaserTrack, ChaserTrackEntry, ShowTrack, ShowTrackEntry, SceneTrack, SceneTrackEntry, MatrixTrack, MatrixTrackEntry, BlackoutTrack, BlackoutTrackEntry } from './TrackTimeline';
 
 type EnrichedCue = DmxCue;
+
+/**
+ * Lecture d'un champ de temps des modales d'édition de blocs.
+ * Le champ affiche « M:SS.D » (MÊME format que la timeline — cf. formatTimeInput)
+ * mais accepte aussi les secondes brutes (« 83.4 », virgule française comprise).
+ * Saisie invalide → valeur PRÉCÉDENTE (jamais de NaN écrit dans le show).
+ */
+const readTimeInput = (id: string, fallback: number): number => {
+  const el = document.getElementById(id) as HTMLInputElement | null;
+  if (!el) return fallback;
+  const v = parseTimeInput(el.value);
+  return v === null ? fallback : v;
+};
 
 /**
  * Score d'un palier d'intensité (0..1).
@@ -5923,13 +5937,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] text-gray-500">{t('quickshow.sectionStart')}</label>
-                    <input type="number" step="0.01" min={0} max={dur} defaultValue={s.startTime} id="__sec_start"
-                      className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 outline-none focus:border-purple-500" />
+                    <input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées (83.4)" defaultValue={formatTimeInput(s.startTime)} id="__sec_start"
+                      className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 outline-none focus:border-purple-500 font-mono" />
                   </div>
                   <div>
                     <label className="text-[11px] text-gray-500">{t('quickshow.sectionEnd')}</label>
-                    <input type="number" step="0.01" min={0} max={dur} defaultValue={s.endTime} id="__sec_end"
-                      className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 outline-none focus:border-purple-500" />
+                    <input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées (83.4)" defaultValue={formatTimeInput(s.endTime)} id="__sec_end"
+                      className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 outline-none focus:border-purple-500 font-mono" />
                   </div>
                 </div>
                 <p className="text-[10px] text-gray-600">{t('quickshow.sectionExample', { dur: dur.toFixed(2) })}</p>
@@ -5939,8 +5953,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 <div className="flex gap-2">
                   <button onClick={() => setSectionModal(null)} className="px-3 py-1.5 bg-gray-800 text-gray-300 rounded text-xs">{t('common.cancel')}</button>
                   <button onClick={() => {
-                    const st = Number((document.getElementById('__sec_start') as HTMLInputElement).value);
-                    const en = Number((document.getElementById('__sec_end') as HTMLInputElement).value);
+                    const st = readTimeInput('__sec_start', s.startTime);
+                    const en = readTimeInput('__sec_end', s.endTime);
                     if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                     pushHistory();
                     setSections(prev => {
@@ -6135,8 +6149,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" />
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-3">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={efxEntryMenu.entry.time} id="__efx_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={efxEntryMenu.entry.endTime} id="__efx_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(efxEntryMenu.entry.time)} id="__efx_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(efxEntryMenu.entry.endTime)} id="__efx_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
@@ -6147,8 +6161,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
-                const st = Number((document.getElementById('__efx_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__efx_end') as HTMLInputElement).value);
+                const st = readTimeInput('__efx_start', efxEntryMenu.entry.time);
+                const en = readTimeInput('__efx_end', efxEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const tr = efxTracks.find(t => t.id === efxEntryMenu.trackId);
@@ -6223,8 +6237,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" />
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-3">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={colorEntryMenu.entry.time} id="__color_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={colorEntryMenu.entry.endTime} id="__color_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(colorEntryMenu.entry.time)} id="__color_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(colorEntryMenu.entry.endTime)} id="__color_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
@@ -6235,8 +6249,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
-                const st = Number((document.getElementById('__color_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__color_end') as HTMLInputElement).value);
+                const st = readTimeInput('__color_start', colorEntryMenu.entry.time);
+                const en = readTimeInput('__color_end', colorEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const tr = colorTracks.find(t => t.id === colorEntryMenu.trackId);
@@ -6502,8 +6516,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" />
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-3">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={strobeEntryMenu.entry.time} id="__strobe_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={strobeEntryMenu.entry.endTime} id="__strobe_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(strobeEntryMenu.entry.time)} id="__strobe_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(strobeEntryMenu.entry.endTime)} id="__strobe_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
@@ -6514,8 +6528,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
-                const st = Number((document.getElementById('__strobe_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__strobe_end') as HTMLInputElement).value);
+                const st = readTimeInput('__strobe_start', strobeEntryMenu.entry.time);
+                const en = readTimeInput('__strobe_end', strobeEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = strobeTracks.find(t => t.id === strobeEntryMenu.trackId)?.entries.findIndex(e => e.id === strobeEntryMenu.entry.id) ?? -1;
@@ -6589,8 +6603,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                 className="w-full px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" />
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-3">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={dimmerEntryMenu.entry.time} id="__dimmer_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={dimmerEntryMenu.entry.endTime} id="__dimmer_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(dimmerEntryMenu.entry.time)} id="__dimmer_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(dimmerEntryMenu.entry.endTime)} id="__dimmer_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
@@ -6601,8 +6615,8 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
-                const st = Number((document.getElementById('__dimmer_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__dimmer_end') as HTMLInputElement).value);
+                const st = readTimeInput('__dimmer_start', dimmerEntryMenu.entry.time);
+                const en = readTimeInput('__dimmer_end', dimmerEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = dimmerTracks.find(t => t.id === dimmerEntryMenu.trackId)?.entries.findIndex(e => e.id === dimmerEntryMenu.entry.id) ?? -1;
@@ -6685,13 +6699,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               <button onClick={() => handleModifyChaserEntry(chaserEntryMenu.trackId, chaserEntryMenu.entry)} className="flex-1 py-1.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('common.edit')}</button>
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-0">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={chaserEntryMenu.entry.time} id="__chaser_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={chaserEntryMenu.entry.endTime} id="__chaser_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(chaserEntryMenu.entry.time)} id="__chaser_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(chaserEntryMenu.entry.endTime)} id="__chaser_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2 pt-3">
               <button onClick={() => {
-                const st = Number((document.getElementById('__chaser_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__chaser_end') as HTMLInputElement).value);
+                const st = readTimeInput('__chaser_start', chaserEntryMenu.entry.time);
+                const en = readTimeInput('__chaser_end', chaserEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = chaserTracks.find(t => t.id === chaserEntryMenu.trackId)?.entries.findIndex(e => e.id === chaserEntryMenu.entry.id) ?? -1;
@@ -7193,13 +7207,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               <button onClick={() => handleModifyShowEntry(showEntryMenu.trackId, showEntryMenu.entry)} className="flex-1 py-1.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('common.edit')}</button>
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-0">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={showEntryMenu.entry.time} id="__show_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={showEntryMenu.entry.endTime} id="__show_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(showEntryMenu.entry.time)} id="__show_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(showEntryMenu.entry.endTime)} id="__show_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
-                const st = Number((document.getElementById('__show_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__show_end') as HTMLInputElement).value);
+                const st = readTimeInput('__show_start', showEntryMenu.entry.time);
+                const en = readTimeInput('__show_end', showEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = showTracks.find(t => t.id === showEntryMenu.trackId)?.entries.findIndex(e => e.id === showEntryMenu.entry.id) ?? -1;
@@ -7322,13 +7336,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               <button onClick={() => handleModifySceneEntry(sceneEntryMenu.trackId, sceneEntryMenu.entry)} className="flex-1 py-1.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('common.edit')}</button>
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-0">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={sceneEntryMenu.entry.time} id="__scene_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={sceneEntryMenu.entry.endTime} id="__scene_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(sceneEntryMenu.entry.time)} id="__scene_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(sceneEntryMenu.entry.endTime)} id="__scene_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2 pt-3">
               <button onClick={() => {
-                const st = Number((document.getElementById('__scene_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__scene_end') as HTMLInputElement).value);
+                const st = readTimeInput('__scene_start', sceneEntryMenu.entry.time);
+                const en = readTimeInput('__scene_end', sceneEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = sceneTracks.find(t => t.id === sceneEntryMenu.trackId)?.entries.findIndex(e => e.id === sceneEntryMenu.entry.id) ?? -1;
@@ -7443,13 +7457,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               <button onClick={() => handleModifyMatrixEntry(matrixEntryMenu.trackId, matrixEntryMenu.entry)} className="flex-1 py-1.5 rounded bg-gray-800 text-gray-300 text-xs hover:bg-gray-700">{t('quickshow.changeMatrix')}</button>
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-0">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={matrixEntryMenu.entry.time} id="__matrix_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={matrixEntryMenu.entry.endTime} id="__matrix_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(matrixEntryMenu.entry.time)} id="__matrix_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(matrixEntryMenu.entry.endTime)} id="__matrix_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2 pt-3">
               <button onClick={() => {
-                const st = Number((document.getElementById('__matrix_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__matrix_end') as HTMLInputElement).value);
+                const st = readTimeInput('__matrix_start', matrixEntryMenu.entry.time);
+                const en = readTimeInput('__matrix_end', matrixEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = matrixTracks.find(t => t.id === matrixEntryMenu.trackId)?.entries.findIndex(e => e.id === matrixEntryMenu.entry.id) ?? -1;
@@ -7574,14 +7588,14 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
               />
             </div>
             <div className="grid grid-cols-2 gap-3 px-4 py-3">
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="number" step="0.01" defaultValue={blackoutEntryMenu.entry.time} id="__blackout_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
-              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="number" step="0.01" defaultValue={blackoutEntryMenu.entry.endTime} id="__blackout_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionStart')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(blackoutEntryMenu.entry.time)} id="__blackout_start" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
+              <div><label className="text-[10px] text-gray-500">{t('quickshow.sectionEnd')}</label><input type="text" inputMode="decimal" placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées" defaultValue={formatTimeInput(blackoutEntryMenu.entry.endTime)} id="__blackout_end" className="w-full mt-1 px-2 py-1.5 bg-gray-800 border border-gray-700 rounded text-xs text-gray-200 font-mono" /></div>
             </div>
             <div className="flex gap-2 px-4 pb-2">
               <button onClick={() => {
                 const label = (document.getElementById('__blackout_label') as HTMLInputElement).value;
-                const st = Number((document.getElementById('__blackout_start') as HTMLInputElement).value);
-                const en = Number((document.getElementById('__blackout_end') as HTMLInputElement).value);
+                const st = readTimeInput('__blackout_start', blackoutEntryMenu.entry.time);
+                const en = readTimeInput('__blackout_end', blackoutEntryMenu.entry.endTime);
                 const dur = resolvedAnalysis?.duration || 9999;
                 if (!Number.isFinite(st) || !Number.isFinite(en) || en <= st || st < 0 || en > dur) return;
                 const idx = blackoutTracks.find(t => t.id === blackoutEntryMenu.trackId)?.entries.findIndex(e => e.id === blackoutEntryMenu.entry.id) ?? -1;

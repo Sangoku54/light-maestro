@@ -17,6 +17,7 @@ import { ensureShowBankLoops, ensureShowBankLoopsForItems, DEFAULT_BANK_PACK, ty
 import { THEME_PACKS, BANK_THEMES } from '../engine/autoloop-themes';
 import { AiShowPanel } from '../components/AiShowPanel';
 import type { ShowAiContext, ShowAiPlanResult } from '../utils/show-ai-builder';
+import { formatTimeInput, parseTimeInput } from '../utils/time-input';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
 import { useClockStore } from '../stores/clockStore';
 import { sendChannelsToHardware, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
@@ -76,8 +77,11 @@ export const ShowManager: React.FC = () => {
   const [editItemName, setEditItemName] = useState('');
   const [editItemFadeIn, setEditItemFadeIn] = useState(0);
   const [editItemFadeOut, setEditItemFadeOut] = useState(0);
-  const [editItemStart, setEditItemStart] = useState(0);
-  const [editItemDuration, setEditItemDuration] = useState(5000);
+  // Temps en TEXTE « M:SS.D » — MÊME format que la ruler du show (fmtTime),
+  // pour ne pas obliger l'utilisateur à convertir des secondes brutes.
+  // La sauvegarde parse (parseTimeInput) avec repli sur la valeur actuelle.
+  const [editItemStart, setEditItemStart] = useState('0:00.0');
+  const [editItemDuration, setEditItemDuration] = useState('0:05.0');
   const [draggingItem, setDraggingItem] = useState<{ itemId: string; trackId: string; startX: number; origStartTime: number } | null>(null);
   const [resizingItem, setResizingItem] = useState<{ itemId: string; trackId: string; edge: 'left' | 'right'; startX: number; origStartTime: number; origDuration: number } | null>(null);
   const [scrollStart, setScrollStart] = useState({ x: 0, scrollLeft: 0 });
@@ -706,14 +710,19 @@ export const ShowManager: React.FC = () => {
     setEditItemName(item.name);
     setEditItemFadeIn(item.fadeIn);
     setEditItemFadeOut(item.fadeOut);
-    setEditItemStart(Math.round(item.startTime / 1000));
-    setEditItemDuration(Math.max(0.2, Math.round(item.duration / 100) / 10));
+    setEditItemStart(formatTimeInput(item.startTime / 1000));
+    setEditItemDuration(formatTimeInput(Math.max(0.2, item.duration / 1000)));
   };
 
   const handleSaveItemEdit = () => {
     if (!selectedShow || !editingItemId) return;
-    const newStart = Math.max(0, Math.round(Number(editItemStart) * 1000));
-    const newDur = Math.max(200, Math.round(Number(editItemDuration) * 1000));
+    const item = selectedShow.tracks.flatMap((t) => t.items).find((it) => it.id === editingItemId);
+    // Saisie « M:SS.D » (ou secondes brutes) ; invalide → valeur actuelle du
+    // bloc (jamais de NaN écrit dans le show).
+    const startSec = parseTimeInput(editItemStart) ?? (item ? item.startTime / 1000 : 0);
+    const durSec = parseTimeInput(editItemDuration) ?? (item ? item.duration / 1000 : 5);
+    const newStart = Math.max(0, Math.round(startSec * 1000));
+    const newDur = Math.max(200, Math.round(durSec * 1000));
     updateShow(selectedShow.id, {
       tracks: selectedShow.tracks.map((t) => ({
         ...t,
@@ -1922,13 +1931,15 @@ export const ShowManager: React.FC = () => {
                 <div className="grid grid-cols-2 gap-3">
                   <div>
                     <label className="text-[10px] text-gray-500 uppercase tracking-wider">{t('showManager.itemStart')}</label>
-                    <input type="number" value={editItemStart} onChange={(e) => setEditItemStart(Number(e.target.value))}
-                      min={0} step={0.1} className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300" />
+                    <input type="text" inputMode="decimal" value={editItemStart} onChange={(e) => setEditItemStart(e.target.value)}
+                      placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 1:23.4) — secondes brutes acceptées"
+                      className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300 font-mono" />
                   </div>
                   <div>
                     <label className="text-[10px] text-gray-500 uppercase tracking-wider">{t('showManager.itemDuration')}</label>
-                    <input type="number" value={editItemDuration} onChange={(e) => setEditItemDuration(Number(e.target.value))}
-                      min={0.2} step={0.1} className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300" />
+                    <input type="text" inputMode="decimal" value={editItemDuration} onChange={(e) => setEditItemDuration(e.target.value)}
+                      placeholder="M:SS.D" title="Format identique à la timeline : M:SS.D (ex. 0:30.0) — secondes brutes acceptées"
+                      className="w-full mt-1 px-2 py-1.5 bg-gray-800/50 border border-gray-700 rounded text-xs text-gray-300 font-mono" />
                   </div>
                 </div>
                 <div>
