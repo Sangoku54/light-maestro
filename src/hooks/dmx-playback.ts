@@ -257,6 +257,27 @@ function sceneOwnsFixture(scene: SceneChannelSnapshot, fixture: PatchedFixture, 
 }
 
 /**
+ * Un takeover (scène / chaser / show) ne doit PAS figer le balayage d'un LASER
+ * (scanX / scanY). Bug réel : une scène utilisateur qui a capturé la position
+ * du faisceau (canal scan horizontal) ÉCRASAIT l'animation autoscript → le
+ * mouvement horizontal « ne se jouait plus » pendant le bloc, alors que les
+ * scènes ne capturant pas le scan (ex. scènes Matrix) laissaient le balayage
+ * autoscript continuer et se jouaient parfaitement.
+ *
+ * Règle : pendant un bloc takeover, le laser GARDE son balayage autoscript ;
+ * la scène apporte le LOOK (couleur, forme/pattern, master). Le pattern N'est
+ * PAS concerné (une scène qui capture une forme stable doit la conserver —
+ * seuls les canaux de MOUVEMENT scanX/scanY sont protégés). Les moving heads
+ * conservent leur gel pan/tilt (comportement inchangé, voir le freeze plus bas).
+ */
+function takeoverMustNotFreezeLaserScan(fa: ChannelAnalysis, addr: number, base: number): boolean {
+  if (!fa.isLaser) return false;
+  if (fa.scanXOffset !== null && addr === base + fa.scanXOffset) return true;
+  if (fa.scanYOffset !== null && addr === base + fa.scanYOffset) return true;
+  return false;
+}
+
+/**
  * Resolve chaser playback at an absolute time inside a block.
  * The chaser loops its steps (fadeIn → hold → fadeOut, exact ms) while the block is active,
  * then control is handed back to the autoscript. Deterministic per frame — no state needed.
@@ -2571,7 +2592,11 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
             const base = pfx.startAddress, limit = base + pfx.channelCount;
             for (const addrStr in cmap) {
               const addr = Number(addrStr);
-              if (addr >= base && addr < limit) chVals[addr] = cmap[addrStr];
+              if (addr < base || addr >= limit) continue;
+              // Laser : le takeover ne fige PAS le balayage (scanX/scanY) —
+              // l'animation autoscript continue (voir takeoverMustNotFreezeLaserScan).
+              if (takeoverMustNotFreezeLaserScan(fa, addr, base)) continue;
+              chVals[addr] = cmap[addrStr];
             }
           }
         };
@@ -3440,6 +3465,8 @@ export function computeDmxForCue(
         for (const [addrStr, raw] of Object.entries(forcedSceneCh)) {
           const addr = Number(addrStr);
           if (addr < base || addr >= limit) continue;
+          // Laser : le balayage autoscript n'est pas figé par la scène (voir helper).
+          if (takeoverMustNotFreezeLaserScan(fa, addr, base)) continue;
           const v = Number(raw);
           chVals[addr] = Math.max(0, Math.min(255, Math.round(Number.isFinite(v) ? v : 0)));
         }
@@ -3455,7 +3482,11 @@ export function computeDmxForCue(
         for (const addrStr in cmap) {
           const v = cmap[addrStr];
           const addr = Number(addrStr);
-          if (addr >= pf.startAddress && addr < pf.startAddress + pf.channelCount) chVals[addr] = v;
+          if (addr >= pf.startAddress && addr < pf.startAddress + pf.channelCount) {
+            // Laser : le balayage autoscript n'est pas figé par le takeover (voir helper).
+            if (takeoverMustNotFreezeLaserScan(fa, addr, pf.startAddress)) continue;
+            chVals[addr] = v;
+          }
         }
       }
     }
