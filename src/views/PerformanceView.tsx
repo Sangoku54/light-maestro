@@ -19,6 +19,7 @@ import { analyzeAudioBuffer, type TrackAnalysis } from '../hooks/audio-analysis'
 import { sendChannelsToHardware, sendToUniverse, releaseSourceChannelsByFixture } from '../utils/dmx-helpers';
 import { dmxBridge } from '../utils/dmx-bridge';
 import { startAutoLoop, stopAutoLoop, isAutoLoopActive, stopAllAutoLoops } from '../engine/auto-loop-player';
+import { injectAutoscriptScenes, readLastProjectSceneConfig } from '../engine/autoscript-scenes';
 import { startBankLoop, stopBankLoop } from '../engine/bank-loop-player';
 import { generateLoopLibrary, loopToRecipe, LOOP_KIND_ORDER, type AutoLoop, type LoopRecipe } from '../engine/auto-loops';
 import { toAutoloopFixtures } from '../engine/autoloop-runtime';
@@ -1649,6 +1650,17 @@ const AudioAutoScriptConfig: React.FC<{
 
       // 3. Generate cues + compute DMX using new engine
       const cueInputs = genCuesLocal(analysis);
+      // Scènes utilisateur : même injection que QuickShow (logique partagée) —
+      // genCuesLocal les ignorait ; l'intention vient du dernier saveProject.
+      const sceneCfg = readLastProjectSceneConfig();
+      if (sceneCfg?.enabled) {
+        injectAutoscriptScenes(cueInputs, {
+          enabled: true,
+          weight: sceneCfg.weight,
+          seed: sceneCfg.seed,
+          scenes: (useShowStore.getState().scenes ?? []) as any,
+        });
+      }
       const showState = useShowStore.getState();
       const defs = await loadFixtureDefinitions(
         showState.patchedFixtures.map((f) => f.fixtureDefId)

@@ -73,6 +73,7 @@ import { applyEfxPanTiltOverrides, collectEfxPanTiltOffsets } from './efx-dmx';
 import { analyzeAudioBuffer, type TrackAnalysis } from '../hooks/audio-analysis';
 import { startAutoLoop, stopAutoLoop } from './auto-loop-player';
 import { startBankLoop, stopBankLoop } from './bank-loop-player';
+import { injectAutoscriptScenes, readLastProjectSceneConfig } from './autoscript-scenes';
 import i18n from '../i18n';
 
 // ═══════════════════════════════════════════════════════════
@@ -531,6 +532,20 @@ async function computeAudioAutoScriptData(config: any): Promise<boolean> {
       : null;
 
     const cueInputs = genCuesLocal(analysis);
+    // Scènes utilisateur : MÊME injection que QuickShow (logique partagée
+    // engine/autoscript-scenes). genCuesLocal (generator legacy) les ignorait
+    // → « les scènes utilisateur ne sont pas lues dans l'autoscript » sur la
+    // console live. L'intention (enabled/poids/graine) vient du dernier
+    // saveProject QuickShow ; la bibliothèque vient du store live.
+    const sceneCfg = readLastProjectSceneConfig();
+    if (sceneCfg?.enabled) {
+      injectAutoscriptScenes(cueInputs, {
+        enabled: true,
+        weight: sceneCfg.weight,
+        seed: sceneCfg.seed,
+        scenes: (fitState.scenes ?? []) as any,
+      });
+    }
     const cues: any[] = [];
     for (const ci of cueInputs) {
       // Compute all track overrides for this cue (same as QuickShow)

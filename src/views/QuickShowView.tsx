@@ -32,6 +32,7 @@ import { resolveAudioUrlWithFallback, resolveProjectAudio } from '../utils/proje
 import { mapAllInOneToSections, parseAllInOneJson } from '../utils/allinone-import';
 import { appendTimedEntry } from '../utils/timeline-entry';
 import { formatTimeInput, parseTimeInput } from '../utils/time-input';
+import { injectAutoscriptScenes } from '../engine/autoscript-scenes';
 import { sceneEntryDurationSeconds } from '../utils/show-items';
 import { upsertNamedPreset } from '../utils/named-presets';
 import { lastAudioLoad, lastAudioRemember } from '../utils/last-audio';
@@ -1144,27 +1145,19 @@ export function genCues(
     }
   }
 
-  // Injecte les scènes utilisateur si activé (30% pondération par défaut)
-  if (cfg?.useScenesInAutoscript && Array.isArray(scenes) && scenes.length > 0) {
-    const weight = Math.max(0, Math.min(100, cfg.scenesAutoscriptWeight ?? 30)) / 100;
-    const sceneRng = mulberry32(hash(`scenes|${regenSeed ?? ''}|${scenes.map((scene) => scene.id).join(',')}`));
-    for (const cue of cues) {
-      if (sceneRng() < weight) {
-        const sc = scenes[Math.floor(sceneRng() * scenes.length)];
-        if (sc && sc.channels && Object.keys(sc.channels).length > 0) {
-          // Les canaux RÉELS de la scène voyagent avec la cue : le moteur les
-          // applique aux fixtures couvertes (computeDmxForCue + tick live).
-          // Avant : la scène était réduite à une couleur dérivée du hash de
-          // son NOM (hslToHex ci-dessous supprimé) et `forcedSceneId` n'était
-          // lu NULLE PART → les scènes programmées dans Configuration
-          // n'étaient jamais jouées par l'autoscript.
-          (cue as any).forcedSceneId = sc.id;
-          (cue as any).forcedSceneName = sc.name;
-          (cue as any).forcedSceneChannels = { ...sc.channels };
-        }
-      }
-    }
-  }
+  // Injecte les scènes utilisateur si activé (30% pondération par défaut) —
+  // logique PARTAGÉE (engine/autoscript-scenes) : la console virtuelle VC
+  // (computeAudioAutoScriptData / handleGenerate) pioche LES MÊMES scènes aux
+  // MÊMES cues. Avant, seule QuickShow injectait — la VC régénérait via
+  // genCuesLocal qui les ignorait → « scènes non lues dans l'autoscript »
+  // sur la console live. RNG/graine strictement identiques à l'ancien bloc
+  // inline : aucune cue existante ne change.
+  injectAutoscriptScenes(cues, {
+    enabled: !!cfg?.useScenesInAutoscript,
+    weight: cfg?.scenesAutoscriptWeight ?? 30,
+    seed: regenSeed,
+    scenes: (scenes ?? []) as any,
+  });
 
   const sorted = cues.sort((a, b) => a.time - b.time || Number((a as any).manual) - Number((b as any).manual));
   const deduped: typeof sorted = [];
