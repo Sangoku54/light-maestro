@@ -773,12 +773,18 @@ interface PulseTarget {
  * Cible de modulation d'intensité, par ordre de préférence.
  *
  *   strobe : strobe dédié → shutter → dimmer → master laser → mode laser
- *            (CLOSED ↔ MANUAL) → couleur (flash noir/blanc)
+ *            (OFF ↔ allumé) → couleur (flash noir/blanc)
  *   pulse  : dimmer → master laser → mode laser → couleur
  *
  * Sans cette chaîne, une fixture RGB-only (UKing en mode 3 canaux), un laser
  * sans master (RGB ALIEN) ou un dimmer-less par restait muet sur les slots
  * « Strobe » / « Respiration ».
+ *
+ * Côté « allumé » d'un canal mode laser : un mode explicitement actif
+ * (manual/open/on/actif/enable) sinon N'IMPORTE QUEL mode non-OFF. Certains
+ * lasers nomment leurs modes autrement (TONIO FOUR TUNNELS : OFF / STATIC /
+ * DYNAMIQUE / SOUND / AUTO — aucun « manual ») ; exiger un « manual » les
+ * laissait muets alors qu'un mode non-OFF allume clairement le laser.
  */
 function pulseTargetOf(
   kb: KeyBuilder,
@@ -810,8 +816,12 @@ function pulseTargetOf(
   const mode = off(fx, 'laserMode');
   if (mode !== null) {
     const caps = capsOf(fx, 'laserMode');
-    const closed = caps.find((c) => /closed|close|off|rien|ferm|blackout/i.test(c.name ?? ''));
-    const manual = caps.find((c) => /^(manual|open|on\b|actif|enable)/i.test(c.name ?? ''));
+    const isOff = (c: DmxFixtureCapability) => /closed|close|off|rien|ferm|blackout/i.test(c.name ?? '');
+    const closed = caps.find(isOff);
+    // « Allumé » : mode explicitement actif, sinon premier mode non-OFF
+    // (couvre les lasers qui nomment leurs modes STATIC/DYNAMIQUE/… sans « manual »).
+    const manual = caps.find((c) => /^(manual|open|on\b|actif|enable)/i.test(c.name ?? ''))
+      ?? caps.find((c) => !isOff(c));
     if (closed !== undefined && manual !== undefined) {
       return { addrs: [mode], lo: [capMid(closed)], hi: [capMid(manual)] };
     }

@@ -2246,7 +2246,15 @@ if (fa.isLaser) {
                   const panFineOff = fa.panFineOffsets[m] ?? null;
                   if(panFineOff!==null){
                     if(pv===raw){
-                      writeAxisPair(chVals, pf.startAddress+fa.panOffsets[m], pf.startAddress+panFineOff, 128+zeroPd + px*ampPan);
+                      // Cible = le DEVANT réel (panFront), PAS 128 : le byte coarse
+                      // (pv) est panFront-based, le fine doit être cohérent sinon il
+                      // l'écrase avec une valeur 128-based (décalage jusqu'à 84 bytes
+                      // sur les fixtures calibrées zeroPan≠0). Et on clampe sur la
+                      // zone avant le découpage : floor(cible) ne doit jamais sortir
+                      // de la zone (byte coarse hors zone → 3D/matériel divergent).
+                      const target = panFront + zeroPd + px*ampPan;
+                      writeAxisPair(chVals, pf.startAddress+fa.panOffsets[m], pf.startAddress+panFineOff,
+                        clampPanZoneDmx(target, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode));
                     } else {
                       chVals[pf.startAddress+panFineOff] = 0;
                     }
@@ -3328,8 +3336,17 @@ export function computeDmxForCue(
               // Canal "fine" 16 bits : la fraction de la cible part dans le fine.
               const pFine = fa.panFineOffsets[m] ?? null;
               if (pFine !== null) {
-                if (pv === raw) writeAxisPair(chVals, pf.startAddress + fa.panOffsets[m], pf.startAddress + pFine, panFront + zPd + px * ampPan);
-                else chVals[pf.startAddress + pFine] = 0;
+                if (pv === raw) {
+                  // Le découpage coarse/fine ne doit JAMAIS faire sortir le byte
+                  // coarse de la zone : writeAxisPair prend Math.floor de la cible,
+                  // or une cible à 169.6 (round=170 → dans la zone, clamp sans
+                  // effet) donnerait floor=169 < borne 170 → byte HORS zone que la
+                  // 3D clampe mais pas le matériel (écart mesuré 2.12° GOBO Yolo).
+                  // On clampe donc la cible sur la zone AVANT le découpage.
+                  const target = panFront + zPd + px * ampPan;
+                  writeAxisPair(chVals, pf.startAddress + fa.panOffsets[m], pf.startAddress + pFine,
+                    clampPanZoneDmx(target, fa.panMaxDeg ?? 540, fp?.zeroPan, fp?.mountMode));
+                } else chVals[pf.startAddress + pFine] = 0;
               }
             }
             if (m < tiltCount) {
