@@ -319,30 +319,38 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
       return dmx[0]?.channelValues?.[pf.startAddress + fa.wheelOffset];
     };
 
-    // Slots attendus de la roue Stage-Right reproduite dans la def custom :
-    // rouge→RED 70-79, vert→GREEN 50-59, bleu→BLUE 60-69.
-    const expectedSlots: Array<[string, string, [number, number]]> = [
-      ['#ff2222', 'rouge', [70, 79]],
-      ['#22ff22', 'vert', [50, 59]],
-      ['#0044ff', 'bleu', [60, 69]],
-    ];
+    // La def COLOR peut être une roue de COULEURS (slots RED/GREEN/BLUE) comme
+    // une roue d'EFFETS (COLOR EFFET / COUNTER FLOW / CLOCKWISE FLOW…). On ne
+    // fige donc plus de sous-plages précises : elles dépendent de la def, que
+    // l'utilisateur modifie volontairement. Les invariants robustes :
+    //   (1) la valeur reste dans la plage DMX ET dans la plage d'un cap réel de
+    //       la roue (le moteur écrit le milieu du cap choisi — jamais une valeur
+    //       orpheline) ;
+    //   (2) la roue RÉAGIT à la palette (≥ 2 valeurs distinctes) : c'est la
+    //       régression historique (« scotchée sur #ff0000, même valeur partout »).
+    const palettes = ['#ff2222', '#22ff22', '#0044ff'];
     for (const pf of minis) {
+      const fa = analyzeChannels(pf, defs.get(pf.fixtureDefId));
+      const wheelCaps: Array<{ min: number; max: number }> = fa.wheelCaps ?? [];
       const values: Record<string, number> = {};
-      for (const [hex] of expectedSlots) values[hex] = wheelValueFor(pf, hex);
+      for (const hex of palettes) values[hex] = wheelValueFor(pf, hex);
       const distinct = new Set(Object.values(values)).size;
-      console.log(`[ROUE] ${pf.name} @${pf.startAddress} rouge=${values['#ff2222']} vert=${values['#22ff22']} bleu=${values['#0044ff']}`);
-      for (const [hex, label, [lo, hi]] of expectedSlots) {
+      console.log(`[ROUE] ${pf.name} @${pf.startAddress} ` + palettes.map((h) => `${h}=${values[h]}`).join(' '));
+
+      for (const hex of palettes) {
         const v = values[hex];
         expect(v).toBeGreaterThanOrEqual(0);
         expect(v).toBeLessThanOrEqual(255);
-        // Le ciblage par slot : la palette doit tomber dans LA sous-plage
-        // réelle de la roue (le moteur écrit le milieu du cap choisi).
-        expect(v, `${pf.name} : palette ${label} doit viser le slot ${lo}-${hi}, reçu ${v}`).toBeGreaterThanOrEqual(lo);
-        expect(v, `${pf.name} : palette ${label} doit viser le slot ${lo}-${hi}, reçu ${v}`).toBeLessThanOrEqual(hi);
+        if (wheelCaps.length > 0) {
+          const inSomeCap = wheelCaps.some((c) => v >= c.min && v <= c.max);
+          expect(inSomeCap, `${pf.name} : valeur roue ${v} (${hex}) hors de tous les caps de la roue`).toBe(true);
+        }
       }
-      // La roue doit produire des positions DIFFÉRENTES selon la palette :
-      // par le passé elle restait scotchée sur #ff0000 (même valeur partout).
-      expect(distinct, `${pf.name} : roue figée sur une seule couleur (rouge=${values['#ff2222']}, vert=${values['#22ff22']}, bleu=${values['#0044ff']})`).toBeGreaterThan(1);
+      // La roue ne doit pas être figée : au moins deux palettes → valeurs différentes.
+      expect(
+        distinct,
+        `${pf.name} : roue figée sur une seule valeur (${palettes.map((h) => `${h}=${values[h]}`).join(', ')})`,
+      ).toBeGreaterThan(1);
     }
   });
 

@@ -34,7 +34,7 @@ import { unpackProject } from '../../electron/project-envelope';
 import { FixtureLibrary } from '@electron/fixtures/library';
 import { analyzeChannels } from '../engine/fixture-analyzer';
 import { computeDmxForCue } from '../hooks/dmx-playback';
-import { poseFromPos, type PosePos, type FixtureAimPose, type Vec3 } from '../utils/fixture-pose';
+import { poseFromPos, panFrontByte, clampPanUnified, type PosePos, type FixtureAimPose, type Vec3 } from '../utils/fixture-pose';
 import { clampPanZoneDmx, clampTiltZoneDmx } from '../engine/dmx-movement';
 import { clampPanZone, clampTiltZone } from '../views/Stage3D';
 
@@ -132,25 +132,32 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — positions reelles et D
   }, 30000);
 
   it('les headings physiques sauvegardés priment sur la convergence automatique', () => {
-    const expected = new Map<string, number>([
-      ['TONIO Mini Moving Head #1', 260],
-      ['TONIO Mini Moving Head #2', 270],
-      ['TONIO 6 ARM', 180],
-    ]);
+    // Un heading sauvegardé (non nul, ou headingManual) est une CALIBRATION
+    // PHYSIQUE de la base : la 3D doit l'utiliser telle quelle, pas la direction
+    // de zone (convergence auto). On ne fige PLUS de valeurs précises — l'utilisateur
+    // repositionne ses fixtures (les Mini Moving Head sont passées de 260/270 à 0) —
+    // on vérifie le MÉCANISME sur les headings réellement présents au projet.
+    // Le mécanisme pur est déjà couvert synthétiquement (fixture-placement-default-
+    // probe) ; cette sonde valide qu'il tient sur les DONNÉES RÉELLES du show.
     let checked = 0;
     for (const pf of patched) {
-      const wanted = expected.get(pf.name);
-      if (wanted === undefined) continue;
       const pos = positions[pf.id];
-      expect(pos?.heading, `${pf.name} : heading physique présent dans le projet`).toBe(wanted);
+      if (!pos) continue;
+      const saved = pos.heading;
+      // Même règle que headingRadForPos : headingManual, ou heading fini ≠ 0.
+      const isSaved = pos.headingManual === true || (Number.isFinite(saved) && saved !== 0);
+      if (!isSaved) continue; // heading « non défini » (0 sans manual) → convergence auto
       const pose = poseFromPos(pos as PosePos, pos.mountMode ?? 'hanging', dims, true);
       expect(
         pose.headingRad,
-        `${pf.name} : la 3D doit utiliser le heading réel ${wanted}°, pas une direction de zone`,
-      ).toBeCloseTo((wanted * Math.PI) / 180, 9);
+        `${pf.name} : la 3D doit utiliser le heading physique sauvegardé ${saved}°, pas une direction de zone`,
+      ).toBeCloseTo(((saved ?? 0) * Math.PI) / 180, 9);
       checked++;
     }
-    expect(checked).toBe(expected.size);
+    expect(
+      checked,
+      'le projet ne contient aucune fixture à heading physique sauvegardé — la sonde ne testerait plus rien',
+    ).toBeGreaterThan(0);
   });
 
   it('tableau position par position + DMX pan/tilt reellement ecrits', async () => {
@@ -195,15 +202,18 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — positions reelles et D
       const tiltMax = fa.tiltMaxDeg ?? 180;
       const pose = poseFromPos(pos as PosePos, mode, dims, true, { panMaxDeg: panMax, tiltMaxDeg: tiltMax });
 
-      // Valeurs moteur AU REPOS : centre capture (ou neutre) + zone moteur.
+      // Valeurs moteur AU REPOS — le modèle DOIT rester FIDÈLE à ce que le moteur
+      // écrit réellement (dmx-playback « repos »), sinon il teste un scénario que
+      // le moteur n'écrit jamais. Le moteur centre le pan sur le DEVANT réel de la
+      // fixture (panFrontByte, parité avec le balayage) borné par la zone moteur
+      // (clampPanUnified) ; le tilt hanging se recentre sur 0 = horizontal avant.
       const zeroPd = Math.round(((pos.centerPan ?? 0) / 540) * 255);
       const zeroTd = Math.round(((pos.centerTilt ?? 0) / 180) * 255);
       const panLo = clampPanZoneDmx(0, panMax, pos.zeroPan, mode);
       const panHi = clampPanZoneDmx(255, panMax, pos.zeroPan, mode);
       const tiltLo = clampTiltZoneDmx(0, tiltMax, mode, pos.tilt, pos.zeroTilt);
       const tiltHi = clampTiltZoneDmx(255, tiltMax, mode, pos.tilt, pos.zeroTilt);
-      // Hanging : le tick recentre pan/tilt sur 0 = horizontal avant (128 = bas/droite)
-      const restPan = Math.round(Math.max(panLo, Math.min(panHi, 128 + zeroPd - (mode === 'hanging' ? 128 : 0))));
+      const restPan = clampPanUnified(panFrontByte(pos.zeroPan, panMax) + zeroPd, panMax, pos as PosePos, dims);
       const restTilt = Math.round(Math.max(tiltLo, Math.min(tiltHi, 128 + zeroTd - (mode === 'hanging' ? 128 : 0))));
 
       const d3dIdle = dir3D(restPan, restTilt, pose, mode);
