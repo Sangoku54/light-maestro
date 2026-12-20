@@ -16,6 +16,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import {
   loadAiConfig, saveAiConfig, callAiProvider, validatePlan, extractJson, repairTruncatedJson,
+  DEFAULT_AI_CONFIG,
   type AiConfig, type AiContext, type AiPlanResult, type AiTrackKind,
 } from '../utils/ai-show-builder';
 import {
@@ -58,7 +59,13 @@ const PROVIDER_PRESETS: { label: string; baseUrl: string; model: string }[] = [
   // réponse choices[0].message.content. Modèle « Agnes Code » = agnes-3.0-flash
   // (512K de contexte, output OpenAI-compatible). Doc : wiki.agnes-ai.com.
   { label: 'Agnes AI (agnes-ai.com)', baseUrl: 'https://apihub.agnes-ai.com/v1', model: 'agnes-3.0-flash' },
-  { label: 'NVIDIA NIM (build.nvidia.com)', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'meta/llama-3.3-70b-instruct' },
+  // NVIDIA NIM — catalogue VÉRIFIÉ le 20/12/2026 via GET /v1/models (integrate.api.nvidia.com) :
+  // l'ancien « meta/llama-3.3-70b-instruct » a DISPARU du catalogue (→ 404). Génération
+  // actuelle = Nemotron 3 / 3.5. Lightning 30B-A3B = rapide et économe en tokens
+  // (idéal traduction JSON) ; alternatives valides :
+  // « nvidia/nemotron-3-nano-omni-30b-a3b-reasoning » (raisonnement, verbeux) ou
+  // « nvidia/nemotron-3-ultra-550b-a55b » (qualité max).
+  { label: 'NVIDIA NIM — Nemotron Lightning (build.nvidia.com)', baseUrl: 'https://integrate.api.nvidia.com/v1', model: 'nvidia/nemotron-3.5-lightning-30b-a3b' },
   { label: 'OpenRouter', baseUrl: 'https://openrouter.ai/api/v1', model: 'meta-llama/llama-3.3-70b-instruct' },
   { label: 'Groq', baseUrl: 'https://api.groq.com/openai/v1', model: 'llama-3.3-70b-versatile' },
   { label: 'Ollama (local)', baseUrl: 'http://localhost:11434/v1', model: 'llama3.1' },
@@ -170,6 +177,48 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
       setTimeout(() => setSaveState('idle'), 2000);
     } catch {
       setSaveState('error');
+    }
+  }, [cfg]);
+
+  // ── « Tester la connexion » : GET /models → le modèle saisi existe-t-il
+  // VRAIMENT dans le catalogue du provider ? Élimine d'un clic les 404 « nom
+  // de modèle inconnu » (piège vécu : Agnes « 2.5 flash », NVIDIA Llama-3.3
+  // retiré du catalogue). Aucune génération, aucun token dépensé.
+  const [testState, setTestState] = useState<{ status: 'idle' | 'loading' | 'ok' | 'error'; message: string }>({ status: 'idle', message: '' });
+  const testConnection = useCallback(async () => {
+    const base = (cfg.baseUrl?.trim() || DEFAULT_AI_CONFIG.baseUrl).replace(/\/+$/, '');
+    setTestState({ status: 'loading', message: '' });
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 15000);
+    try {
+      const headers: Record<string, string> = {};
+      if (cfg.apiKey?.trim()) headers.Authorization = `Bearer ${cfg.apiKey.trim()}`;
+      const res = await fetch(`${base}/models`, { headers, signal: ctrl.signal });
+      if (!res.ok) {
+        setTestState({ status: 'error', message: `✗ HTTP ${res.status} — URL injoignable ou clé refusée par le provider.` });
+        return;
+      }
+      const json = await res.json().catch(() => null);
+      const ids: string[] = Array.isArray(json?.data) ? json.data.map((m: any) => String(m?.id ?? '')).filter(Boolean) : [];
+      const model = cfg.model?.trim();
+      if (model && ids.some(id => id.toLowerCase() === model.toLowerCase())) {
+        setTestState({ status: 'ok', message: `✓ « ${model} » disponible chez ce provider (${ids.length} modèles au catalogue).` });
+      } else {
+        const sample = ids.slice(0, 10).join(', ');
+        setTestState({
+          status: 'error',
+          message: `✗ « ${model || '(modèle vide)'} » ABSENT du catalogue. Exemples disponibles : ${sample || 'aucun'}.`,
+        });
+      }
+    } catch (e) {
+      setTestState({
+        status: 'error',
+        message: ctrl.signal.aborted
+          ? '✗ Délai dépassé (15 s) — provider muet.'
+          : `✗ Injoignable : ${e instanceof Error ? e.message : String(e)}`,
+      });
+    } finally {
+      clearTimeout(timer);
     }
   }, [cfg]);
 
@@ -287,18 +336,35 @@ export const AiShowPanel: React.FC<AiShowPanelProps> = ({ open, onClose, variant
                   placeholder="gpt-4o-mini"
                   className="w-full px-2 py-1 bg-gray-900 border border-gray-700 rounded text-[10px] text-gray-300 focus:border-purple-600 focus:outline-none"
                 />
-                <button
-                  onClick={saveNow}
-                  className={`px-2 py-1 rounded text-[10px] transition-colors ${
-                    saveState === 'saved' ? 'bg-emerald-700/40 text-emerald-200'
-                      : saveState === 'error' ? 'bg-red-700/40 text-red-200'
-                      : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
-                  }`}
-                >
-                  {saveState === 'saved' ? '✓ Config enregistrée'
-                    : saveState === 'error' ? '✗ Échec — localStorage indisponible'
-                    : '💾 Enregistrer la config'}
-                </button>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={saveNow}
+                    className={`flex-1 px-2 py-1 rounded text-[10px] transition-colors ${
+                      saveState === 'saved' ? 'bg-emerald-700/40 text-emerald-200'
+                        : saveState === 'error' ? 'bg-red-700/40 text-red-200'
+                        : 'bg-gray-800 text-gray-300 hover:bg-gray-700'
+                    }`}
+                  >
+                    {saveState === 'saved' ? '✓ Config enregistrée'
+                      : saveState === 'error' ? '✗ Échec — localStorage indisponible'
+                      : '💾 Enregistrer la config'}
+                  </button>
+                  <button
+                    onClick={testConnection}
+                    disabled={testState.status === 'loading'}
+                    className="flex-1 px-2 py-1 rounded text-[10px] bg-gray-800 text-gray-300 hover:bg-gray-700 disabled:opacity-50 transition-colors"
+                    title="Vérifie (sans générer) que le modèle saisi existe dans le catalogue du provider"
+                  >
+                    {testState.status === 'loading' ? '⏳ Test…' : '🔌 Tester la connexion'}
+                  </button>
+                </div>
+                {testState.message && (
+                  <div className={`text-[9px] leading-relaxed break-words ${
+                    testState.status === 'ok' ? 'text-emerald-400' : testState.status === 'error' ? 'text-amber-400' : 'text-gray-500'
+                  }`}>
+                    {testState.message}
+                  </div>
+                )}
                 {/* Alertes de format (non bloquantes — l'enregistrement est aveugle,
                     c'est « Générer » qui révèlerait une coordonnée invalide) */}
                 {cfg.baseUrl && !/^https?:\/\//i.test(cfg.baseUrl.trim()) && (
