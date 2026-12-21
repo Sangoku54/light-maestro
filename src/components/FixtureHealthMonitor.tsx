@@ -132,31 +132,35 @@ const FixtureHealthReportPanel: React.FC<{ report: LaunchReport; onClose: () => 
   const changeLabel = (kind: FixtureChange['kind']) =>
     kind === 'added' ? t('fixtureHealth.changeAdded') : kind === 'modified' ? t('fixtureHealth.changeModified') : t('fixtureHealth.changeRemoved');
   return (
-    <div className="fixed bottom-4 right-4 z-[9998] w-[380px] max-w-[92vw] rounded-xl border border-amber-500/40 bg-[#141420] shadow-2xl text-sm">
-      <div className="flex items-center justify-between px-4 py-2.5 border-b border-gray-800">
+    // Identité app (tokens MA3/ChamSys : fond sombre + accent violet→cyan).
+    // L'ambre reste SÉMANTIQUE (canaux en avertissement), plus accent décoratif
+    // du cadre — il détonnait avec le violet/cyan du reste de l'app.
+    <div className="fixed bottom-4 right-4 z-[9998] w-[380px] max-w-[92vw] rounded-xl border border-[#24243a] bg-[#12121a] shadow-2xl text-sm overflow-hidden">
+      <div className="h-0.5 bg-gradient-to-r from-[#a855f7] to-[#06b6d4]" />
+      <div className="flex items-center justify-between px-4 py-2.5 border-b border-[#24243a]">
         <div className="flex items-center gap-2">
-          <span>🩺</span>
-          <span className="font-semibold text-amber-200">{t('fixtureHealth.title')}</span>
+          <span className="text-[#06b6d4]">🩺</span>
+          <span className="font-semibold text-gray-100">{t('fixtureHealth.title')}</span>
           <span className="text-[10px] text-gray-500 uppercase tracking-wider">{report.projectName}</span>
         </div>
         <button onClick={onClose} className="text-gray-500 hover:text-white text-xs">✕</button>
       </div>
       <div className="px-4 py-3 space-y-3">
         <div className="text-xs text-gray-300">
-          <span className="font-semibold text-emerald-300">{healthy}/{report.total}</span> {t('fixtureHealth.healthyCount')}
+          <span className="font-semibold text-emerald-400">{healthy}/{report.total}</span> {t('fixtureHealth.healthyCount')}
           {report.issues.length > 0 && (
-            <span className="text-amber-300"> {t('fixtureHealth.withIssues', { count: report.issues.length })}</span>
+            <span className="text-amber-400"> {t('fixtureHealth.withIssues', { count: report.issues.length })}</span>
           )}
         </div>
 
         {report.issues.length > 0 && (
           <div className="space-y-1.5">
-            <div className="text-[10px] text-amber-400 uppercase tracking-wider">{t('fixtureHealth.deadChannels')}</div>
+            <div className="text-[10px] text-amber-400/90 uppercase tracking-wider">{t('fixtureHealth.deadChannels')}</div>
             {report.issues.map((iss) => (
-              <div key={iss.fixtureId} className="rounded-lg bg-amber-950/20 border border-amber-700/30 px-2.5 py-1.5">
-                <div className="text-xs text-amber-200 font-medium">{iss.fixtureName}</div>
+              <div key={iss.fixtureId} className="rounded-lg bg-[#1a1a2e] border border-[#2a2a45] px-2.5 py-1.5">
+                <div className="text-xs text-gray-200 font-medium">{iss.fixtureName}</div>
                 {iss.deadChannels.map((d, i) => (
-                  <div key={i} className="text-[10px] text-amber-200/70">· {t('fixtureHealth.deadChannelLine', { offset: d.offset, name: d.name, type: d.type })}</div>
+                  <div key={i} className="text-[10px] text-amber-200/60">· {t('fixtureHealth.deadChannelLine', { offset: d.offset, name: d.name, type: d.type })}</div>
                 ))}
               </div>
             ))}
@@ -165,10 +169,10 @@ const FixtureHealthReportPanel: React.FC<{ report: LaunchReport; onClose: () => 
 
         {report.changes.length > 0 && (
           <div className="space-y-1">
-            <div className="text-[10px] text-cyan-400 uppercase tracking-wider">{t('fixtureHealth.sinceLastLaunch')}</div>
+            <div className="text-[10px] text-[#06b6d4] uppercase tracking-wider">{t('fixtureHealth.sinceLastLaunch')}</div>
             {report.changes.map((c, i) => (
               <div key={i} className="text-[11px] text-gray-300">
-                <span className={c.kind === 'added' ? 'text-emerald-300' : c.kind === 'modified' ? 'text-amber-300' : 'text-red-300'}>
+                <span className={c.kind === 'added' ? 'text-emerald-400' : c.kind === 'modified' ? 'text-amber-400' : 'text-red-400'}>
                   {c.kind === 'added' ? '+' : c.kind === 'modified' ? '~' : '−'}
                 </span>{' '}
                 {c.fixtureName} <span className="text-gray-500">({changeLabel(c.kind)})</span>
@@ -178,7 +182,7 @@ const FixtureHealthReportPanel: React.FC<{ report: LaunchReport; onClose: () => 
         )}
 
         <div className="flex justify-end pt-1">
-          <button onClick={onClose} className="px-3 py-1.5 rounded-lg text-xs bg-gray-800 text-gray-300 hover:bg-gray-700">
+          <button onClick={onClose} className="px-3 py-1.5 rounded-lg text-xs bg-[#1a1a2e] border border-[#2a2a45] text-gray-300 hover:bg-[#24243a]">
             {t('fixtureHealth.understood')}
           </button>
         </div>
