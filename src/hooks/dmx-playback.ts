@@ -2420,7 +2420,12 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               const laserEnergy = envelopeDimmerLevel !== undefined
                 ? Math.max(0.05, Math.min(1, 0.35 * effectiveEnergy + 0.65 * envelopeDimmerLevel))
                 : effectiveEnergy;
-              computeLaserChannels(fa, pf, chVals, ct, laserEnergy, paletteColor);
+              // Piste QuickShow (scene/chaser/show) active sur cette fixture : le
+              // moteur laser ne cycle plus le look (couleur/pattern) — la scène
+              // enregistrée le tient (parité avec computeDmxForCue, chemin live).
+              computeLaserChannels(fa, pf, chVals, ct, laserEnergy, paletteColor, {
+                sceneLookHold: sceneCtlFrame.has(pf.id) || chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id),
+              });
             }
           }
         }
@@ -2833,8 +2838,14 @@ export function computeLaserChannels(
   laserT: number,
   energy: number,
   paletteColor: string | undefined,
-  options?: { blankWhenStrobe?: boolean },
+  options?: { blankWhenStrobe?: boolean; sceneLookHold?: boolean },
 ): void {
+  // Sous scene track (bloc scène QuickShow), la scène ENREGISTRÉE tient le LOOK
+  // (couleur + pattern/graphics) : le moteur ne doit plus les cycle automatiquement,
+  // sinon il écrase la couleur/forme de la scène (« couleurs/formes pas les bonnes »
+  // sur la track alors que le menu scène les joue telles quelles). Mode/master/scan/
+  // vitesses restent écrits (le laser demeure fonctionnel + mouvement préservé).
+  const lookHold = !!options?.sceneLookHold;
   const laserPhase = ((pf.startAddress % 16) / 16) * 2 * Math.PI;
   const energyClamped = Math.max(0, Math.min(1, energy));
   // 3 formes de scan réparties par fixture (diversité — plainte utilisateur
@@ -2866,8 +2877,9 @@ export function computeLaserChannels(
       ? 0
       : (masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255);
   }
-  // Pattern : cycle énergie-dépendant + stagger par fixture.
-  if (fa.patternOffset !== null && fa.patternCaps.length > 0) {
+  // Pattern : cycle énergie-dépendant + stagger par fixture. Sous scene
+  // track, la scène tient le look → pas de cycle automatique.
+  if (!lookHold && fa.patternOffset !== null && fa.patternCaps.length > 0) {
     const idx = Math.floor((laserT + stagger) / patternCycle) % fa.patternCaps.length;
     chVals[pf.startAddress + fa.patternOffset] = capMid(fa.patternCaps[idx]);
   }
@@ -2885,7 +2897,7 @@ export function computeLaserChannels(
   }
   // Roue couleur : cycle seulement si aucune couleur de palette écrite.
   // Même stagger que les patterns (pas toutes les roues en phase).
-  if (fa.laserColorMode === 'wheel' && fa.wheelOffset !== null && fa.wheelCaps.length > 0
+  if (!lookHold && fa.laserColorMode === 'wheel' && fa.wheelOffset !== null && fa.wheelCaps.length > 0
       && chVals[pf.startAddress + fa.wheelOffset] === undefined) {
     const idx = Math.floor((laserT + stagger) / patternCycle) % fa.wheelCaps.length;
     chVals[pf.startAddress + fa.wheelOffset] = capMid(fa.wheelCaps[idx]);
@@ -2894,7 +2906,7 @@ export function computeLaserChannels(
   // canaux existants si aucune couleur de palette n'a été écrite. Ce
   // sont des GATES (Red/Green Laser typés Shutter) : binaire 0/255,
   // jamais de zone fermée (0-31) ni stroboscope (milieu).
-  if (fa.rgbOffsets && fa.rgbSegments.length === 0 && chVals[pf.startAddress + fa.rgbOffsets[0]] === undefined) {
+  if (!lookHold && fa.rgbOffsets && fa.rgbSegments.length === 0 && chVals[pf.startAddress + fa.rgbOffsets[0]] === undefined) {
     const [rr0, gg0, bb0] = paletteColor ? hexToRgb(paletteColor) : [Math.round(255 * energy), Math.round(255 * energy), 0];
     let rr = laserGateValue(rr0), gg = laserGateValue(gg0), bb = laserGateValue(bb0);
     // Palette non représentable (bleue/violette/cyan sur un laser R/G) :
@@ -2914,7 +2926,7 @@ export function computeLaserChannels(
   // Gate couleur mono-canal (caps « Red laser / Green laser / … », ex.
   // Showtec Dominator) : ouvrir sur la couleur de la palette, sinon première
   // couleur non-blackout. Le bloc n'est appelé que si le laser est ouvert.
-  if (fa.laserColorMode === 'gate' && fa.laserColorGateOffset !== null && chVals[pf.startAddress + fa.laserColorGateOffset] === undefined) {
+  if (!lookHold && fa.laserColorMode === 'gate' && fa.laserColorGateOffset !== null && chVals[pf.startAddress + fa.laserColorGateOffset] === undefined) {
     const colorCaps = fa.laserColorGateCaps.filter((c) =>
       /(red|green|blue|amber|cyan|magenta|yellow|white)/i.test(c.name ?? '') && !/blackout|off|closed|none/i.test(c.name ?? ''),
     );
@@ -3467,6 +3479,9 @@ export function computeDmxForCue(
           : energy;
         computeLaserChannels(fa, pf, chVals, cue.time, laserEnergy, paletteColor, {
           blankWhenStrobe: (isDrop || isChorus) && !!cue.strobe,
+          // Piste QuickShow (scene/chaser/show) sur cette fixture : le look
+          // (couleur/pattern) est tenu par la scène enregistrée, pas cycle auto.
+          sceneLookHold: chaserTakeover?.has(pf.id),
         });
       }
     }
