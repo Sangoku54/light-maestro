@@ -2885,6 +2885,46 @@ export function computeLaserChannels(
   const breathe = 0.92 + 0.08 * Math.sin(Math.PI * laserT);
   const laserRadius = Math.round((60 + Math.round(energyClamped * 40)) * breathe);
 
+  // ═══════════════════════════════════════════════════════════════════
+  // LASERS À PATTERN INTERNE (TONIO 4W, Laserworld, etc.)
+  // Ces lasers ont leur PROPRE moteur de patterns (vagues, tunnels, cercles).
+  // Les canaux scanX/scanY/pattern/speed/rotation/couleur sont des PARAMÈTRES
+  // de ce moteur interne, pas des valeurs à animer nous-mêmes.
+  // Si on les anime, on FIGHT le pattern interne → vague compressée, couleurs wrong.
+  // ═══════════════════════════════════════════════════════════════════
+  if (fa.hasInternalLaserPatterns) {
+    // Master/dimmer : TOUJOURS OUVERT (max cap ON) — laser allumé
+    if (fa.laserMasterOffset !== null) {
+      const masterOn = fa.laserMasterCaps.find(c => !/off|closure|closed|stop/i.test(c.name ?? ''))
+        ?? fa.laserMasterCaps.find(c => c.min > 0)
+        ?? fa.laserMasterCaps[0];
+      chVals[pf.startAddress + fa.laserMasterOffset] = options?.blankWhenStrobe
+        ? 0
+        : (masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255);
+    }
+    // Mode : pilotable (DMX) — pas auto/sound
+    if (fa.laserModeOffset !== null) {
+      chVals[pf.startAddress + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
+    }
+    // Pattern SIZE : OUVERT (200) pour que vague/tunnel se déploie
+    if (fa.laserPatternSizeOffset !== null) {
+      chVals[pf.startAddress + fa.laserPatternSizeOffset] = 200;
+    }
+    // Scan X/Y : CENTRE STATIQUE (128) — laisse le pattern interne libre
+    // ch10=HORIZONTAL POSITION, ch11=VERTICAL POSITION FLIP
+    if (fa.scanXOffset !== null) chVals[pf.startAddress + fa.scanXOffset] = 128;
+    if (fa.scanYOffset !== null) chVals[pf.startAddress + fa.scanYOffset] = 128;
+    // Blanking : OUVERT
+    if (fa.blankOffset !== null) chVals[pf.startAddress + fa.blankOffset] = 0;
+    // Couleur : ne PAS cycler — laisse la scène ou le preset décider
+    // (Si sceneLookHold, la scène gère ; sinon on n'écrit rien → dernier état)
+    // Les canaux de pattern interne (move H/V, wave, around centre, auto scaling)
+    // sont des PARAMÈTRES, pas des animations. On les écrit SEULEMENT si la
+    // scène les a capturés (via sceneLookHold / applySceneTrackLaserHold).
+    // Ici en autoscript pur : on n'y touche PAS.
+    return; // ⛔ STOP — plus aucune animation moteur sur ce laser
+  }
+
   // Mode : toujours un mode pilotable en DMX (jamais sound/off).
   if (fa.laserModeOffset !== null) {
     chVals[pf.startAddress + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
@@ -3038,6 +3078,64 @@ export function applySceneTrackLaserHold(
     addCaptured(chaserCtlFrame);
     addCaptured(showCtlFrame);
 
+    // ═══════════════════════════════════════════════════════════════════
+    // LASERS À PATTERN INTERNE (hasInternalLaserPatterns = true)
+    // Pour ces lasers, les canaux de contrôle de pattern (move H/V, wave,
+    // around centre, auto scaling, pattern size) sont des PARAMÈTRES du
+    // moteur interne. La scène ne doit les écrire QUE si elle les a capturés.
+    // Si non capturés : on NE TOUCHE PAS (laisser le moteur interne vivre).
+    // ═══════════════════════════════════════════════════════════════════
+    if (fa.hasInternalLaserPatterns) {
+      // Master : toujours OUVERT (sauf si scène l'a capturé)
+      if (fa.laserMasterOffset !== null && !captured.has(base + fa.laserMasterOffset)) {
+        const masterOn = fa.laserMasterCaps.find(c => !/off|closure|closed|stop/i.test(c.name ?? ''))
+          ?? fa.laserMasterCaps.find(c => c.min > 0)
+          ?? fa.laserMasterCaps[0];
+        chVals[base + fa.laserMasterOffset] = masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255;
+      }
+      // Mode : pilotable DMX
+      if (fa.laserModeOffset !== null && !captured.has(base + fa.laserModeOffset)) {
+        chVals[base + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
+      }
+      // Pattern SIZE : ouvert (200) sauf si scène l'a capturé
+      if (fa.laserPatternSizeOffset !== null && !captured.has(base + fa.laserPatternSizeOffset)) {
+        chVals[base + fa.laserPatternSizeOffset] = 200;
+      }
+      // Scan X/Y : centre statique (128) sauf si scène l'a capturé
+      if (fa.scanXOffset !== null && !captured.has(base + fa.scanXOffset)) {
+        chVals[base + fa.scanXOffset] = 128;
+      }
+      if (fa.scanYOffset !== null && !captured.has(base + fa.scanYOffset)) {
+        chVals[base + fa.scanYOffset] = 128;
+      }
+      // Blanking : ouvert
+      if (fa.blankOffset !== null && !captured.has(base + fa.blankOffset)) {
+        chVals[base + fa.blankOffset] = 0;
+      }
+      // Canaux de pattern interne : SEULEMENT si la scène les a capturés
+      // Sinon : ON NE TOUCHE PAS → le moteur interne garde son état
+      const internalPatternOffsets = [
+        fa.laserMoveHorizontalOffset,
+        fa.laserMoveVerticalOffset,
+        fa.laserWaveDirectionOffset,
+        fa.laserPatternAroundCentreOffset,
+        fa.laserAutoScalingOffset,
+      ].filter((o): o is number => o !== null);
+      for (const off of internalPatternOffsets) {
+        if (!captured.has(base + off)) {
+          // NE RIEN ÉCRIRE — laisser le pattern interne vivre
+          continue;
+        }
+        // Si capturé : la valeur scène est déjà dans chVals via mergeFrame
+        // Rien à faire ici
+      }
+      // Couleur : ne PAS écrire de défaut — scène décide ou dernier état
+      return; // ⛔ STOP pour lasers à pattern interne
+    }
+
+    // ═══════════════════════════════════════════════════════════════════
+    // LASERS STANDARDS (sans pattern interne) — comportement existant
+    // ═══════════════════════════════════════════════════════════════════
     // Mode : toujours un mode pilotable (jamais sound/off)
     if (fa.laserModeOffset !== null && !captured.has(base + fa.laserModeOffset)) {
       chVals[base + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
