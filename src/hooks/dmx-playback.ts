@@ -1544,6 +1544,10 @@ export function useDmxPlayback(options: {
         }
       }
 
+      // Fixtures qui ont un contrôle scene/chaser/show track : leur laser
+      // sera complété APRÈS le merge des takeovers (applySceneTrackLaserHold).
+      const fixturesWithSceneTrackControl = new Set<string>();
+
       for(const[uniIdx,fixtures]of analysis.byUniverse.entries()){
         const uid=analysis.uniIds[uniIdx];if(!uid)continue;
         const optimizedDmx = optimizedByUniverse.get(uniIdx) ?? null;
@@ -2421,11 +2425,17 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
                 ? Math.max(0.05, Math.min(1, 0.35 * effectiveEnergy + 0.65 * envelopeDimmerLevel))
                 : effectiveEnergy;
               // Piste QuickShow (scene/chaser/show) active sur cette fixture : le
-              // moteur laser ne cycle plus le look (couleur/pattern) — la scène
-              // enregistrée le tient (parité avec computeDmxForCue, chemin live).
-              computeLaserChannels(fa, pf, chVals, ct, laserEnergy, paletteColor, {
-                sceneLookHold: sceneCtlFrame.has(pf.id) || chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id),
-              });
+              // moteur laser ne doit PAS animer les canaux — la scène track joue
+              // la scène TELLE QUELLE (comme le menu scène). On diffère le calcul
+              // laser APRÈS le merge des takeovers, pour ne compléter que les
+              // canaux NON capturés par la scène avec des valeurs statiques sûres.
+              const hasSceneTrackControl = sceneCtlFrame.has(pf.id) || chaserCtlFrame.has(pf.id) || showCtlFrame.has(pf.id);
+              if (!hasSceneTrackControl) {
+                computeLaserChannels(fa, pf, chVals, ct, laserEnergy, paletteColor, { sceneLookHold: false });
+              } else {
+                // Marquer pour passage post-merge (voir applySceneTrackLaserHold)
+                fixturesWithSceneTrackControl.add(pf.id);
+              }
             }
           }
         }
@@ -2596,7 +2606,7 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
         // ── Takeover final (dernière écriture, après blend + fade) ──
         // Les sections (chaser < show < scene) reçoivent leurs canaux en dernier :
         // rien ne peut ré-injecter l'autoscript par-dessus.
-        const mergeFrame = (map: Map<string, Record<number, number>>) => {
+        const mergeFrame = (map: Map<string, Record<number, number>>, protectLaserScan = true) => {
           if (map.size === 0) return;
           for (const fa of fixtures) {
             const pfx = fa.fixture;
@@ -2608,7 +2618,11 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
               if (addr < base || addr >= limit) continue;
               // Laser : le takeover ne fige PAS le balayage (scanX/scanY) —
               // l'animation autoscript continue (voir takeoverMustNotFreezeLaserScan).
-              if (takeoverMustNotFreezeLaserScan(fa, addr, base)) continue;
+              // SAUF pour la SCENE TRACK utilisateur : là, la scène est jouée TELLE
+              // QUELLE (comme le menu scène). Protéger scanX y cassait le déploiement
+              // des vagues : la scène enregistre scanX=0 (vague large 2-3 m) mais le
+              // moteur l'écrasait par son oscillation → vaguecompressée à ~50 cm.
+              if (protectLaserScan && takeoverMustNotFreezeLaserScan(fa, addr, base)) continue;
               chVals[addr] = cmap[addrStr];
             }
           }
@@ -2630,7 +2644,17 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
         if (forcedSceneFrame.size > 0) mergeFrame(forcedSceneFrame);
         mergeFrame(chaserCtlFrame);
         mergeFrame(showCtlFrame);
-        mergeFrame(sceneCtlFrame);
+        // Scene track utilisateur : la scène est jouée TELLE QUELLE (scanX/scanY
+        // compris) — comme le menu scène. Le moteur ne doit pas y imposer son scan.
+        mergeFrame(sceneCtlFrame, false);
+
+        // ── Post-merge laser hold pour Scene Track ──
+        // Les fixtures sous scene/chaser/show track ont sauté computeLaserChannels
+        // dans le base frame. Ici, on complète SEULEMENT les canaux laser NON
+        // capturés par la scène avec des valeurs statiques sûres (pas d'animation).
+        if (fixturesWithSceneTrackControl.size > 0) {
+          applySceneTrackLaserHold(fixtures, fixturesWithSceneTrackControl, sceneCtlFrame, chaserCtlFrame, showCtlFrame, chVals);
+        }
 
         // ── Freeze pan/tilt non couverts ──
         // Une scène ne fige que les canaux qu'elle contient : sans ça, les axes
@@ -2957,6 +2981,98 @@ export function computeLaserChannels(
   // Blanking : ouvert sauf gate strobe en drop/chorus.
   if (fa.blankOffset !== null) {
     chVals[pf.startAddress + fa.blankOffset] = options?.blankWhenStrobe ? 255 : 0;
+  }
+}
+
+/**
+ * Complète les canaux laser pour les fixtures sous Scene/Chaser/Show Track.
+ * Appelé APRÈS le merge des takeovers (sceneCtlFrame, chaserCtlFrame, showCtlFrame).
+ * N'écrit QUE les canaux laser NON capturés par la scène, avec des valeurs
+ * statiques sûres (pas d'animation) — pour que le laser reste dans l'état
+ * attendu par la scène (parité menu scène).
+ */
+export function applySceneTrackLaserHold(
+  fixtures: ChannelAnalysis[],
+  fixtureIds: Set<string>,
+  sceneCtlFrame: Map<string, Record<number, number>>,
+  chaserCtlFrame: Map<string, Record<number, number>>,
+  showCtlFrame: Map<string, Record<number, number>>,
+  chVals: Record<number, number>,
+): void {
+  for (const fa of fixtures) {
+    const fid = fa.fixture.id;
+    if (!fixtureIds.has(fid)) continue;
+    if (!fa.isLaser) continue;
+
+    const pf = fa.fixture;
+    const base = pf.startAddress;
+
+    // Canaux capturés par les takeovers (scene > chaser > show)
+    const captured = new Set<number>();
+    const addCaptured = (map: Map<string, Record<number, number>>) => {
+      const cmap = map.get(fid);
+      if (cmap) for (const addrStr of Object.keys(cmap)) captured.add(Number(addrStr));
+    };
+    addCaptured(sceneCtlFrame);
+    addCaptured(chaserCtlFrame);
+    addCaptured(showCtlFrame);
+
+    // Mode : toujours un mode pilotable (jamais sound/off)
+    if (fa.laserModeOffset !== null && !captured.has(base + fa.laserModeOffset)) {
+      chVals[base + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
+    }
+    // Master/power : toujours OUVERT (max de la cap ON)
+    if (fa.laserMasterOffset !== null && !captured.has(base + fa.laserMasterOffset)) {
+      const masterOn = fa.laserMasterCaps.find(c => !/off|closure|closed|stop/i.test(c.name ?? ''))
+        ?? fa.laserMasterCaps.find(c => c.min > 0)
+        ?? fa.laserMasterCaps[0];
+      chVals[base + fa.laserMasterOffset] = masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255;
+    }
+    // Pattern : premier cap (statique, pas de cycle)
+    if (fa.patternOffset !== null && !captured.has(base + fa.patternOffset) && fa.patternCaps.length > 0) {
+      chVals[base + fa.patternOffset] = capMid(fa.patternCaps[0]);
+    }
+    // Scan X/Y : centre (128) = position neutre, pas d'oscillation
+    if (fa.scanXOffset !== null && !captured.has(base + fa.scanXOffset)) {
+      chVals[base + fa.scanXOffset] = 128;
+    }
+    if (fa.scanYOffset !== null && !captured.has(base + fa.scanYOffset)) {
+      chVals[base + fa.scanYOffset] = 128;
+    }
+    // Vitesses scan/pattern : neutre (128)
+    if (fa.laserSpeedScanOffset !== null && !captured.has(base + fa.laserSpeedScanOffset)) {
+      chVals[base + fa.laserSpeedScanOffset] = 128;
+    }
+    if (fa.laserSpeedPatternOffset !== null && !captured.has(base + fa.laserSpeedPatternOffset)) {
+      chVals[base + fa.laserSpeedPatternOffset] = 128;
+    }
+    // Rotations : neutre (128)
+    for (const off of fa.laserRotationOffsets) {
+      if (!captured.has(base + off)) chVals[base + off] = 128;
+    }
+    // Blanking : ouvert
+    if (fa.blankOffset !== null && !captured.has(base + fa.blankOffset)) {
+      chVals[base + fa.blankOffset] = 0;
+    }
+    // Couleur roue : premier cap non-blackout (statique)
+    if (fa.laserColorMode === 'wheel' && fa.wheelOffset !== null && !captured.has(base + fa.wheelOffset) && fa.wheelCaps.length > 0) {
+      const colorCap = fa.wheelCaps.find(c => !/blackout|off|closed|none/i.test(c.name ?? '')) ?? fa.wheelCaps[0];
+      chVals[base + fa.wheelOffset] = capMid(colorCap);
+    }
+    // Couleur RGB gates : blanc (tout ouvert) si pas de palette
+    if (fa.rgbOffsets && fa.rgbSegments.length === 0) {
+      for (let i = 0; i < fa.rgbOffsets.length; i++) {
+        const addr = base + fa.rgbOffsets[i];
+        if (!captured.has(addr)) chVals[addr] = 255;
+      }
+    }
+    // Couleur gate mono : première couleur non-blackout
+    if (fa.laserColorMode === 'gate' && fa.laserColorGateOffset !== null && !captured.has(base + fa.laserColorGateOffset)) {
+      const colorCaps = fa.laserColorGateCaps.filter((c) =>
+        /(red|green|blue|amber|cyan|magenta|yellow|white)/i.test(c.name ?? '') && !/blackout|off|closed|none/i.test(c.name ?? ''),
+      );
+      if (colorCaps.length > 0) chVals[base + fa.laserColorGateOffset] = capMid(colorCaps[0]);
+    }
   }
 }
 
