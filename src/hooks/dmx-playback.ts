@@ -2907,6 +2907,14 @@ export function computeLaserChannels(
     const idx = Math.floor((laserT + stagger) / patternCycle) % fa.patternCaps.length;
     chVals[pf.startAddress + fa.patternOffset] = capMid(fa.patternCaps[idx]);
   }
+  // Pattern SIZE : pour les lasers à pattern interne (TONIO 4W ch7, etc.),
+  // la taille du pattern doit être OUVERTE (pas 0) pour que la vague/tunnel
+  // se déploie. 0 = taille min (faisceau point), 255 = max.
+  // On écrit une valeur haute par défaut (200) sauf si lookHold (scene track
+  // gère via applySceneTrackLaserHold).
+  if (!lookHold && fa.laserPatternSizeOffset !== null) {
+    chVals[pf.startAddress + fa.laserPatternSizeOffset] = 200;
+  }
   // Scan X/Y : 3 formes (cercle / figure-8 / onde lente), phase par fixture.
   // MAIS : si le laser a des patterns INTERNES (hasInternalLaserPatterns),
   // scanX/scanY sont des OFFSETS de position du pattern, pas des animations.
@@ -3044,6 +3052,11 @@ export function applySceneTrackLaserHold(
     // Pattern : premier cap (statique, pas de cycle)
     if (fa.patternOffset !== null && !captured.has(base + fa.patternOffset) && fa.patternCaps.length > 0) {
       chVals[base + fa.patternOffset] = capMid(fa.patternCaps[0]);
+    }
+    // Pattern SIZE : pour les lasers à pattern interne (TONIO 4W ch7, etc.),
+    // taille ouverte (200) pour que la vague se déploie (pas compressée).
+    if (fa.laserPatternSizeOffset !== null && !captured.has(base + fa.laserPatternSizeOffset)) {
+      chVals[base + fa.laserPatternSizeOffset] = 200;
     }
     // Scan X/Y : centre (128) = position neutre, pas d'oscillation
     if (fa.scanXOffset !== null && !captured.has(base + fa.scanXOffset)) {
