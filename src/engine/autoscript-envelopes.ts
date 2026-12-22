@@ -313,9 +313,12 @@ export function buildSectionEnvelope(
     const breathPhase = (times[i] / Math.max(0.01, breathPeriod)) * Math.PI * 2;
     const breath = 1 - breathDepth + breathDepth * (0.5 + 0.5 * Math.sin(breathPhase));
     const kick = normSb(subBass[i]);                    // kick transient (0-1)
-    const acc = accent[i] * accentDepth
-              + clamp01(onset[i]) * accentDepth * 0.5
-              + kick * accentDepth * 0.7;               // kick -> extra punch
+    // Séparation : beat-accents = section feel, kick transients = UNIVERSEL
+    // Un kick détecté = punch fort PARTOUT (verse, bridge, build, intro...)
+    const KICK_PUNCH_COEFF = 0.25;  // fixe, pas lié à la section
+    const acc = accent[i] * accentDepth              // beat accents = section feel
+              + clamp01(onset[i]) * accentDepth * 0.5 // onset accents = section feel
+              + kick * KICK_PUNCH_COEFF;              // KICK = punch universel
     dimmer.push(clamp01(base * follow * breath * (1 + acc)));
   }
 
