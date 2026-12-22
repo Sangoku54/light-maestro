@@ -62,6 +62,7 @@ export interface TrackAnalysis {
   lowCurve: number[];
   midCurve: number[];
   highCurve: number[];
+  subBassCurve?: number[]; // 20-60Hz dedicated kick drum band
   /** Optional: synthetic analyses may omit waveform/file metadata. */
   waveform?: number[];
   fileName?: string;
@@ -2241,14 +2242,20 @@ export async function analyzeAudioBuffer(
 
   await yieldToEventLoop();
 
-// ══ Phase J: Onset detection (multi-band flux) ══
+// ══ Phase J: Onset detection (multi-band flux, kick-weighted) ══
+  // Sub-bass (20-60Hz) gets highest weight for kick drum transients
   const onsets: number[] = [];
   for (let i = 3; i < nFrames; i++) {
-    const flux = Math.max(0, normEnergy[i] - normEnergy[i - 1]) * 0.4 +
-                 Math.max(0, normLow[i] - normLow[i - 1]) * 0.35 +
-                 Math.max(0, normMid[i] - normMid[i - 1]) * 0.15 +
-                 Math.max(0, normHigh[i] - normHigh[i - 1]) * 0.1;
-    if (flux > mean(normEnergy.slice(Math.max(0, i - 10), i)) * 0.8) {
+    const flux = Math.max(0, normEnergy[i] - normEnergy[i - 1]) * 0.25 +
+                 Math.max(0, normSubBass[i] - normSubBass[i - 1]) * 0.55 + // KICK FOCUS
+                 Math.max(0, normLow[i] - normLow[i - 1]) * 0.15 +
+                 Math.max(0, normMid[i] - normMid[i - 1]) * 0.03 +
+                 Math.max(0, normHigh[i] - normHigh[i - 1]) * 0.02;
+    // Adaptive threshold: local mean + 0.5 * local std (more selective than fixed 0.8x)
+    const window = normEnergy.slice(Math.max(0, i - 10), i);
+    const localMean = mean(window);
+    const localStd = Math.sqrt(mean(window.map(v => (v - localMean) ** 2)));
+    if (flux > localMean + 0.5 * localStd) {
       onsets.push(i / analysisRate);
     }
   }
@@ -2288,6 +2295,7 @@ export async function analyzeAudioBuffer(
     lowCurve: normLow,
     midCurve: normMid,
     highCurve: normHigh,
+    subBassCurve: normSubBass, // dedicated kick band for envelopes
     waveform,
     fileName, fileSize,
     genre: JSON.stringify(genre),

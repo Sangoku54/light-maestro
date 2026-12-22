@@ -123,6 +123,7 @@ export interface EnvelopeAudioSource {
   energyCurve?: number[] | null;
   onsetCurve?: number[] | null;
   lowCurve?: number[] | null;
+  subBassCurve?: number[] | null; // 20-60Hz kick drum band
   beats?: number[] | null;
   beatStrengths?: string[] | null;
 }
@@ -156,9 +157,11 @@ const BREATH_BEATS: Record<string, number> = {
   intro: 8, verse: 4, bridge: 8, chorus: 4, build: 4, drop: 2, outro: 8,
 };
 
-/** Profondeur de l'accent sur les beats forts / onsets. */
+/** Profondeur de l'accent sur les beats forts / onsets.
+ *  Augmentée pour plus de "pêche" (punch) sur les kicks/beats forts.
+ *  drop/chorus/build montent à 0.25-0.30 pour un vrai impact visuel. */
 const ACCENT_DEPTH: Record<string, number> = {
-  intro: 0.03, verse: 0.07, bridge: 0.05, chorus: 0.11, build: 0.10, drop: 0.13, outro: 0.02,
+  intro: 0.06, verse: 0.12, bridge: 0.09, chorus: 0.22, build: 0.20, drop: 0.28, outro: 0.04,
 };
 
 /** Bornes du multiplicateur de vitesse de mouvement. */
@@ -228,16 +231,23 @@ export function buildSectionEnvelope(
     const i = idxAt(t, len);
     return i < 0 ? 0 : (src.onsetCurve![i] ?? 0);
   };
+  const subBassAt = (t: number): number => {
+    const len = src.subBassCurve?.length ?? 0;
+    const i = idxAt(t, len);
+    return i < 0 ? 0 : (src.subBassCurve![i] ?? 0);
+  };
 
   // ── Échantillonnage local de la section ───────────────────────
   const times: number[] = [];
   const rms: number[] = [];
   const onset: number[] = [];
+  const subBass: number[] = [];
   for (let i = 0; i < n; i++) {
     const t = start + (i / (n - 1)) * dur;
     times.push(t);
     rms.push(rmsAt(t));
     onset.push(onsetAt(t));
+    subBass.push(subBassAt(t));
   }
 
   // Normalisation LOCALE : 0 = creux de la section, 1 = pic de la section.
@@ -252,10 +262,17 @@ export function buildSectionEnvelope(
 
   // ── VITESSE ───────────────────────────────────────────────────
   const rawSpeed: number[] = [];
+  // Normalisation locale subBass pour accents kick
+  let sbLo = Infinity, sbHi = -Infinity;
+  for (const v of subBass) { if (v < sbLo) sbLo = v; if (v > sbHi) sbHi = v; }
+  const sbSpan = sbHi - sbLo;
+  const normSb = (v: number): number => (sbSpan > 1e-6 ? (v - sbLo) / sbSpan : 0);
+
   for (let i = 0; i < n; i++) {
     const e = norm(rms[i]);
     const on = clamp01(onset[i]);
-    rawSpeed.push(0.78 + 0.42 * e + 0.16 * on);
+    const kick = normSb(subBass[i]);           // kick transient (0-1)
+    rawSpeed.push(0.78 + 0.42 * e + 0.16 * on + 0.22 * kick); // kick -> speed burst
   }
   const speed = smoothCurve(rawSpeed, 2);
   let sum = 0;
@@ -295,7 +312,10 @@ export function buildSectionEnvelope(
     const follow = 0.62 + 0.38 * e;                    // suit l'enveloppe RMS
     const breathPhase = (times[i] / Math.max(0.01, breathPeriod)) * Math.PI * 2;
     const breath = 1 - breathDepth + breathDepth * (0.5 + 0.5 * Math.sin(breathPhase));
-    const acc = accent[i] * accentDepth + clamp01(onset[i]) * accentDepth * 0.5;
+    const kick = normSb(subBass[i]);                    // kick transient (0-1)
+    const acc = accent[i] * accentDepth
+              + clamp01(onset[i]) * accentDepth * 0.5
+              + kick * accentDepth * 0.7;               // kick -> extra punch
     dimmer.push(clamp01(base * follow * breath * (1 + acc)));
   }
 
