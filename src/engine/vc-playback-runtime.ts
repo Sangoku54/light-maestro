@@ -688,7 +688,7 @@ let _prewarmRunning = false;
  * (chargement de projet, ajout/import de widget — voir l'abonnement plus
  * bas). Au clic pendant le concert : tout est en cache → lancement instantané.
  */
-export function vcPrewarmAudioWidgets(): void {
+export function vcPrewarmWidgets(): void {
   if (_prewarmRunning) return;
   _prewarmRunning = true;
   void (async () => {
@@ -697,29 +697,24 @@ export function vcPrewarmAudioWidgets(): void {
       for (const w of widgets as any[]) {
         const config = w?.config;
         if (w?.type !== 'button') continue;
+        const kind = config?.actionType;
 
         // ── audioAutoScript : décodage + analyse + cues DMX ──
-        if (config?.actionType === 'audioAutoScript') {
+        if (kind === 'audioAutoScript') {
           if (typeof config?.audioDataUrl !== 'string' || config.audioDataUrl.length === 0) continue;
-          const key = `${w.id}|${config.audioDataUrl.length}`;
+          const key = `${w.id}|audioAutoScript|${config.audioDataUrl.length}`;
           if (_prewarmedWidgets.has(key)) continue;
           _prewarmedWidgets.add(key);
           try {
-            // Buffer décodé EN CACHE PARTAGÉ d'abord (même si l'analyse est déjà
-            // en cache config — après un redémarrage d'app les cues persistent
-            // dans le projet mais le buffer mémoire est perdu → on le recrée ici).
             await decodeAudioUrl(config.audioDataUrl);
-            // Analyse + cues (no-op si déjà en cache config).
             await computeAudioAutoScriptData(config);
-            console.log('[VC prewarm] widget prêt :', config.audioFileName || w.id);
-          } catch { /* widget illisible — ignoré, le clic recalculera */ }
+            console.log('[VC prewarm] widget prêt (audioAutoScript) :', config.audioFileName || w.id);
+          } catch { /* ignoré — le clic recalculera */ }
           continue;
         }
 
-        // ── loadShow : résolution des URLs audio du show (cache borné) +
-        //    décodage des buffers (cache LRU) — au clic, preloadAudio et le
-        //    décodage à la lecture touchent tous les deux le cache. ──
-        if (config?.actionType === 'loadShow') {
+        // ── loadShow : résolution URLs audio + décodage buffers ──
+        if (kind === 'loadShow') {
           const showId = config.showId;
           const showName = config.showName;
           let show: any = config.showData;
@@ -733,20 +728,71 @@ export function vcPrewarmAudioWidgets(): void {
             .filter((t: any) => t.type === 'audio')
             .flatMap((t: any) => t.items ?? []);
           if (audioItems.length === 0) continue;
-          const key = `${w.id}|${show.id ?? showName ?? ''}|${audioItems.length}`;
+          const key = `${w.id}|loadShow|${show.id ?? showName ?? ''}|${audioItems.length}`;
           if (_prewarmedWidgets.has(key)) continue;
           _prewarmedWidgets.add(key);
           try {
             for (const item of audioItems) {
-              // Résolution (cache borné — évite la relecture disque à chaque clic)
-              // puis décodage du buffer (cache LRU — décodage à la lecture instantané).
               const url = await resolveAudioUrlCached(item);
               if (url) await decodeAudioUrl(url);
             }
-            console.log('[VC prewarm] show prêt :', show.name ?? showId, `(${audioItems.length} item(s) audio)`);
-          } catch { /* show illisible — ignoré, le clic recalculera */ }
+            console.log('[VC prewarm] widget prêt (loadShow) :', show.name ?? showId, `(${audioItems.length} audio)`);
+          } catch { /* ignoré */ }
           continue;
         }
+
+        // ── playSong : résolution preset song ──
+        if (kind === 'playSong') {
+          if (!config.songId) continue;
+          const key = `${w.id}|playSong|${config.songId}|${config.songName ?? ''}`;
+          if (_prewarmedWidgets.has(key)) continue;
+          _prewarmedWidgets.add(key);
+          try {
+            const songPresets = useShowStore.getState().songPresets;
+            const preset = findBestSongPreset(songPresets, config.songId, config.songName);
+            if (preset) {
+              console.log('[VC prewarm] widget prêt (playSong) :', preset.name ?? config.songId);
+            }
+          } catch { /* ignoré */ }
+          continue;
+        }
+
+        // ── autoLoop : génération loop (loadFixtureDefinitions + generateLoopFromRecipe) ──
+        if (kind === 'autoLoop') {
+          if (!config.autoLoopRecipe) continue;
+          const key = `${w.id}|autoLoop|${JSON.stringify(config.autoLoopRecipe).length}`;
+          if (_prewarmedWidgets.has(key)) continue;
+          _prewarmedWidgets.add(key);
+          try {
+            const store = useShowStore.getState();
+            const patchedFixtures: any[] = store.patchedFixtures;
+            if (patchedFixtures?.length) {
+              const ids = [...new Set(patchedFixtures.map((f: any) => f.fixtureDefId))];
+              const defs = await loadFixtureDefinitions(ids);
+              const { generateLoopFromRecipe } = await import('./auto-loops');
+              generateLoopFromRecipe(config.autoLoopRecipe, patchedFixtures, defs);
+            }
+            console.log('[VC prewarm] widget prêt (autoLoop) :', w.id);
+          } catch { /* ignoré */ }
+          continue;
+        }
+
+        // ── bankLoop : construction banques thématiques (getThemedBanks) ──
+        if (kind === 'bankLoop') {
+          if (config.bankIndex === undefined || config.bankSlot === undefined) continue;
+          const key = `${w.id}|bankLoop|${config.bankIndex}|${config.bankSlot}`;
+          if (_prewarmedWidgets.has(key)) continue;
+          _prewarmedWidgets.add(key);
+          try {
+            const { getThemedBanks } = await import('./bank-loop-player');
+            await getThemedBanks();
+            console.log('[VC prewarm] widget prêt (bankLoop) :', w.id, `bank=${config.bankIndex} slot=${config.bankSlot}`);
+          } catch { /* ignoré */ }
+          continue;
+        }
+
+        // ── scene / chaser / blackout / grandMaster / dmxChannel : quasi-instantanés ──
+        // Pas de préchauffage nécessaire (lookup store + setup run < 1ms)
       }
     } finally {
       _prewarmRunning = false;
@@ -763,7 +809,7 @@ if (typeof window !== 'undefined') {
   usePerformStore.subscribe((s: any, prev: any) => {
     if (s?.vcWidgets !== prev?.vcWidgets) {
       clearTimeout(_prewarmTimer as number);
-      _prewarmTimer = setTimeout(() => vcPrewarmAudioWidgets(), 800) as unknown as ReturnType<typeof setTimeout>;
+      _prewarmTimer = setTimeout(() => vcPrewarmWidgets(), 800) as unknown as ReturnType<typeof setTimeout>;
     }
   });
 }
