@@ -2908,16 +2908,29 @@ export function computeLaserChannels(
     chVals[pf.startAddress + fa.patternOffset] = capMid(fa.patternCaps[idx]);
   }
   // Scan X/Y : 3 formes (cercle / figure-8 / onde lente), phase par fixture.
+  // MAIS : si le laser a des patterns INTERNES (hasInternalLaserPatterns),
+  // scanX/scanY sont des OFFSETS de position du pattern, pas des animations.
+  // Ex. TONIO 4W : scanX=0 (ch10) = centre la vague → elle se déploie large.
+  // L'animation moteur l'écrasait (sin wave) → vague compressée à ~50cm.
+  // Fix : pattern interne actif → scanX/scanY = centre statique (128).
   if (fa.scanXOffset !== null) {
-    chVals[pf.startAddress + fa.scanXOffset] = Math.round(128 + laserRadius * Math.sin(2 * Math.PI * laserT + laserPhase));
+    if (fa.hasInternalLaserPatterns) {
+      chVals[pf.startAddress + fa.scanXOffset] = 128; // centre statique = pattern libre
+    } else {
+      chVals[pf.startAddress + fa.scanXOffset] = Math.round(128 + laserRadius * Math.sin(2 * Math.PI * laserT + laserPhase));
+    }
   }
   if (fa.scanYOffset !== null) {
-    const yv = shape === 1
-      ? Math.sin(4 * Math.PI * laserT + laserPhase)      // figure-8 (Lissajous 1:2)
-      : shape === 2
-        ? Math.cos(Math.PI * laserT + laserPhase)        // onde lente (dérive)
-        : Math.cos(2 * Math.PI * laserT + laserPhase);   // cercle
-    chVals[pf.startAddress + fa.scanYOffset] = Math.round(128 + laserRadius * yv);
+    if (fa.hasInternalLaserPatterns) {
+      chVals[pf.startAddress + fa.scanYOffset] = 128; // centre statique
+    } else {
+      const yv = shape === 1
+        ? Math.sin(4 * Math.PI * laserT + laserPhase)      // figure-8 (Lissajous 1:2)
+        : shape === 2
+          ? Math.cos(Math.PI * laserT + laserPhase)        // onde lente (dérive)
+          : Math.cos(2 * Math.PI * laserT + laserPhase);   // cercle
+      chVals[pf.startAddress + fa.scanYOffset] = Math.round(128 + laserRadius * yv);
+    }
   }
   // Roue couleur : cycle seulement si aucune couleur de palette écrite.
   // Même stagger que les patterns (pas toutes les roues en phase).

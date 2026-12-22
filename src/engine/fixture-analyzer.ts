@@ -302,6 +302,28 @@ export interface FixtureChannelAnalysis {
   /** Canal « Blanking » (blackout du faisceau). */
   blankOffset: number | null;
 
+  // ── Laser : canaux de contrôle de patterns INTERNES ─────────────
+  // Ces canaux indiquent que le laser a son PROPRE moteur de patterns
+  // (vagues, tunnels, cercles…). Quand ils sont actifs, scanX/scanY ne sont
+  // PAS des animations continues mais des OFFSETS de position du pattern.
+  // Ex. TONIO 4W : ch12=MOVE HORIZONTALY, ch13=MOVE VERTICALY,
+  // ch14=WAVES X DIRECTION, ch7=PATTERN SIZE, ch8=AUTOMATIC SCALING,
+  // ch9=PATTERN AROUND CENTRE.
+  /** Canal « Move Horizontal / Horizontal Movement » : active le mouvement horizontal interne. */
+  laserMoveHorizontalOffset: number | null;
+  /** Canal « Move Vertical / Vertical Movement » : active le mouvement vertical interne. */
+  laserMoveVerticalOffset: number | null;
+  /** Canal « Wave Direction / Waves X Direction / Wave Y Direction » : type/sens de la vague. */
+  laserWaveDirectionOffset: number | null;
+  /** Canal « Pattern Size / Size » : taille du motif. */
+  laserPatternSizeOffset: number | null;
+  /** Canal « Automatic Scaling / Auto Scale » : mise à l'échelle auto. */
+  laserAutoScalingOffset: number | null;
+  /** Canal « Pattern Around Centre / Around Center » : pattern centré. */
+  laserPatternAroundCentreOffset: number | null;
+  /** TRUE si le laser a des canaux de pattern interne → scanX/scanY sont des offsets, pas des animations. */
+  hasInternalLaserPatterns: boolean;
+
   // Méta
   channelCount: number;
   universeIndex: number;
@@ -480,6 +502,14 @@ export function analyzeFixtureChannels(
     laserSpeedPatternOffset: null,
     laserRotationOffsets: [],
     blankOffset: null,
+    // Laser pattern control channels
+    laserMoveHorizontalOffset: null,
+    laserMoveVerticalOffset: null,
+    laserWaveDirectionOffset: null,
+    laserPatternSizeOffset: null,
+    laserAutoScalingOffset: null,
+    laserPatternAroundCentreOffset: null,
+    hasInternalLaserPatterns: false,
     channelCount: channels.length,
     universeIndex: 0,
     // Plages mécaniques : QXF <Physical> (per-mode sinon global), défauts 540/180
@@ -687,6 +717,51 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
         if (fa.scanXOffset === null) { fa.scanXOffset = off; matched = true; }
       } else if (/vertical.*(angle|movement|position)|move.*verti/i.test(chName)) {
         if (fa.scanYOffset === null) { fa.scanYOffset = off; matched = true; }
+      } else if (/move.*hori(?!z)|horizontal.*move/i.test(chName)) {
+        // « MOVE HORIZONTALY » (typo TONIO), « MOVE HORIZONTAL », « HORIZONTAL MOVE »
+        // = active le mouvement horizontal INTERNE du laser (pattern engine).
+        // Ce n'est PAS un axe de position (scanX) — c'est un ENABLE du pattern.
+        if (fa.laserMoveHorizontalOffset === null) {
+          fa.laserMoveHorizontalOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
+      } else if (/move.*verti|vertical.*move/i.test(chName)) {
+        // « MOVE VERTICALY », « MOVE VERTICAL », « VERTICAL MOVE »
+        if (fa.laserMoveVerticalOffset === null) {
+          fa.laserMoveVerticalOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
+      } else if (/wave.*direction|waves?.*x.*direction|waves?.*y.*direction/i.test(chName)) {
+        // « WAVE X DIRECTION », « WAVES X DIRECTION », « WAVE Y DIRECTION », « WAVE DIRECTION »
+        // = type/sens de la vague interne.
+        if (fa.laserWaveDirectionOffset === null) {
+          fa.laserWaveDirectionOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
+      } else if (/\bpattern\s*size\b|\bsize\b.*pattern/i.test(chName)) {
+        // « PATTERN SIZE », « PATTERN SIZE », « SIZE PATTERN »
+        if (fa.laserPatternSizeOffset === null) {
+          fa.laserPatternSizeOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
+      } else if (/automatic\s*scaling|auto\s*scaling|auto\s*scale/i.test(chName)) {
+        // « AUTOMATIC SCALING », « AUTO SCALING », « AUTO SCALE »
+        if (fa.laserAutoScalingOffset === null) {
+          fa.laserAutoScalingOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
+      } else if (/pattern\s*around\s*centre|pattern\s*around\s*center|around\s*centre|around\s*center/i.test(chName)) {
+        // « PATTERN AROUND CENTRE », « PATTERN AROUND CENTER », « AROUND CENTRE »
+        if (fa.laserPatternAroundCentreOffset === null) {
+          fa.laserPatternAroundCentreOffset = off;
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
       } else if (fa.laserColorGateOffset === null && hasLaserColorGateCaps(ch)) {
         // Gate couleur mono-canal : caps « Red laser / Green laser / … »
         // (Showtec Dominator ch « Laser ») — sélecteur pilotable, le bloc
