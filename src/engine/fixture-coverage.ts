@@ -61,6 +61,15 @@ export function collectWrittenOffsets(fa: FixtureChannelAnalysis): Set<number> {
   add(fa.laserSpeedScanOffset); add(fa.laserSpeedPatternOffset); add(fa.blankOffset);
   addAll(fa.laserRotationOffsets);
   addAll(fa.laserGateOffsets.map(g => g.offset));
+  // Laser à pattern interne (TONIO 4W…) : les canaux de pattern sont écrits
+  // par défaut par le moteur (writeInternalLaserDefaults) — pas des muets.
+  add(fa.laserPatternSizeOffset);
+  add(fa.laserAutoScalingOffset);
+  add(fa.laserPatternAroundCentreOffset);
+  add(fa.laserMoveHorizontalOffset);
+  add(fa.laserMoveVerticalOffset);
+  add(fa.laserWaveDirectionOffset);
+  add(fa.laserDynamicEffectOffset);
   // Mélangeur CMY
   add(fa.cmyOffsets?.c); add(fa.cmyOffsets?.m); add(fa.cmyOffsets?.y);
   // Pixels blancs autonomes + doublons couleur

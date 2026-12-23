@@ -1089,11 +1089,16 @@ describe.skipIf(!fs.existsSync(PROJECT))('Yolo.lmproj — analyse des fixtures p
           }
         }
       }
-      // ── 6. Master laser : toujours OUVERT (255) ───────────────────────
+      // ── 6. Master laser : toujours OUVERT ───────────────────────
+      // Lasers à pattern interne (TONIO 4W…) : le moteur écrit le DIMMER à
+      // 200 par défaut (spec utilisateur) — seuil « ouvert » = 200.
+      // Lasers standards : le moteur écrit le max du cap ON (255).
       if (fa.laserMasterOffset !== null) {
         const seq = seqOf(pf.id, fa.laserMasterOffset);
         if (seq.length === 0) failures.push(`${pf.name}: master laser jamais écrit`);
-        else if (Math.max(...seq) !== 255) {
+        else if (fa.hasInternalLaserPatterns) {
+          if (Math.max(...seq) < 200) failures.push(`${pf.name}: master laser jamais ouvert (max=${Math.max(...seq)})`);
+        } else if (Math.max(...seq) !== 255) {
           failures.push(`${pf.name}: master laser jamais ouvert (max=${Math.max(...seq)})`);
         }
       }

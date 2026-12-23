@@ -129,7 +129,12 @@ describe('Shutter mal typé', () => {
     ]);
     const fa = an(d, { fixtureType: 'laser' });
     expect(fa.shutterOffset).toBe(null);
-    expect(fa.beamOffset).toBe(0);
+    // « PATERN SIZE » (typo du fabricant) est détecté comme canal de pattern
+    // INTERNE du laser (pas un beam ni un shutter) : le moteur l'écrit à 200
+    // (spec dimmer/size), plus jamais 255 « shutter ouvert ».
+    expect(fa.laserPatternSizeOffset).toBe(0);
+    expect(fa.hasInternalLaserPatterns).toBe(true);
+    expect(fa.beamOffset).toBe(null);
   });
 
   it('un « PATTERN SIZE » NON laser typé Shatter → beamOffset', () => {

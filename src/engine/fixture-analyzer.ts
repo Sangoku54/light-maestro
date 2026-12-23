@@ -321,6 +321,23 @@ export interface FixtureChannelAnalysis {
   laserAutoScalingOffset: number | null;
   /** Canal « Pattern Around Centre / Around Center » : pattern centré. */
   laserPatternAroundCentreOffset: number | null;
+  /** Canal « DYNAMIC EFFECT / DYNAMIC EFFET » (TONIO 4W ch5) : effets dynamiques internes
+   *  (radio, ligne, animation, Noël, outdoor, aléatoire). Sa vitesse est captée par
+   *  `laserSpeedPatternOffset` (« DYNAMIC EFFET SPEED »). */
+  laserDynamicEffectOffset: number | null;
+  laserDynamicEffectCaps: DmxFixtureCapability[];
+  /** Caps des canaux de pattern interne — pour écrire des valeurs par défaut
+   *  déterministes (milieu du premier cap) au lieu de laisser l'état résiduel. */
+  laserMoveHorizontalCaps: DmxFixtureCapability[];
+  laserMoveVerticalCaps: DmxFixtureCapability[];
+  laserWaveDirectionCaps: DmxFixtureCapability[];
+  laserPatternSizeCaps: DmxFixtureCapability[];
+  laserAutoScalingCaps: DmxFixtureCapability[];
+  laserPatternAroundCentreCaps: DmxFixtureCapability[];
+  /** Caps des canaux de scan X/Y : sur un laser à pattern interne ce sont des
+   *  sélecteurs de POSITION du pattern (ex. TONIO 4W : 0-127 position, 128-255 vitesse). */
+  scanXCaps: DmxFixtureCapability[];
+  scanYCaps: DmxFixtureCapability[];
   /** TRUE si le laser a des canaux de pattern interne → scanX/scanY sont des offsets, pas des animations. */
   hasInternalLaserPatterns: boolean;
 
@@ -509,6 +526,16 @@ export function analyzeFixtureChannels(
     laserPatternSizeOffset: null,
     laserAutoScalingOffset: null,
     laserPatternAroundCentreOffset: null,
+    laserDynamicEffectOffset: null,
+    laserDynamicEffectCaps: [],
+    laserMoveHorizontalCaps: [],
+    laserMoveVerticalCaps: [],
+    laserWaveDirectionCaps: [],
+    laserPatternSizeCaps: [],
+    laserAutoScalingCaps: [],
+    laserPatternAroundCentreCaps: [],
+    scanXCaps: [],
+    scanYCaps: [],
     hasInternalLaserPatterns: false,
     channelCount: channels.length,
     universeIndex: 0,
@@ -687,6 +714,17 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
       } else if (/(dynamic|pattern).*speed|speed.*(dynamic|pattern)/i.test(chName)) {
         if (fa.laserSpeedPatternOffset === null) fa.laserSpeedPatternOffset = off;
         matched = true;
+      } else if (/dynami\w*.*eff\w*|eff\w*.*dynami\w*/i.test(chName)) {
+        // « DYNAMIC EFFECT » / « DYNAMIC EFFET » (TONIO 4W ch5) : effets
+        // dynamiques internes (radio, ligne, animation, Noël, outdoor…).
+        // La vitesse (« DYNAMIC EFFET SPEED ») est captée par le branchement
+        // speed ci-dessus — ce branchement ne prend QUE le sélecteur.
+        if (fa.laserDynamicEffectOffset === null) {
+          fa.laserDynamicEffectOffset = off;
+          fa.laserDynamicEffectCaps = ch.capabilities ?? [];
+          fa.hasInternalLaserPatterns = true;
+          matched = true;
+        }
       } else if (/rotat\w*(\s+over)?\s*[\s_-]*(x|y|z)|\b(x|y|z)[\s_-]*(axis[\s_-]*)?(rolling|spin|rotat\w*)/i.test(chName)) {
         fa.laserRotationOffsets.push(off);
         matched = true;
@@ -699,13 +737,13 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
       } else if (/^(x|y)[\s_-]*(axis[\s_-]*)?(moving|movement|position|angle)/i.test(chName)) {
         // Axes à deux lettres des lasers OFL (IODA 400/600/1000, Twin Effect…) :
         // « X/Y Axis Moving » sont des axes de balayage, pas des rotations.
-        if (chName[0].toLowerCase() === 'x' && fa.scanXOffset === null) fa.scanXOffset = off;
-        else if (chName[0].toLowerCase() === 'y' && fa.scanYOffset === null) fa.scanYOffset = off;
+        if (chName[0].toLowerCase() === 'x' && fa.scanXOffset === null) { fa.scanXOffset = off; fa.scanXCaps = ch.capabilities ?? []; }
+        else if (chName[0].toLowerCase() === 'y' && fa.scanYOffset === null) { fa.scanYOffset = off; fa.scanYCaps = ch.capabilities ?? []; }
         matched = true;
       } else if (/horizontal/i.test(chName) && /vertical/i.test(chName)) {
         // Channel mixte "Horizontal / vertical movement" (Laserworld CS-1000RGB ch4) : Y d'abord
-        if (fa.scanYOffset === null) fa.scanYOffset = off;
-        else if (fa.scanXOffset === null) fa.scanXOffset = off;
+        if (fa.scanYOffset === null) { fa.scanYOffset = off; fa.scanYCaps = ch.capabilities ?? []; }
+        else if (fa.scanXOffset === null) { fa.scanXOffset = off; fa.scanXCaps = ch.capabilities ?? []; }
         matched = true;
       } else if (/horizontal.*(angle|movement|position)|move.*(hori(?!z)|horiz)/i.test(chName)) {
         // Variantes TONIO : « HORIZONTAL MOVEMENT » mais aussi « MOVE HORONTALY »
@@ -714,22 +752,28 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
         // POSITION »), le canal n'est PAS un axe : c'est un sélecteur
         // (« position » vs « mouvement ») → on le laisse à la passe finale
         // (état déterministe). Le marquer « matched » le faisait perdre.
-        if (fa.scanXOffset === null) { fa.scanXOffset = off; matched = true; }
-      } else if (/vertical.*(angle|movement|position)|move.*verti/i.test(chName)) {
-        if (fa.scanYOffset === null) { fa.scanYOffset = off; matched = true; }
-      } else if (/move.*hori(?!z)|horizontal.*move/i.test(chName)) {
-        // « MOVE HORIZONTALY » (typo TONIO), « MOVE HORIZONTAL », « HORIZONTAL MOVE »
-        // = active le mouvement horizontal INTERNE du laser (pattern engine).
+        if (fa.scanXOffset === null) { fa.scanXOffset = off; fa.scanXCaps = ch.capabilities ?? []; matched = true; }
+      } else if (/vertical.*(angle|movement|position)/i.test(chName)) {
+        // Axes scan Y : « VERTICAL ANGLE », « VERTICAL MOVEMENT », « VERTICAL
+        // POSITION ». Pas « move.*verti » ici : « MOVE VERTICALY » doit tomber
+        // sur le branchement moveV (else-if : un match ici l'avale).
+        if (fa.scanYOffset === null) { fa.scanYOffset = off; fa.scanYCaps = ch.capabilities ?? []; matched = true; }
+      } else if (/move.*hor\w*|horizontal.*move/i.test(chName)) {
+        // « MOVE HORIZONTALY », « MOVE HORONTALY » (typo TONIO — « horo » au
+        // lieu de « hori »), « HORIZONTAL MOVE » = active le mouvement
+        // horizontal INTERNE du laser (pattern engine).
         // Ce n'est PAS un axe de position (scanX) — c'est un ENABLE du pattern.
         if (fa.laserMoveHorizontalOffset === null) {
           fa.laserMoveHorizontalOffset = off;
+          fa.laserMoveHorizontalCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }
-      } else if (/move.*verti|vertical.*move/i.test(chName)) {
+      } else if (/move.*verti\w*|vertical.*move/i.test(chName)) {
         // « MOVE VERTICALY », « MOVE VERTICAL », « VERTICAL MOVE »
         if (fa.laserMoveVerticalOffset === null) {
           fa.laserMoveVerticalOffset = off;
+          fa.laserMoveVerticalCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }
@@ -738,20 +782,24 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
         // = type/sens de la vague interne.
         if (fa.laserWaveDirectionOffset === null) {
           fa.laserWaveDirectionOffset = off;
+          fa.laserWaveDirectionCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }
-      } else if (/\bpattern\s*size\b|\bsize\b.*pattern/i.test(chName)) {
-        // « PATTERN SIZE », « PATTERN SIZE », « SIZE PATTERN »
+      } else if (/\bpat\w*\s*size\b|\bsize\b.*pat\w*/i.test(chName)) {
+        // « PATTERN SIZE », « PATERN SIZE » (typo TONIO — sans « t »), « SIZE PATTERN »
         if (fa.laserPatternSizeOffset === null) {
           fa.laserPatternSizeOffset = off;
+          fa.laserPatternSizeCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }
-      } else if (/automatic\s*scaling|auto\s*scaling|auto\s*scale/i.test(chName)) {
-        // « AUTOMATIC SCALING », « AUTO SCALING », « AUTO SCALE »
+      } else if (/automatic\s*scal\w*|auto\s*scal\w*/i.test(chName)) {
+        // « AUTOMATIC SCALING », « AUTOMATIC SCALINF PATTERN » (typo TONIO),
+        // « AUTO SCALING », « AUTO SCALE »
         if (fa.laserAutoScalingOffset === null) {
           fa.laserAutoScalingOffset = off;
+          fa.laserAutoScalingCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }
@@ -759,6 +807,7 @@ const hasColorCaps = ch.capabilities?.some(cap => cap.color)
         // « PATTERN AROUND CENTRE », « PATTERN AROUND CENTER », « AROUND CENTRE »
         if (fa.laserPatternAroundCentreOffset === null) {
           fa.laserPatternAroundCentreOffset = off;
+          fa.laserPatternAroundCentreCaps = ch.capabilities ?? [];
           fa.hasInternalLaserPatterns = true;
           matched = true;
         }

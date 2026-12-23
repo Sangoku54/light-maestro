@@ -2855,6 +2855,68 @@ const _FXPROF: Record<string, [number, number, number, number]> = {
  * blanking ouvert. Sans ce bloc, le canal mode d'un laser reste sur « Laser
  * off » → « ça ne fait rien » en lecture.
  */
+/**
+ * Défauts déterministes pour un LASER À PATTERN INTERNE (TONIO 4W, etc.).
+ *
+ * Spec utilisateur : le moteur n'écrit QUE value (dimmer), les 2 canaux
+ * dynamic effect, auto scaling, pattern around centre, move H+V et wave —
+ * avec **dimmer et pattern size à 200 par défaut**. Le reste (couleur,
+ * graphics, sélections) reste à l'état scène/précédent : le moteur interne
+ * du laser anime le pattern, nous on ne le fighte plus.
+ *
+ * `captured` (scene track) : les canaux déjà capturés par la scène sont
+ * sautés — la valeur scène gagne.
+ */
+function writeInternalLaserDefaults(
+  fa: FixtureChannelAnalysis,
+  base: number,
+  chVals: Record<number, number>,
+  opts: { captured?: Set<number>; masterValue?: number },
+): void {
+  const put = (off: number | null, val: number) => {
+    if (off === null) return;
+    if (opts.captured?.has(base + off)) return; // déjà capturé par la scène
+    chVals[base + off] = val;
+  };
+  // Milieu du premier cap (deterministe) ; 128 si le canal n'a pas de caps.
+  const capFirst = (caps: DmxFixtureCapability[]) => (caps.length > 0 ? capMid(caps[0]) : 128);
+
+  // 1) Master/dimmer = 200 par défaut (0 seulement en blanking strobe)
+  put(fa.laserMasterOffset, opts.masterValue ?? 200);
+  // 2) Mode : pilotable (DMX) — jamais auto/sound
+  put(fa.laserModeOffset, capMid(pickLaserModeCap(fa.laserModeCaps)));
+  // 3) Pattern SIZE = 200 — vague/tunnel OUVERTS (0 = compressé à ~50 cm)
+  put(fa.laserPatternSizeOffset, 200);
+  // 4) Scan X/Y : position CENTRALE du pattern (si le canal est un sélecteur
+  //    position/vitesse type TONIO : milieu du cap position), sinon 128
+  put(fa.scanXOffset, capFirst(fa.scanXCaps));
+  put(fa.scanYOffset, capFirst(fa.scanYCaps));
+  // 5) Dynamic effect : on veut « RIEN » (pas d'effet) par défaut — le min du
+  //    cap « none/rien/off », pas son milieu (capMid(0-1)=1 activerait un
+  //    sous-effet au hasard). Si aucun cap « rien », milieu du premier cap.
+  if (fa.laserDynamicEffectOffset !== null && !opts.captured?.has(base + fa.laserDynamicEffectOffset)) {
+    const noneCap = fa.laserDynamicEffectCaps.find(c => /rien|nothing|none|off|no\s*effect/i.test(c.name ?? ''));
+    chVals[base + fa.laserDynamicEffectOffset] = noneCap ? Math.max(0, Math.min(255, noneCap.min)) : capFirst(fa.laserDynamicEffectCaps);
+  }
+  put(fa.laserSpeedPatternOffset, 128);
+  // 6) Auto scaling : « PATTERN SIZE SELECTION » → la taille est pilotée par le 3)
+  put(fa.laserAutoScalingOffset, capFirst(fa.laserAutoScalingCaps));
+  // 7) Pattern around centre : angle statique (premier cap)
+  put(fa.laserPatternAroundCentreOffset, capFirst(fa.laserPatternAroundCentreCaps));
+  // 8) Move H / Move V : position centrale
+  put(fa.laserMoveHorizontalOffset, capFirst(fa.laserMoveHorizontalCaps));
+  put(fa.laserMoveVerticalOffset, capFirst(fa.laserMoveVerticalCaps));
+  // 9) Wave : cap ACTIVE (non « RIEN ») au milieu de sa plage — vague qui vit
+  if (fa.laserWaveDirectionOffset !== null && !opts.captured?.has(base + fa.laserWaveDirectionOffset)) {
+    const active = fa.laserWaveDirectionCaps.find(
+      c => !/rien|nothing|none|off/i.test(c.name ?? '') && c.max - c.min > 10,
+    ) ?? (fa.laserWaveDirectionCaps.length > 0 ? fa.laserWaveDirectionCaps[fa.laserWaveDirectionCaps.length - 1] : null);
+    chVals[base + fa.laserWaveDirectionOffset] = capMid(active);
+  }
+  // 10) Blanking : ouvert
+  put(fa.blankOffset, 0);
+}
+
 export function computeLaserChannels(
   fa: FixtureChannelAnalysis,
   pf: PatchedFixture,
@@ -2893,35 +2955,14 @@ export function computeLaserChannels(
   // Si on les anime, on FIGHT le pattern interne → vague compressée, couleurs wrong.
   // ═══════════════════════════════════════════════════════════════════
   if (fa.hasInternalLaserPatterns) {
-    // Master/dimmer : TOUJOURS OUVERT (max cap ON) — laser allumé
-    if (fa.laserMasterOffset !== null) {
-      const masterOn = fa.laserMasterCaps.find(c => !/off|closure|closed|stop/i.test(c.name ?? ''))
-        ?? fa.laserMasterCaps.find(c => c.min > 0)
-        ?? fa.laserMasterCaps[0];
-      chVals[pf.startAddress + fa.laserMasterOffset] = options?.blankWhenStrobe
-        ? 0
-        : (masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255);
-    }
-    // Mode : pilotable (DMX) — pas auto/sound
-    if (fa.laserModeOffset !== null) {
-      chVals[pf.startAddress + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
-    }
-    // Pattern SIZE : OUVERT (200) pour que vague/tunnel se déploie
-    if (fa.laserPatternSizeOffset !== null) {
-      chVals[pf.startAddress + fa.laserPatternSizeOffset] = 200;
-    }
-    // Scan X/Y : CENTRE STATIQUE (128) — laisse le pattern interne libre
-    // ch10=HORIZONTAL POSITION, ch11=VERTICAL POSITION FLIP
-    if (fa.scanXOffset !== null) chVals[pf.startAddress + fa.scanXOffset] = 128;
-    if (fa.scanYOffset !== null) chVals[pf.startAddress + fa.scanYOffset] = 128;
-    // Blanking : OUVERT
-    if (fa.blankOffset !== null) chVals[pf.startAddress + fa.blankOffset] = 0;
-    // Couleur : ne PAS cycler — laisse la scène ou le preset décider
-    // (Si sceneLookHold, la scène gère ; sinon on n'écrit rien → dernier état)
-    // Les canaux de pattern interne (move H/V, wave, around centre, auto scaling)
-    // sont des PARAMÈTRES, pas des animations. On les écrit SEULEMENT si la
-    // scène les a capturés (via sceneLookHold / applySceneTrackLaserHold).
-    // Ici en autoscript pur : on n'y touche PAS.
+    // Spec : le moteur n'écrit QUE value/dimmer + 2 dynamic effets + auto
+    // scaling + around centre + move H/V + wave (dimmer & pattern size = 200
+    // par défaut). Le moteur interne du laser anime le pattern — plus aucun
+    // canal non listé n'est touché (couleur, graphics, sélections : dernier
+    // état / scène).
+    writeInternalLaserDefaults(fa, pf.startAddress, chVals, {
+      masterValue: options?.blankWhenStrobe ? 0 : 200,
+    });
     return; // ⛔ STOP — plus aucune animation moteur sur ce laser
   }
 
@@ -3080,56 +3121,15 @@ export function applySceneTrackLaserHold(
 
     // ═══════════════════════════════════════════════════════════════════
     // LASERS À PATTERN INTERNE (hasInternalLaserPatterns = true)
-    // Pour ces lasers, les canaux de contrôle de pattern (move H/V, wave,
-    // around centre, auto scaling, pattern size) sont des PARAMÈTRES du
-    // moteur interne. La scène ne doit les écrire QUE si elle les a capturés.
-    // Si non capturés : on NE TOUCHE PAS (laisser le moteur interne vivre).
+    // Spec : valeur/dimmer + 2 dynamic effets + auto scaling + around centre
+    // + move H/V + wave (dimmer & pattern size = 200 par défaut). Les
+    // canaux NON capturés par la scène reçoivent les défauts déterministes
+    // ci-dessous (le 200 sur pattern size est crucial : sans, le pattern
+    // reste compressé — état résiduel du menu scène). Les canaux capturés
+    // sont déjà dans chVals via le merge — on ne les touche plus.
     // ═══════════════════════════════════════════════════════════════════
     if (fa.hasInternalLaserPatterns) {
-      // Master : toujours OUVERT (sauf si scène l'a capturé)
-      if (fa.laserMasterOffset !== null && !captured.has(base + fa.laserMasterOffset)) {
-        const masterOn = fa.laserMasterCaps.find(c => !/off|closure|closed|stop/i.test(c.name ?? ''))
-          ?? fa.laserMasterCaps.find(c => c.min > 0)
-          ?? fa.laserMasterCaps[0];
-        chVals[base + fa.laserMasterOffset] = masterOn ? Math.max(0, Math.min(255, masterOn.max)) : 255;
-      }
-      // Mode : pilotable DMX
-      if (fa.laserModeOffset !== null && !captured.has(base + fa.laserModeOffset)) {
-        chVals[base + fa.laserModeOffset] = capMid(pickLaserModeCap(fa.laserModeCaps));
-      }
-      // Pattern SIZE : ouvert (200) sauf si scène l'a capturé
-      if (fa.laserPatternSizeOffset !== null && !captured.has(base + fa.laserPatternSizeOffset)) {
-        chVals[base + fa.laserPatternSizeOffset] = 200;
-      }
-      // Scan X/Y : centre statique (128) sauf si scène l'a capturé
-      if (fa.scanXOffset !== null && !captured.has(base + fa.scanXOffset)) {
-        chVals[base + fa.scanXOffset] = 128;
-      }
-      if (fa.scanYOffset !== null && !captured.has(base + fa.scanYOffset)) {
-        chVals[base + fa.scanYOffset] = 128;
-      }
-      // Blanking : ouvert
-      if (fa.blankOffset !== null && !captured.has(base + fa.blankOffset)) {
-        chVals[base + fa.blankOffset] = 0;
-      }
-      // Canaux de pattern interne : SEULEMENT si la scène les a capturés
-      // Sinon : ON NE TOUCHE PAS → le moteur interne garde son état
-      const internalPatternOffsets = [
-        fa.laserMoveHorizontalOffset,
-        fa.laserMoveVerticalOffset,
-        fa.laserWaveDirectionOffset,
-        fa.laserPatternAroundCentreOffset,
-        fa.laserAutoScalingOffset,
-      ].filter((o): o is number => o !== null);
-      for (const off of internalPatternOffsets) {
-        if (!captured.has(base + off)) {
-          // NE RIEN ÉCRIRE — laisser le pattern interne vivre
-          continue;
-        }
-        // Si capturé : la valeur scène est déjà dans chVals via mergeFrame
-        // Rien à faire ici
-      }
-      // Couleur : ne PAS écrire de défaut — scène décide ou dernier état
+      writeInternalLaserDefaults(fa, base, chVals, { captured });
       return; // ⛔ STOP pour lasers à pattern interne
     }
 
