@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
-<title>Télécharger Light Maestro v1.0.48 | Windows</title>
-<meta name="description" content="Téléchargez Light Maestro v1.0.48 pour Windows 10/11. Version portable ou installateur."/>
+<title>Télécharger Light Maestro v1.0.70 | Windows</title>
+<meta name="description" content="Téléchargez Light Maestro v1.0.70 pour Windows 10/11. Version portable ou installateur."/>
 <link rel="icon" type="image/png" href="./assets/favicon-32.png"/>
 <link rel="stylesheet" href="./assets/site.css"/>
 </head>
@@ -20,7 +20,7 @@
 
 <section class="hero" style="padding:28px 0 18px">
   <div class="wrap">
-    <span class="kicker">v1.0.48 • Electron 30.5.1</span>
+    <span class="kicker">v1.0.70 • Electron 30.5.1</span>
     <h1 class="h1">Télécharger GRATUITEMENT Light Maestro pour Windows.</h1>
     <p class="lead">Deux options, même application : portable (recommandé — clé USB, sans installation) ou installateur pour poste fixe. Vérifiez l'empreinte SHA après téléchargement.</p>
   </div>
@@ -56,10 +56,10 @@
           <a id="dl-btn-setup" class="btn btn-primary" style="flex:1" disabled>Télécharger (installateur)</a>
         </div>
         <div class="meta" style="margin-top:10px">
-          <div class="mono" style="font-size:12px; color:#a1a1aa">Light-Maestro-1.0.48.exe (portable)</div>
-          <div class="mono" style="font-size:11px; color:#6b7280; margin-top:4px">SHA256 : AA0495BF544B92F0FEFAE94EB57182E120E471EEF43022FD09504927547FBAC1</div>
-          <div class="mono" style="font-size:12px; color:#a1a1aa; margin-top:8px">Light-Maestro-Setup-1.0.48.exe (installateur)</div>
-          <div class="mono" style="font-size:11px; color:#6b7280; margin-top:4px">SHA256 : A2E89BED78A8CB96D69E6E3E1EF66C9915C2C3B25F41CCD0EF1DFDE4928DF65B</div>
+          <div class="mono" style="font-size:12px; color:#a1a1aa">Light-Maestro-1.0.70.exe (portable)</div>
+          <div class="mono" style="font-size:11px; color:#6b7280; margin-top:4px">SHA256 : 51D09D8784A35EDF318A5E75AFD4EEF0129D9D2F7A179247114F68E4767A5988</div>
+          <div class="mono" style="font-size:12px; color:#a1a1aa; margin-top:8px">Light-Maestro-Setup-1.0.70.exe (installateur)</div>
+          <div class="mono" style="font-size:11px; color:#6b7280; margin-top:4px">SHA256 : 8348E00A520E34518EB0A4896A956493DFE4B593D34CC1EA7492123A0F15EB6E</div>
         </div>
       </div>
     </div>
@@ -86,14 +86,15 @@
 <section class="section">
   <div class="wrap">
     <div class="card">
-      <h3 class="h3">Notes de version — v1.0.48</h3>
+      <h3 class="h3">Notes de version — v1.0.70</h3>
       <ul style="margin-top:8px; color:#d1d5db; font-size:13px; line-height:1.7; padding-left:18px">
-        <li><b style="color:white">Bibliothèque Show Auto intégrée :</b> scènes, effets, dimmers et programmes pré-enregistrés directement dans l'AutoScript. Créez vos pistes en un clic depuis la bibliothèque.</li>
-        <li><b style="color:white">Création de fixtures assistée :</b> import depuis texte (tableau DMX) avec détection automatique des types de canaux et génération des capabilities.</li>
-        <li><b style="color:white">Support complet des fixtures LM :</b> laser 4W, moving head gobo, barre RGB 8 segments, moving head 12CH 7-Strip — toutes exploitées au maximum dans l'autoscript.</li>
-        <li><b style="color:white">Audit fixtures complet :</b> validation systématique de toutes les fixtures patchées (résolution def, canaux détectés, DMX écrits, 3D cohérente).</li>
-        <li><b style="color:white">Clic droit sur piste blackout :</b> menu contextuel avec option "Supprimer la piste".</li>
-        <li><b style="color:white">Audio ShowManager corrigé :</b> le Play ne jouait pas les pistes audio (course de génération) — lecture, décodage des gros fichiers (WAV 90+ Mo) et registre d'audio enfin fiables.</li>
+        <li><b style="color:white">Recherche par nom dans les modales d'ajout de bloc</b> (QuickShow + ShowManager) : avec ~100 scènes, tapez quelques lettres — scènes, chasers, effets, shows et matrices se filtrent instantanément, sans défiler.</li>
+        <li><b style="color:white">Lasers 4W à patterns internes (TONIO) enfin fidèles :</b> la vague se déploie en entier (2–3 m, plus de compression à ~50 cm). Le moteur respecte le moteur interne du laser — dimmer et pattern size à 200 par défaut.</li>
+        <li><b style="color:white">Assistant IA « texte → blocs »</b> (QuickShow + ShowManager) : presets Agnes AI &amp; NVIDIA Nemotron 3.5 Lightning avec test de connexion, mode « Coller le JSON » (n'importe quelle IA externe), erreurs lisibles (401/404/429).</li>
+        <li><b style="color:white">Audio plus pêchant :</b> détection kick/beat renforcée, beat snap des cues sur les vrais beats, kick punch universel (verse, bridge, build…).</li>
+        <li><b style="color:white">Latence de clic = 0 :</b> lancement VC instantané (cache des cues DMX) et préchauffage de TOUS les widgets VC.</li>
+        <li><b style="color:white">Scènes utilisateur fidèles :</b> la scene track joue la scène enregistrée telle quelle (plus de cycle couleur/pattern par-dessus), lue aussi par la console VC.</li>
+        <li><b style="color:white">Santé des fixtures visible</b> (panneau universel, plus seulement dans la console) et timeline : zoom + scroll horizontal, suppression de piste au clic droit.</li>
       </ul>
     </div>
     <div class="notice" style="margin-top:16px">
@@ -115,7 +116,7 @@
 </footer>
 <script>
   // ── Version du build (à mettre à jour à chaque release) ───────────────────
-  const APP_VERSION = '1.0.48';
+  const APP_VERSION = '1.0.70';
   const FILE_PORTABLE = './download/Light-Maestro-' + APP_VERSION + '.exe';
   const FILE_SETUP    = './download/Light-Maestro-Setup-' + APP_VERSION + '.exe';
   // ─────────────────────────────────────────────────────────────────────────────
