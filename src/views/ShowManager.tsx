@@ -16,6 +16,7 @@ import { computeShowFrame, diffShowFrame, type BankLoopRuntimeMap } from '../eng
 import { ensureShowBankLoops, ensureShowBankLoopsForItems, DEFAULT_BANK_PACK, type BankSlotInfo } from '../engine/show-bankloops';
 import { THEME_PACKS, BANK_THEMES } from '../engine/autoloop-themes';
 import { AiShowPanel } from '../components/AiShowPanel';
+import { SearchableEntityList } from '../components/SearchableEntityList';
 import type { ShowAiContext, ShowAiPlanResult } from '../utils/show-ai-builder';
 import { formatTimeInput, parseTimeInput } from '../utils/time-input';
 import type { AutoloopTimeline } from '../engine/autoloop-types';
@@ -1825,26 +1826,26 @@ export const ShowManager: React.FC = () => {
                       : `No ${track.type === 'efx' ? 'EFX effects' : track.type} available`}
                 </div>
               ) : (
-                resources.map((res, idx) => (
-                  <React.Fragment key={res.id}>
-                    {track.type === 'bankloop' && (idx === 0 || (res as any).themeLabel !== (resources[idx - 1] as any).themeLabel) && (
-                      <div className="px-3 pt-2 pb-1 text-[10px] font-bold text-amber-400/80 uppercase tracking-wider border-t border-gray-700/40 first:border-t-0">
-                        {(res as any).themeLabel}
-                      </div>
+                <div className="max-h-56 overflow-y-auto">
+                  <SearchableEntityList
+                    items={resources}
+                    onPick={(res) => {
+                      const t0 = playheadTime;
+                      const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64, undefined, undefined, (res as any).audioRef);
+                      if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
+                    }}
+                    groupLabel={track.type === 'bankloop' ? (res) => (res as any).themeLabel as string | undefined : undefined}
+                    matchText={(res) => (track.type === 'bankloop' ? `${res.name} ${(res as any).themeLabel ?? ''}` : res.name)}
+                    rowClass="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
+                    renderRow={(res) => (
+                      <>
+                        <span className="text-sm">{TRACK_ICONS[track.type] || '📋'}</span>
+                        <span className="truncate">{res.name}</span>
+                      </>
                     )}
-                    <button
-                      onClick={() => {
-                        const t0 = playheadTime;
-                        const id = handleAddItemToTrack(track.id, res.id, res.name, (res as any).duration, (res as any).audioFileBase64, undefined, undefined, (res as any).audioRef);
-                        if (track.type === 'audio') correctAudioItemDuration(track.id, id, t0, (res as any).duration ?? 30000, res as any);
-                      }}
-                      className="w-full text-left px-3 py-1.5 text-xs text-gray-300 hover:bg-purple-600/20 flex items-center gap-2 transition-colors"
-                    >
-                      <span className="text-sm">{TRACK_ICONS[track.type] || '📋'}</span>
-                      <span className="truncate">{res.name}</span>
-                    </button>
-                  </React.Fragment>
-                ))
+                    listClass="space-y-0"
+                  />
+                </div>
               )}
               {track.type === 'audio' && (
                 <button

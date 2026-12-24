@@ -11,6 +11,7 @@ import { collectActiveMatrixIds, renderMatrixFrame, syncMatrixEnabled, restoreMa
 import { useClockStore } from '../stores/clockStore';
 import { RichTooltip } from '../components/RichTooltip';
 import { ColorPickerModal } from '../components/ColorPickerModal';
+import { SearchableEntityList } from '../components/SearchableEntityList';
 import { AudioFileUpload, useAudioFileLoader } from '../hooks/useAudioFileLoader';
 import { TrackAnalysis, TrackSection, SECTION_COLORS, keyToPalette, SectionAnalysis, AtmosphereType } from '../hooks/audio-analysis';
 import type { GenreProfile } from '../hooks/audio-analysis';
@@ -6094,17 +6095,14 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
           {effectEntities.length === 0 ? (
             <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noCustomEffectNoTarget')}</p>
           ) : (
-            <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
-              {effectEntities.map((efx) => (
-                <button
-                  key={efx.id}
-                  title={`${efx.name} (${efx.pattern})`}
-                  onClick={() => handleInsertEfxToTrack(efxContextMenu.trackId, efxContextMenu.time, efx)}
-                  className="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
-                >
-                  ✨ {efx.name} <span className="text-gray-500">({efx.pattern})</span>
-                </button>
-              ))}
+            <div className="border-y border-gray-800/70">
+              <SearchableEntityList
+                items={effectEntities}
+                onPick={(efx) => handleInsertEfxToTrack(efxContextMenu.trackId, efxContextMenu.time, efx)}
+                matchText={(efx) => `${efx.name} ${efx.pattern}`}
+                rowClass="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
+                renderRow={(efx) => <span>✨ {efx.name} <span className="text-gray-500">({efx.pattern})</span></span>}
+              />
             </div>
           )}
           <button
@@ -6641,17 +6639,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             {useShowStore.getState().chasers.length === 0 ? (
               <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noChaserSaved')}</p>
             ) : (
-              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
-                {useShowStore.getState().chasers.map((c) => (
-                  <button
-                    key={c.id}
-                    title={c.name}
-                    onClick={() => handleInsertChaserToTrack(chaserInsertMenu.trackId, chaserInsertMenu.time, c.id, c.name)}
-                    className="w-full text-left px-3 py-1.5 text-xs text-emerald-200 hover:bg-emerald-600/20 truncate"
-                  >
-                    🔀 {c.name}
-                  </button>
-                ))}
+              <div className="border-y border-gray-800/70">
+                <SearchableEntityList
+                  items={useShowStore.getState().chasers}
+                  onPick={(c) => handleInsertChaserToTrack(chaserInsertMenu.trackId, chaserInsertMenu.time, c.id, c.name)}
+                  rowClass="w-full text-left px-3 py-1.5 text-xs text-emerald-200 hover:bg-emerald-600/20 truncate"
+                  renderRow={(c) => <span>🔀 {c.name}</span>}
+                />
               </div>
             )}
             <button
@@ -7097,17 +7091,14 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                   <span className="text-gray-500">{t('quickshow.createChaserHint')}</span>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  {entityChaserList.map((c) => (
-                    <button
-                      key={c.id}
-                      onClick={() => handlePickChaserForTrack(chaserPickModal.trackId, c.id, c.name, chaserPickModal.entryId)}
-                      className="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-emerald-500/50 hover:bg-emerald-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
-                    >
-                      <span className="text-emerald-400">🎬</span>
-                      {c.name}
-                    </button>
-                  ))}
+                <div>
+                  <SearchableEntityList
+                    items={entityChaserList}
+                    onPick={(c) => handlePickChaserForTrack(chaserPickModal.trackId, c.id, c.name, chaserPickModal.entryId)}
+                    rowClass="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-emerald-500/50 hover:bg-emerald-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
+                    renderRow={(c) => <><span className="text-emerald-400">🎬</span>{c.name}</>}
+                    listClass="space-y-1.5"
+                  />
                 </div>
               )}
 
@@ -7139,17 +7130,14 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                   <span className="text-gray-500">{t('quickshow.createShowHint')}</span>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  {useShowStore.getState().shows.map((s) => (
-                    <button
-                      key={s.id}
-                      onClick={() => handlePickShowForTrack(showPickModal.trackId, s.id, s.name, showPickModal.entryId)}
-                      className="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-amber-500/50 hover:bg-amber-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
-                    >
-                      <span className="text-amber-400">🎬</span>
-                      {s.name}
-                    </button>
-                  ))}
+                <div>
+                  <SearchableEntityList
+                    items={useShowStore.getState().shows}
+                    onPick={(s) => handlePickShowForTrack(showPickModal.trackId, s.id, s.name, showPickModal.entryId)}
+                    rowClass="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-amber-500/50 hover:bg-amber-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
+                    renderRow={(s) => <><span className="text-amber-400">🎬</span>{s.name}</>}
+                    listClass="space-y-1.5"
+                  />
                 </div>
               )}
               <div className="flex justify-end mt-4">
@@ -7170,13 +7158,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             {useShowStore.getState().shows.length === 0 ? (
               <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noShowSaved')}</p>
             ) : (
-              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
-                {useShowStore.getState().shows.map((s) => (
-                  <button key={s.id} title={s.name} onClick={() => handleInsertShowToTrack(showInsertMenu.trackId, showInsertMenu.time, s.id, s.name)}
-                    className="w-full text-left px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-600/20 truncate">
-                    🎬 {s.name}
-                  </button>
-                ))}
+              <div className="border-y border-gray-800/70">
+                <SearchableEntityList
+                  items={useShowStore.getState().shows}
+                  onPick={(s) => handleInsertShowToTrack(showInsertMenu.trackId, showInsertMenu.time, s.id, s.name)}
+                  rowClass="w-full text-left px-3 py-1.5 text-xs text-amber-200 hover:bg-amber-600/20 truncate"
+                  renderRow={(s) => <span>🎬 {s.name}</span>}
+                />
               </div>
             )}
             <button onClick={() => { handleDeleteShowTrack(showInsertMenu.trackId); setShowInsertMenu(null); }} className="w-full text-left px-3 py-1.5 text-xs text-red-400 hover:bg-gray-800">{t('quickshow.deleteTrack')}</button>
@@ -7239,17 +7227,14 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                   <span className="text-gray-500">{t('quickshow.createSceneHint')}</span>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  {entitySceneList.map((sc) => (
-                    <button
-                      key={sc.id}
-                      onClick={() => handlePickSceneForTrack(scenePickModal.trackId, sc.id, sc.name, scenePickModal.entryId)}
-                      className="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-cyan-500/50 hover:bg-cyan-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
-                    >
-                      <span className="text-cyan-400">🎭</span>
-                      {sc.name}
-                    </button>
-                  ))}
+                <div>
+                  <SearchableEntityList
+                    items={entitySceneList}
+                    onPick={(sc) => handlePickSceneForTrack(scenePickModal.trackId, sc.id, sc.name, scenePickModal.entryId)}
+                    rowClass="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-cyan-500/50 hover:bg-cyan-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
+                    renderRow={(sc) => <><span className="text-cyan-400">🎭</span>{sc.name}</>}
+                    listClass="space-y-1.5"
+                  />
                 </div>
               )}
 
@@ -7280,17 +7265,13 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
             {entitySceneList.length === 0 ? (
               <p className="px-3 py-3 text-[10px] text-gray-500">{t('quickshow.noSceneSaved')}</p>
             ) : (
-              <div className="max-h-56 overflow-y-auto border-y border-gray-800/70">
-                {entitySceneList.map((sc) => (
-                  <button
-                    key={sc.id}
-                    title={sc.name}
-                    onClick={() => handleInsertSceneToTrack(sceneInsertMenu.trackId, sceneInsertMenu.time, sc.id, sc.name)}
-                    className="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
-                  >
-                    🎭 {sc.name}
-                  </button>
-                ))}
+              <div className="border-y border-gray-800/70">
+                <SearchableEntityList
+                  items={entitySceneList}
+                  onPick={(sc) => handleInsertSceneToTrack(sceneInsertMenu.trackId, sceneInsertMenu.time, sc.id, sc.name)}
+                  rowClass="w-full text-left px-3 py-1.5 text-xs text-cyan-200 hover:bg-cyan-600/20 truncate"
+                  renderRow={(sc) => <span>🎭 {sc.name}</span>}
+                />
               </div>
             )}
             <button
@@ -7368,22 +7349,24 @@ const efx = efxFilteredEffects.find((e: any) => e.id === efxCustomEffectId) || e
                   <span className="text-gray-500">{t('quickshow.createMatrixHint')}</span>
                 </div>
               ) : (
-                <div className="space-y-1.5">
-                  {entityMatrixList.map((mx) => {
-                    const grp = fixtureGroups.find(g => g.id === mx.groupId);
-                    const n = grp ? grp.fixtureIds.length : 0;
-                    return (
-                      <button
-                        key={mx.id}
-                        onClick={() => handlePickMatrixForTrack(matrixPickModal.trackId, mx.id, mx.name, matrixPickModal.entryId)}
-                        className="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-pink-500/50 hover:bg-pink-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
-                      >
-                        <span className="text-pink-400">🔳</span>
-                        <span className="flex-1">{mx.name}</span>
-                        <span className="text-[9px] text-gray-500">{grp ? grp.name : t('quickshow.unknownGroup')} · {t('quickshow.matrixGroupCount', { count: n })}</span>
-                      </button>
-                    );
-                  })}
+                <div>
+                  <SearchableEntityList
+                    items={entityMatrixList}
+                    onPick={(mx) => handlePickMatrixForTrack(matrixPickModal.trackId, mx.id, mx.name, matrixPickModal.entryId)}
+                    rowClass="w-full text-left px-3 py-2 rounded-lg bg-gray-800/40 border border-gray-700/40 hover:border-pink-500/50 hover:bg-pink-500/10 text-xs text-gray-300 flex items-center gap-2 transition-all"
+                    renderRow={(mx) => {
+                      const grp = fixtureGroups.find(g => g.id === mx.groupId);
+                      const n = grp ? grp.fixtureIds.length : 0;
+                      return (
+                        <>
+                          <span className="text-pink-400">🔳</span>
+                          <span className="flex-1">{mx.name}</span>
+                          <span className="text-[9px] text-gray-500">{grp ? grp.name : t('quickshow.unknownGroup')} · {t('quickshow.matrixGroupCount', { count: n })}</span>
+                        </>
+                      );
+                    }}
+                    listClass="space-y-1.5"
+                  />
                 </div>
               )}
 

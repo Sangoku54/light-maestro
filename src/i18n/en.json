@@ -58,6 +58,8 @@
     "resetAll": "Reset all",
     "open": "Open",
     "search": "Search",
+    "searchByName": "Search by name…",
+    "noResults": "No results",
     "loading": "Loading…",
     "none": "None",
     "all": "All",
